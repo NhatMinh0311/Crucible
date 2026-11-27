@@ -2,7 +2,9 @@ package dev.crucible.learning.infrastructure.persistence;
 
 import dev.crucible.learning.domain.ClassMemberEntity;
 import dev.crucible.learning.domain.ClassRole;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,7 +21,16 @@ public interface ClassMemberRepository extends JpaRepository<ClassMemberEntity, 
 
     List<ClassMemberEntity> findByClazzIdAndRole(UUID classId, ClassRole role);
 
+    long countByClazzIdAndRole(UUID classId, ClassRole role);
+
+    @Query("SELECT m.userId FROM ClassMemberEntity m WHERE m.clazz.id = :classId AND m.role = :role AND m.userId IS NOT NULL")
+    List<UUID> findUserIdsByClazzIdAndRole(@Param("classId") UUID classId, @Param("role") ClassRole role);
+
     Optional<ClassMemberEntity> findByClazzIdAndUserId(UUID classId, UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM ClassMemberEntity m WHERE m.clazz.id = :classId AND m.userId = :userId")
+    Optional<ClassMemberEntity> findByClazzIdAndUserIdForUpdate(@Param("classId") UUID classId, @Param("userId") UUID userId);
 
     Optional<ClassMemberEntity> findByIdAndClazzId(UUID id, UUID classId);
 

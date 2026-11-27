@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -16,6 +16,8 @@ security:
 tags:
   - name: classes
     description: Quản lý lớp học, hạn mức lớp, thành viên và nhập danh sách sinh viên CSV
+  - name: learning-paths
+    description: Lộ trình luyện tập, điều kiện tiên quyết và tạo lượt làm bài luyện tập
 
 paths:
   /v1/classes:
@@ -282,6 +284,96 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
 
+  /v1/classes/{classId}/learning-paths:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [learning-paths]
+      operationId: getClassLearningPath
+      summary: Lấy lộ trình luyện tập kèm trạng thái mở khóa/điểm của sinh viên hoặc tiến độ cả lớp
+      responses:
+        '200':
+          description: Lộ trình luyện tập của lớp học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningPathResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      tags: [learning-paths]
+      operationId: putClassLearningPath
+      summary: Tạo hoặc cập nhật lộ trình luyện tập và điều kiện tiên quyết
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (L02).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveLearningPathRequest'
+      responses:
+        '200':
+          description: Lộ trình luyện tập sau khi lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningPathResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /v1/learning-path-items/{itemId}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    post:
+      tags: [learning-paths]
+      operationId: startLearningPathAttempt
+      summary: Kiểm tra điều kiện tiên quyết và tạo lượt làm bài luyện tập qua M2
+      description: Quyền sinh viên của lớp đã đạt ngưỡng điểm bài tiên quyết (BR-M3.01, AC-L1.1). Người ngoài lớp nhận 404 NOT_FOUND; giảng viên/trợ giảng nhận 403 FORBIDDEN; chưa đạt tiên quyết nhận 403 PREREQUISITE_NOT_MET.
+      responses:
+        '201':
+          description: Lượt làm bài luyện tập vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningAttemptResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/published-labs:
+    get:
+      tags: [learning-paths]
+      operationId: listAvailableLabs
+      summary: Danh sách bài lab đã xuất bản để giảng viên chọn vào lộ trình
+      responses:
+        '200':
+          description: Danh sách bài lab đã xuất bản
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublishedLabSummary'
+        '401':
+          $ref: '#/components/responses/Problem'
+
 components:
   securitySchemes:
     oidc:
@@ -298,6 +390,13 @@ components:
         format: uuid
     MemberId:
       name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ItemId:
+      name: itemId
       in: path
       required: true
       schema:
@@ -583,6 +682,166 @@ components:
         updatedCount:
           type: integer
           minimum: 0
+
+    PublishedLabSummary:
+      type: object
+      required: [labId, versionId, version, slug, title, maxScore, stepCount, profile]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        slug:
+          type: string
+        title:
+          type: string
+        maxScore:
+          type: number
+        stepCount:
+          type: integer
+        profile:
+          type: string
+
+    SaveLearningPathItemInput:
+      type: object
+      additionalProperties: false
+      required: [labId, minScore]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        minScore:
+          type: number
+          minimum: 0
+          maximum: 10000
+
+    SaveLearningPathRequest:
+      type: object
+      additionalProperties: false
+      required: [title, items]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaveLearningPathItemInput'
+
+    LearningPathItemView:
+      type: object
+      required:
+        - id
+        - labId
+        - labTitle
+        - labSlug
+        - maxScore
+        - stepCount
+        - itemOrder
+        - minScore
+        - unlocked
+        - completed
+        - attemptCount
+        - completedStudentCount
+        - totalStudentCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        labTitle:
+          type: string
+        labSlug:
+          type: string
+        maxScore:
+          type: number
+        stepCount:
+          type: integer
+        itemOrder:
+          type: integer
+        minScore:
+          type: number
+        prerequisiteItemId:
+          type: string
+          format: uuid
+        unlocked:
+          type: boolean
+        completed:
+          type: boolean
+        bestScore:
+          type: number
+        attemptCount:
+          type: integer
+        activeAttemptId:
+          type: string
+          format: uuid
+        completedStudentCount:
+          type: integer
+        totalStudentCount:
+          type: integer
+
+    LearningPathResponse:
+      type: object
+      required: [classId, title, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LearningPathItemView'
+        updatedAt:
+          type: string
+          format: date-time
+
+    LearningAttemptResponse:
+      type: object
+      required: [attemptId, itemId, classId, labId, attemptNumber, state, startedAt]
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        attemptNumber:
+          type: integer
+        state:
+          type: string
+          enum: [ACTIVE, LOST, SUBMITTED, GRADED]
+        startedAt:
+          type: string
+          format: date-time
 
     Problem:
       type: object
