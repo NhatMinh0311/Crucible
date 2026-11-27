@@ -17,6 +17,7 @@ import {
   type ClassMember,
 } from '../api/classApi'
 import { CsvImportModal } from '../components/CsvImportModal'
+import { LearningPathTab } from '../components/LearningPathTab'
 
 export function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>()
@@ -311,12 +312,13 @@ export function ClassDetailPage() {
         </div>
       )}
 
-      {activeTab === 'roadmap' && (
-        <Card className="text-center py-12">
-          <p className="text-sm font-mono text-muted-foreground">
-            {t('learning:classes.roadmapPlaceholder')}
-          </p>
-        </Card>
+      {activeTab === 'roadmap' && classId && (
+        <LearningPathTab
+          classId={classId}
+          canManage={canManage}
+          canViewProgress={canManage || clazz?.myRole === 'TEACHING_ASSISTANT'}
+          canStartAttempt={clazz?.myRole === 'STUDENT'}
+        />
       )}
 
       {classId && (

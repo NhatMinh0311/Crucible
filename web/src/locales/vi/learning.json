@@ -53,7 +53,7 @@
     "roleAssistant": "Trợ giảng (TEACHING_ASSISTANT)",
     "roleInstructor": "Giảng viên (INSTRUCTOR)",
     "roadmap": "Lộ trình",
-    "roadmapPlaceholder": "Lộ trình luyện tập của lớp học sẽ được triển khai trong Issue #41.",
+    "roadmapPlaceholder": "Chưa có bài lab nào trong lộ trình luyện tập của lớp.",
     "importCsv": "Nhập danh sách CSV",
     "addInstructor": "Thêm giảng viên / Trợ giảng",
     "detail": "Chi tiết lớp học",
@@ -102,6 +102,35 @@
       "DUPLICATE_EMAIL_IN_CLASS": "Email đã thuộc thành viên khác trong lớp: {{value}}"
     }
   },
+  "roadmap": {
+    "title": "Lộ trình luyện tập",
+    "editPath": "Cấu hình lộ trình",
+    "pathTitle": "Tiêu đề lộ trình",
+    "pathDescription": "Mô tả hướng dẫn",
+    "addStep": "Thêm chặng bài lab",
+    "labId": "Bài lab",
+    "selectLab": "Chọn bài lab đã xuất bản hoặc nhập UUID",
+    "minScore": "Ngưỡng điểm mở bài sau",
+    "stepOrder": "Chặng {{order}}",
+    "unlocked": "Đã mở khóa",
+    "locked": "Chưa mở khóa (cần đạt ngưỡng điểm chặng trước)",
+    "completed": "Đã hoàn thành",
+    "bestScore": "Điểm cao nhất: {{score}} / {{maxScore}}",
+    "noScore": "Chưa có điểm",
+    "attempts": "Số lượt: {{count}}",
+    "classProgress": "Tiến độ lớp: {{completed}} / {{total}} SV hoàn thành",
+    "startAttempt": "Bắt đầu làm bài",
+    "continueAttempt": "Tiếp tục lượt đang làm",
+    "attemptStarted": "Đã khởi tạo lượt làm bài #{{number}} (Mã lượt: {{attemptId}})",
+    "removeStep": "Xóa chặng",
+    "moveUp": "Lên",
+    "moveDown": "Xuống",
+    "placeholders": {
+      "title": "Lộ trình thực hành Quản trị hệ thống Linux",
+      "description": "Hoàn thành tuần tự các bài lab để mở khóa bài tiếp theo",
+      "labUuid": "00000000-0000-0000-0000-000000000000"
+    }
+  },
   "errors": {
     "QUOTA_CEILING_EXCEEDED": "Tổng hạn mức chia cho các lớp vượt trần của giảng viên.",
     "CLASS_CODE_ALREADY_EXISTS": "Mã lớp học đã tồn tại. Vui lòng chọn mã lớp khác.",
@@ -111,6 +140,13 @@
     "CSV_HEADER_INVALID": "Tiêu đề tệp CSV không hợp lệ. Cần có đủ 3 cột: student_id, full_name, email.",
     "CSV_MALFORMED": "Tệp CSV bị lỗi định dạng cú pháp (ví dụ dấu ngoặc kép chưa đóng).",
     "CSV_HAS_ROW_ERRORS": "Tệp CSV có dòng lỗi. Vui lòng sửa tệp hoặc chọn bỏ qua các dòng lỗi.",
-    "RESERVATION_STARTED": "Không thể đổi giờ thi vì hệ thống đã bắt đầu giữ chỗ cho kỳ thi."
+    "RESERVATION_STARTED": "Không thể đổi giờ thi vì hệ thống đã bắt đầu giữ chỗ cho kỳ thi.",
+    "PREREQUISITE_NOT_MET": "Bạn cần hoàn thành và đạt đủ ngưỡng điểm của bài tiên quyết trước khi bắt đầu bài này.",
+    "QUOTA_EXHAUSTED": "Tài khoản hạn mức của lớp đã hết giờ máy hoặc đạt giới hạn phiên đồng thời.",
+    "SESSION_LIMIT": "Bạn đang có một phiên thực hành khác đang chạy. Vui lòng tiếp tục hoặc kết thúc phiên đó.",
+    "LAB_NOT_PUBLISHED": "Bài lab này hiện chưa có phiên bản xuất bản.",
+    "ATTEMPT_STATE_CONFLICT": "Trạng thái lượt làm bài hiện tại không cho phép thực hiện thao tác này.",
+    "VARIANT_UNSATISFIABLE": "Không thể sinh biến thể hợp lệ cho bài lab này. Vui lòng báo giảng viên.",
+    "ENVIRONMENT_NOT_ALLOWED": "Môi trường bài lab không được cấp phép trên hệ thống hiện tại."
   }
 }
