@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.19 |
-| Ngày ban hành | 12/11/2026 |
+| Phiên bản | 1.20 |
+| Ngày ban hành | 26/11/2026 |
 
 ## 1. Mục đích
 
@@ -360,6 +360,37 @@ Bản thiết kế dùng Kubernetes (operator, nhóm môi trường ấm, GitOps
 | Điều kiện chuyển kỳ thi sang `ENDED` ghi là "hoặc" giữa hết giờ và nộp bài | Đổi thành "VÀ" (`now >= end_time` VÀ mọi lượt thi đã nộp) để không đóng đặt trước sớm khi còn thí sinh được bù giờ |
 | Dùng `now - lost_at` hoặc `resumedAt` khi tính thời gian gián đoạn bù giờ | Dùng thuộc tính `time` của CloudEvent `content.attempt.resumed` (`event.time - lost_at`) để không phụ thuộc độ trễ xử lý |
 
+## 7. Giai đoạn 5 — Hiện thực các module
+
+Giai đoạn hiện thực các tính năng của từng module theo đặc tả Spec Kit đã duyệt.
+
+### 7.1. Bối cảnh và mục tiêu
+
+- **Mã tính năng:** M3-01 (Issue #40 — Quản lý lớp học, hạn mức lớp và nhập danh sách sinh viên CSV).
+- **Yêu cầu:** `specs/003-m3-lop-hoc/spec.md`, `plan.md`, `tasks.md`, CR-MOD-M3 mục 3, 4, 5.
+- **Phạm vi mã:** `services/learning`, `web/src/modules/learning`.
+
+### 7.2. Phần việc của công cụ
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Đặc tả & Sinh mã | Viết `services/learning/api/openapi.yaml` và cấu hình sinh interface controller (`ClassesApi`) cùng kiểu dữ liệu frontend (`learning.ts`, `learningApi`) | AI-TH |
+| CSDL Flyway | Viết migration `V2__classes_and_members.sql` tạo bảng `classes` (`lead_instructor_id`, `quota_account_ref`, `weekly_minutes`, `max_concurrent_sessions`) và `class_members` (`locale`, `joined_at`, chỉ mục `LOWER(email)`) | AI-TH |
+| Miền & Ứng dụng | Hiện thực `ClassEntity`, `ClassMemberEntity`, `ClassService` (tích hợp `putQuotaAccount` bên M1 theo `BR-M3.26`), `CsvImportService` (hỗ trợ `BOMInputStream` cho CSV UTF-8 từ Excel), `UserAutoEnrollFilter` & `UserAutoEnrollService` | AI-TH |
+| REST API | Hiện thực `ClassController` theo `ClassesApi`, kiểm tra quyền trên mọi endpoint, trả lỗi RFC 9457 kèm `traceId`, bắt `DataIntegrityViolationException` trả 409 | AI-TH |
+| Kiểm thử Backend | Viết kiểm thử `ClassControllerTest` (đầy đủ ca 2xx và 401/403/409/422), `ClassServiceTest` (HTTP stub server cho `putQuotaAccount`), `CsvImportServiceTest` (gồm ca UTF-8 BOM), `UserAutoEnrollServiceTest` | AI-TH |
+| Giao diện Web | Xây dựng `ClassListPage`, `ClassDetailPage`, `CsvImportModal` thuộc `SCR-21` (giảng viên) và `SCR-11` (sinh viên) theo `DESIGN.md`, dùng `learningApi` và `ProblemAlert` | AI-TH |
+| Bản địa hóa | Chuẩn hóa toàn bộ nhãn, thông báo và mã lỗi sang `web/src/locales/{vi,en}/learning.json`, vượt qua kiểm tra AST tĩnh của `locales.test.ts` | AI-TH |
+
+### 7.3. Quá trình làm việc
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 44 | Hiện thực Issue #40 trên nhánh `feat/m3-lop-hoc-csv` theo danh sách việc `specs/003-m3-lop-hoc/tasks.md` | Viết mã backend và frontend bản đầu, kiểm thử đơn vị, sửa đường dẫn `/v1/classes`, sửa vi phạm văn bản thô theo AST của Vitest `locales.test.ts` | Trưởng nhóm review PR yêu cầu bổ sung `putQuotaAccount`, `openapi.yaml`, phân quyền tạo lớp/xem trước CSV, xử lý BOM UTF-8, `UserAutoEnrollFilter`, `traceId` và `learningApi` |
+| 45 | Gửi nhận xét review PR của trưởng nhóm (6 mục: phân quyền, `putQuotaAccount` & `lead_instructor_id`, khớp thiết kế CR-MOD-M3 & `openapi.yaml`, xử lý BOM UTF-8 / filter tự gắn lớp / `traceId` / 409 khi trùng đồng thời, dùng `learningApi` & sửa mã màn hình `SCR-21`/`SCR-11`, đổi tên Giai đoạn 5) | Viết `services/learning/api/openapi.yaml`, sinh `ClassesApi` và `learningApi`; cập nhật `V2__classes_and_members.sql`; tích hợp `QuotaApi.putQuotaAccount`; bọc `BOMInputStream`; thêm `UserAutoEnrollFilter`; bổ sung `traceId` và các ca kiểm thử 403/422/BOM; cập nhật giao diện và tài liệu | Trưởng nhóm chạy kiểm thử tích hợp với PostgreSQL 18.6 và gửi nhận xét vòng 2 |
+| 46 | Gửi nhận xét review vòng 2 của trưởng nhóm: trả `404` cho người ngoài lớp; bỏ cache tự gắn lớp, đồng bộ `locale` và thêm chỉ mục `uk_class_member_user`; kế thừa `ResponseEntityExceptionHandler`, cấu hình multipart 2 MB (`413 PAYLOAD_TOO_LARGE`), tách `TraceContextFilter` theo W3C `traceparent`; cập nhật dòng trùng mã SV, hỗ trợ `skipErrors`, dấu `;`, mã lỗi theo dòng; hiển thị trần hạn mức giảng viên (`getQuotaAccount`), kiểm thử tích hợp `TestcontainersConfiguration` và hộp thoại xác nhận trên giao diện | Bổ sung `TraceContextFilter`, bỏ cache trong `UserAutoEnrollService`, thêm `uk_class_member_user` vào `V2__classes_and_members.sql`; nâng cấp `GlobalExceptionHandler` kế thừa `ResponseEntityExceptionHandler`; cập nhật `ClassService` (`404` người ngoài lớp, `getQuotaAccount`, lọc mã lỗi M1 qua `JsonMapper`, truy vấn đếm thành viên) và `CsvImportService` (cập nhật dòng trùng `student_id`, `skipErrors`, dấu `;`, mã lỗi theo dòng); cập nhật `ClassListPage`, `ClassDetailPage`, `CsvImportModal`, khóa dịch `vi`/`en` và viết `ClassIntegrationTest` với Testcontainers PostgreSQL 18.6 | Toàn bộ nhận xét vòng 2 đạt (47/47 kiểm thử trên CI), trưởng nhóm phát hiện `countNewlinesBefore` có độ phức tạp bậc hai khi tệp gần 2 MB |
+| 47 | Gửi nhận xét review vòng 3 của trưởng nhóm: tối ưu đếm số dòng CSV tuyến tính $O(N)$ cho tệp gần 2 MB; tách mã lỗi cấp tệp (`CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED`, `CSV_HAS_ROW_ERRORS`); kiểm tra kích thước tệp trước khi gửi và dịch tên trường lỗi trong `CsvImportModal`; đổi log `getQuotaAccount` sang `WARN` | Đổi `countNewlinesBefore` sang `countNewlinesBetween` đếm tăng dần từ vị trí bản ghi trước ($O(N)$); bổ sung các mã lỗi CSV cấp tệp vào `CsvImportService`, `ClassController`, `CR-DOC-03` mục 3.4 và khóa dịch `vi`/`en`; cập nhật `CsvImportModal` kiểm tra giới hạn 2 MB phía trình duyệt và dịch tên cột lỗi; đổi log `populateInstructorQuota` sang `WARN`; thêm kiểm thử hiệu năng tệp CSV ~1,9 MB (65.000 dòng) chạy trong < 1,5 giây | Đạt toàn bộ nhận xét, kiểm thử đơn vị và tích hợp xanh |
+
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
@@ -384,3 +415,4 @@ Bản thiết kế dùng Kubernetes (operator, nhóm môi trường ấm, GitOps
 | 1.17 | 04/11/2026 | Giai đoạn 4, vòng 40: Thiết kế chi tiết module M3 (Issue #39) |
 | 1.18 | 12/11/2026 | Vòng 41, 42: Hiệu đính thiết kế module M3 theo nhận xét PR, đổi tên Giai đoạn 4 |
 | 1.19 | 12/11/2026 | Vòng 43: duyệt thiết kế M3, đổi khung giờ của đặt trước |
+| 1.20 | 26/11/2026 | Giai đoạn 5, vòng 44–46: Hiện thực và hiệu đính Quản lý lớp học, hạn mức lớp, nhập CSV theo nhận xét PR vòng 1 và vòng 2 (Issue #40) |
