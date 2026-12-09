@@ -19,7 +19,7 @@ params:
     pattern: { charset: lower-digit, length: 10, prefix: page }
 
 environment:
-  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0
+  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0
   profile: small
   ttlMinutes: 60
   idleMinutes: 15

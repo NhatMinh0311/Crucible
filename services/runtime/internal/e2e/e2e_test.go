@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0"
+	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
 	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
 	m2         = "service-account-content-service"
 )

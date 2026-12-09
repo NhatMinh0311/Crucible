@@ -314,7 +314,7 @@ container Docker trên máy (CR-DOC-03 mục 2.3, `specs/001-runtime-docker`). T
 
    ```bash
    docker build -t ghcr.io/crucible-project/crucible/tools:1.0.0 images/crucible-tools
-   docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0 images/lab-ubuntu-nginx
+   docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
    ```
 
 2. Chạy `runtime-api`, chọn một trong hai cách:
@@ -338,7 +338,7 @@ container Docker trên máy (CR-DOC-03 mục 2.3, `specs/001-runtime-docker`). T
    OWNER=$(echo "$STU" | cut -d. -f2 | base64 -d 2>/dev/null | jq -r .sub)
    curl -s -X POST localhost:8081/v1/sessions -H "Authorization: Bearer $SVC" -H "Idempotency-Key: $(uuidgen)" \
      -H 'Content-Type: application/json' -d '{"ownerUserId":"'$OWNER'","priority":"PRACTICE",
-     "quotaAccountRef":"class:1","environment":{"image":"ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0",
+     "quotaAccountRef":"class:1","environment":{"image":"ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0",
      "profile":"small","ttlMinutes":60,"idleMinutes":15,"maxExtensionMinutes":30,"network":"none"}}'
    ```
 

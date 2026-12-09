@@ -19,7 +19,7 @@ params:
     range: { min: 9100, max: 9199 }
 
 environment:
-  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0
+  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0
   profile: small
   ttlMinutes: 45
   network: none
