@@ -105,6 +105,6 @@ solution:
       sed -i 's/root \/var\/www\/app$/root \/var\/www\/app;/' /etc/nginx/sites-enabled/app
   - step: serving
     run: |
-      pkill -f 'busybox httpd' || true
+      pkill -f '[b]usybox httpd' || true
       chmod 755 /var/www/app
       service nginx restart

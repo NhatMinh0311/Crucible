@@ -10,7 +10,7 @@ metadata:
 
 params:
   username:
-    pick: [devops, deploy, operator, release, builder]
+    pick: [devops, deploy, webops, release, builder]
   group:
     pick: [webadmin, sre, platform]
   port:

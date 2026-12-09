@@ -89,4 +89,4 @@ solution:
   - step: noSetuid
     run: rm -f /usr/local/bin/{{helper}}
   - step: noBackdoor
-    run: pkill -f 'httpd -p {{backdoorPort}}' || true
+    run: pkill -f '[h]ttpd -p {{backdoorPort}}' || true
