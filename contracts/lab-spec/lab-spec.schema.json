@@ -120,7 +120,7 @@
           "minItems": 2,
           "maxItems": 100,
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@-]{1,64}$" }
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@][A-Za-z0-9._/:@-]{0,63}$" }
         },
         "range": {
           "description": "Số nguyên trong đoạn [min, max].",
