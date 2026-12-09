@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -22,6 +22,8 @@ tags:
     description: Bài tập có thời hạn, chính sách nộp muộn, gia hạn riêng và cảnh báo tải cao điểm
   - name: notifications
     description: Thông báo trong ứng dụng và trạng thái đã đọc (SCR-02, L15)
+  - name: exams
+    description: Kỳ thi đồng loạt, đặt trước tài nguyên, phòng chờ, vào thi, nộp bài, bù giờ và cộng giờ (L04–L06, L16)
 
 paths:
   /v1/classes:
@@ -612,6 +614,305 @@ paths:
         '404':
           $ref: '#/components/responses/Problem'
 
+  /v1/classes/{classId}/exams:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [exams]
+      operationId: listClassExams
+      summary: Danh sách kỳ thi của lớp học
+      description: Quyền thành viên lớp hoặc `ADMIN`. Người ngoài lớp nhận 404 NOT_FOUND.
+      responses:
+        '200':
+          description: Danh sách kỳ thi của lớp
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExamItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [exams]
+      operationId: createClassExam
+      summary: Lên lịch kỳ thi mới, chốt tham số exam.* và tạo đặt trước tài nguyên bên M1
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (BR-M3.07, AC-L2.1). Khi M1 trả 409 CAPACITY_UNAVAILABLE, phản hồi kèm `capacity` và tối đa 3 `suggestedWindows`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExamRequest'
+      responses:
+        '201':
+          description: Kỳ thi vừa lên lịch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [exams]
+      operationId: getExam
+      summary: Chi tiết kỳ thi, trạng thái phòng chờ và lượt thi hiện tại của người dùng
+      responses:
+        '200':
+          description: Chi tiết kỳ thi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    patch:
+      tags: [exams]
+      operationId: updateExam
+      summary: Đổi giờ thi (resizeReservation), đổi cấu hình phản hồi/gợi ý hoặc thời hạn phúc khảo
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (BR-M3.07, AC-L2.1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateExamRequest'
+      responses:
+        '200':
+          description: Kỳ thi sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [exams]
+      operationId: cancelExam
+      summary: Hủy kỳ thi trước giờ bắt đầu và giải phóng đặt trước tài nguyên bên M1
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (AC-R2.7).
+      responses:
+        '204':
+          description: Đã hủy kỳ thi
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/reservation-sync:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [exams]
+      operationId: syncExamReservation
+      summary: Thử lại cập nhật số chỗ đặt trước theo sĩ số lớp hiện tại (AC-L2.13, SCR-26)
+      responses:
+        '200':
+          description: Kỳ thi sau khi đồng bộ đặt trước
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/connection-check:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [exams]
+      operationId: startExamConnectionCheck
+      summary: Tạo môi trường mẫu ngắn 5 phút kiểm tra kết nối tại phòng chờ thi (BR-M3.25, SCR-13)
+      responses:
+        '201':
+          description: Lượt kiểm tra kết nối vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamConnectionCheckResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [exams]
+      operationId: startExamAttempt
+      summary: Sinh viên bắt đầu hoặc tiếp tục lượt làm bài thi chính thức (BR-M3.08, BR-M3.12)
+      responses:
+        '201':
+          description: Lượt thi chính thức
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamAttemptResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/submit:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [exams]
+      operationId: submitExamAttempt
+      summary: Sinh viên nộp bài thi sớm sau khi xác nhận hai lần (BR-M3.13, AC-L2.8)
+      responses:
+        '200':
+          description: Lượt thi sau khi nộp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamAttemptResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/time-adjustments:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [exams]
+      operationId: listExamTimeAdjustments
+      summary: Danh sách các lần bù giờ tự động và cộng giờ thủ công / đề xuất của kỳ thi
+      description: Giảng viên và trợ giảng xem toàn bộ kỳ thi; sinh viên chỉ xem của chính mình.
+      responses:
+        '200':
+          description: Danh sách điều chỉnh thời gian thi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExamTimeAdjustmentItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [exams]
+      operationId: createExamTimeAdjustment
+      summary: Giảng viên cộng giờ trực tiếp hoặc trợ giảng đề xuất cộng giờ cho sinh viên chưa nộp bài (BR-M3.17, AC-L2.12)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExamTimeAdjustmentRequest'
+      responses:
+        '201':
+          description: Bản ghi cộng giờ hoặc đề xuất vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamTimeAdjustmentItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exam-time-adjustments/{adjustmentId}:
+    parameters:
+      - $ref: '#/components/parameters/AdjustmentId'
+    patch:
+      tags: [exams]
+      operationId: decideExamTimeAdjustment
+      summary: Giảng viên phụ trách duyệt hoặc từ chối đề xuất cộng giờ của trợ giảng (BR-M3.17, AC-L2.12)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideExamTimeAdjustmentRequest'
+      responses:
+        '200':
+          description: Bản ghi cộng giờ sau khi quyết định
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamTimeAdjustmentItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
 components:
   securitySchemes:
     oidc:
@@ -657,6 +958,20 @@ components:
         format: uuid
     NotificationId:
       name: notificationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ExamId:
+      name: examId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AdjustmentId:
+      name: adjustmentId
       in: path
       required: true
       schema:
@@ -1452,6 +1767,398 @@ components:
           type: integer
           minimum: 0
 
+    ExamStatus:
+      type: string
+      enum: [SCHEDULED, WAITING_ROOM, IN_PROGRESS, ENDED, PUBLISHED, CANCELLED]
+
+    ExamFeedbackMode:
+      type: string
+      enum: [FULL, RECORDED_ONLY, DISABLED]
+
+    ExamTimeAdjustmentType:
+      type: string
+      enum: [AUTO_COMPENSATION, INSTRUCTOR_EXTRA]
+
+    ExamTimeAdjustmentStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, EXPIRED]
+
+    CapacityShortage:
+      type: object
+      required: [profile, requiredSlots, availableSlots]
+      properties:
+        profile:
+          type: string
+        requiredSlots:
+          type: integer
+        availableSlots:
+          type: integer
+
+    CapacityWindowSuggestion:
+      type: object
+      required: [startsAt, endsAt, availableSlots]
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        availableSlots:
+          type: integer
+
+    CreateExamRequest:
+      type: object
+      additionalProperties: false
+      required: [labId, title, startTime, endTime, entryDeadline, feedbackMode, hintsEnabled]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        entryDeadline:
+          type: string
+          format: date-time
+        feedbackMode:
+          $ref: '#/components/schemas/ExamFeedbackMode'
+        hintsEnabled:
+          type: boolean
+        regradeWindowDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+
+    UpdateExamRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        entryDeadline:
+          type: string
+          format: date-time
+        feedbackMode:
+          $ref: '#/components/schemas/ExamFeedbackMode'
+        hintsEnabled:
+          type: boolean
+        regradeWindowDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+
+    ExamAttemptSummary:
+      type: object
+      required:
+        - attemptId
+        - state
+        - startedAt
+        - effectiveDeadline
+        - autoCompensatedSeconds
+        - extraTimeMinutes
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [ACTIVE, LOST, SUBMITTED, GRADED]
+        startedAt:
+          type: string
+          format: date-time
+        effectiveDeadline:
+          type: string
+          format: date-time
+        submittedAt:
+          type: string
+          format: date-time
+        autoCompensatedSeconds:
+          type: integer
+        extraTimeMinutes:
+          type: integer
+        lostAt:
+          type: string
+          format: date-time
+
+    ExamItem:
+      type: object
+      required:
+        - id
+        - classId
+        - labId
+        - versionId
+        - labTitle
+        - labSlug
+        - profile
+        - title
+        - startTime
+        - endTime
+        - entryDeadline
+        - waitingRoomOpensAt
+        - feedbackMode
+        - hintsEnabled
+        - reservationRef
+        - reservedSlots
+        - shortfallSlots
+        - studentCount
+        - maxDurationMinutes
+        - autoCompensationMaxMinutes
+        - extraTimeMaxMinutes
+        - waitingRoomMinutes
+        - regradeWindowDays
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        labTitle:
+          type: string
+        labSlug:
+          type: string
+        profile:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        entryDeadline:
+          type: string
+          format: date-time
+        waitingRoomOpensAt:
+          type: string
+          format: date-time
+        feedbackMode:
+          $ref: '#/components/schemas/ExamFeedbackMode'
+        hintsEnabled:
+          type: boolean
+        reservationId:
+          type: string
+          format: uuid
+        reservationRef:
+          type: string
+        reservedSlots:
+          type: integer
+        shortfallSlots:
+          type: integer
+        shortfallReason:
+          type: string
+        studentCount:
+          type: integer
+        maxDurationMinutes:
+          type: integer
+        autoCompensationMaxMinutes:
+          type: integer
+        extraTimeMaxMinutes:
+          type: integer
+        waitingRoomMinutes:
+          type: integer
+        regradeWindowDays:
+          type: integer
+        status:
+          $ref: '#/components/schemas/ExamStatus'
+        publishedAt:
+          type: string
+          format: date-time
+        myAttempt:
+          $ref: '#/components/schemas/ExamAttemptSummary'
+        pendingTimeAdjustmentCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ExamConnectionCheckResponse:
+      type: object
+      required: [attemptId, examId, labId, deadline]
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        deadline:
+          type: string
+          format: date-time
+
+    ExamAttemptResponse:
+      type: object
+      required:
+        - attemptId
+        - examId
+        - classId
+        - labId
+        - versionId
+        - state
+        - startedAt
+        - effectiveDeadline
+        - autoCompensatedSeconds
+        - extraTimeMinutes
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [ACTIVE, LOST, SUBMITTED, GRADED]
+        startedAt:
+          type: string
+          format: date-time
+        effectiveDeadline:
+          type: string
+          format: date-time
+        submittedAt:
+          type: string
+          format: date-time
+        autoCompensatedSeconds:
+          type: integer
+        extraTimeMinutes:
+          type: integer
+
+    CreateExamTimeAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, minutes, reason]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 120
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    DecideExamTimeAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [approve]
+      properties:
+        approve:
+          type: boolean
+        reason:
+          type: string
+          maxLength: 1000
+
+    ExamTimeAdjustmentItem:
+      type: object
+      required:
+        - id
+        - examId
+        - userId
+        - adjustmentType
+        - status
+        - minutes
+        - durationSeconds
+        - reason
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentName:
+          type: string
+        studentIdNumber:
+          type: string
+        adjustmentType:
+          $ref: '#/components/schemas/ExamTimeAdjustmentType'
+        status:
+          $ref: '#/components/schemas/ExamTimeAdjustmentStatus'
+        minutes:
+          type: integer
+        durationSeconds:
+          type: integer
+        reason:
+          type: string
+        proposedBy:
+          type: string
+          format: uuid
+        approvedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: string
+          format: date-time
+
     Problem:
       type: object
       required: [type, title, status, code, traceId]
@@ -1469,3 +2176,9 @@ components:
           type: string
         traceId:
           type: string
+        capacity:
+          $ref: '#/components/schemas/CapacityShortage'
+        suggestedWindows:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapacityWindowSuggestion'

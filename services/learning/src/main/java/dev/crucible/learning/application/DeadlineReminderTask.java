@@ -5,6 +5,7 @@ import dev.crucible.learning.infrastructure.persistence.AssignmentExtensionRepos
 import dev.crucible.learning.infrastructure.persistence.AssignmentRepository;
 import dev.crucible.learning.infrastructure.persistence.ClassMemberRepository;
 import dev.crucible.learning.infrastructure.persistence.ClassRepository;
+import dev.crucible.learning.infrastructure.persistence.ExamRepository;
 import dev.crucible.learning.infrastructure.persistence.LearningAttemptRepository;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,6 +26,7 @@ public class DeadlineReminderTask {
 
     private final AssignmentRepository assignmentRepository;
     private final AssignmentExtensionRepository assignmentExtensionRepository;
+    private final ExamRepository examRepository;
     private final ClassRepository classRepository;
     private final ClassMemberRepository classMemberRepository;
     private final LearningAttemptRepository learningAttemptRepository;
@@ -32,12 +34,14 @@ public class DeadlineReminderTask {
 
     public DeadlineReminderTask(AssignmentRepository assignmentRepository,
                                 AssignmentExtensionRepository assignmentExtensionRepository,
+                                ExamRepository examRepository,
                                 ClassRepository classRepository,
                                 ClassMemberRepository classMemberRepository,
                                 LearningAttemptRepository learningAttemptRepository,
                                 NotificationService notificationService) {
         this.assignmentRepository = assignmentRepository;
         this.assignmentExtensionRepository = assignmentExtensionRepository;
+        this.examRepository = examRepository;
         this.classRepository = classRepository;
         this.classMemberRepository = classMemberRepository;
         this.learningAttemptRepository = learningAttemptRepository;
@@ -52,6 +56,7 @@ public class DeadlineReminderTask {
     @Transactional
     public void runScheduled() {
         dispatchUpcomingAssignmentReminders();
+        dispatchUpcomingExamReminders();
     }
 
     @Transactional
@@ -115,6 +120,50 @@ public class DeadlineReminderTask {
                         student.getEmail(),
                         student.getLocale(),
                         NotificationType.ASSIGNMENT_DUE_SOON,
+                        params,
+                        linkPath,
+                        dedupKey
+                )) {
+                    dispatched++;
+                }
+            }
+        }
+        return dispatched;
+    }
+
+    @Transactional
+    public int dispatchUpcomingExamReminders() {
+        Instant now = Instant.now();
+        Instant horizon = now.plus(Duration.ofHours(24));
+        List<ExamEntity> upcomingExams = examRepository.findByStatusAndStartTimeBetween(
+                ExamStatus.SCHEDULED, now, horizon
+        );
+        if (upcomingExams.isEmpty()) {
+            return 0;
+        }
+        int dispatched = 0;
+        for (ExamEntity exam : upcomingExams) {
+            ClassEntity clazz = classRepository.findById(exam.getClassId()).orElse(null);
+            if (clazz == null) {
+                continue;
+            }
+            List<ClassMemberEntity> students = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.STUDENT);
+            Map<String, String> params = new LinkedHashMap<>();
+            params.put("className", clazz.getName());
+            params.put("examTitle", exam.getTitle());
+            params.put("startTime", NotificationTemplateRenderer.formatVietnamDateTime(exam.getStartTime()));
+            String linkPath = "/exams/" + exam.getId() + "/lobby";
+            String dedupKey = "exam-starting-24h:" + exam.getId();
+
+            for (ClassMemberEntity student : students) {
+                if (student.getUserId() == null) {
+                    continue;
+                }
+                if (notificationService.dispatch(
+                        student.getUserId(),
+                        student.getEmail(),
+                        student.getLocale(),
+                        NotificationType.EXAM_STARTING_SOON,
                         params,
                         linkPath,
                         dedupKey

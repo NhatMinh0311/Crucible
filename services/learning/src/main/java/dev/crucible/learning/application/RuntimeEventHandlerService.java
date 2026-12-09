@@ -1,0 +1,157 @@
+package dev.crucible.learning.application;
+
+import dev.crucible.learning.domain.AttemptContextType;
+import dev.crucible.learning.domain.LearningAttemptEntity;
+import dev.crucible.learning.domain.LearningAttemptState;
+import dev.crucible.learning.infrastructure.persistence.LearningAttemptRepository;
+import dev.crucible.platform.events.EventEnvelope;
+import dev.crucible.platform.events.InboxGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Xử lý các sự kiện nhận từ M1 (runtime-api) trên exchange {@code crucible.events}:
+ * - {@code runtime.session.lost} (BR-M3.10, AC-L2.4)
+ * - {@code runtime.session.terminated} (BR-M3.16, AC-L2.11)
+ */
+@Service
+public class RuntimeEventHandlerService {
+
+    private static final Logger log = LoggerFactory.getLogger(RuntimeEventHandlerService.class);
+
+    private final InboxGuard inboxGuard;
+    private final LearningAttemptRepository learningAttemptRepository;
+
+    public RuntimeEventHandlerService(InboxGuard inboxGuard,
+                                      LearningAttemptRepository learningAttemptRepository) {
+        this.inboxGuard = inboxGuard;
+        this.learningAttemptRepository = learningAttemptRepository;
+    }
+
+    @Transactional
+    public boolean handleEvent(EventEnvelope<Map<String, Object>> event) {
+        if (event == null || event.id() == null || event.type() == null) {
+            return false;
+        }
+        if (!inboxGuard.accept(event)) {
+            log.debug("Ignored duplicate or older runtime event id={} type={} seq={}",
+                    event.id(), event.type(), event.sequence());
+            return false;
+        }
+        Map<String, Object> data = event.data();
+        if (data == null) {
+            return false;
+        }
+        Instant fallbackTime = event.time() != null ? event.time().toInstant() : Instant.now();
+
+        return switch (event.type()) {
+            case "runtime.session.lost" -> handleSessionLost(data, fallbackTime);
+            case "runtime.session.terminated" -> handleSessionTerminated(data);
+            default -> false;
+        };
+    }
+
+    private boolean handleSessionLost(Map<String, Object> data, Instant fallbackTime) {
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        if (attempt.getContextType() != AttemptContextType.EXAM) {
+            return false;
+        }
+        if (attempt.getState() == LearningAttemptState.SUBMITTED
+                || attempt.getState() == LearningAttemptState.GRADED) {
+            return false;
+        }
+
+        Instant lostAt = parseInstant(data.get("lostAt"), fallbackTime);
+        attempt.setState(LearningAttemptState.LOST);
+        if (attempt.getLostAt() == null) {
+            attempt.setLostAt(lostAt);
+        }
+        learningAttemptRepository.save(attempt);
+        return true;
+    }
+
+    /**
+     * BR-M3.16, AC-L2.11: Phiên thi kết thúc do OUT_OF_MEMORY hoặc ENVIRONMENT_FAILED khi chưa nộp:
+     * giữ nguyên quyền tiếp tục (resume bằng phiên mới trên M2), KHÔNG ghi lost_at và KHÔNG bù giờ tự động.
+     */
+    private boolean handleSessionTerminated(Map<String, Object> data) {
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        if (attempt.getContextType() != AttemptContextType.EXAM) {
+            return false;
+        }
+        if (attempt.getState() == LearningAttemptState.SUBMITTED
+                || attempt.getState() == LearningAttemptState.GRADED) {
+            return false;
+        }
+
+        String endReason = data.get("endReason") instanceof String s ? s.trim() : "";
+        if ("OUT_OF_MEMORY".equals(endReason) || "ENVIRONMENT_FAILED".equals(endReason)) {
+            attempt.setLostAt(null);
+            attempt.setState(LearningAttemptState.ACTIVE);
+            learningAttemptRepository.save(attempt);
+            log.info("Recorded abnormal session termination ({}) for exam attempt {} without auto-compensation",
+                    endReason, attempt.getAttemptId());
+            return true;
+        }
+        return false;
+    }
+
+    private Optional<LearningAttemptEntity> findAttempt(Map<String, Object> data) {
+        Object labelsObj = data.get("labels");
+        if (labelsObj instanceof Map<?, ?> labels) {
+            UUID attemptId = toUuid(labels.get("attemptId"));
+            if (attemptId != null) {
+                Optional<LearningAttemptEntity> byId = learningAttemptRepository.findById(attemptId);
+                if (byId.isPresent()) {
+                    return byId;
+                }
+            }
+        }
+        UUID sessionId = toUuid(data.get("sessionId"));
+        if (sessionId != null) {
+            return learningAttemptRepository.findBySessionId(sessionId);
+        }
+        return Optional.empty();
+    }
+
+    private static UUID toUuid(Object val) {
+        if (val instanceof UUID u) return u;
+        if (val instanceof String s && !s.isBlank()) {
+            try {
+                return UUID.fromString(s.trim());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Instant parseInstant(Object val, Instant fallback) {
+        if (val instanceof Instant i) return i;
+        if (val instanceof OffsetDateTime odt) return odt.toInstant();
+        if (val instanceof String s && !s.isBlank()) {
+            try {
+                return OffsetDateTime.parse(s.trim()).toInstant();
+            } catch (Exception ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+}

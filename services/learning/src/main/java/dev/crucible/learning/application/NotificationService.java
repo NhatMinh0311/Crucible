@@ -127,6 +127,113 @@ public class NotificationService {
         );
     }
 
+    /**
+     * Phát thông báo và email khi giảng viên lên lịch kỳ thi mới tới toàn bộ sinh viên trong lớp.
+     */
+    @Transactional
+    public void notifyExamScheduled(ClassEntity clazz, ExamEntity exam) {
+        List<ClassMemberEntity> students = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.STUDENT);
+        if (students.isEmpty()) {
+            return;
+        }
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("className", clazz.getName());
+        params.put("examTitle", exam.getTitle());
+        params.put("startTime", NotificationTemplateRenderer.formatVietnamDateTime(exam.getStartTime()));
+        params.put("endTime", NotificationTemplateRenderer.formatVietnamDateTime(exam.getEndTime()));
+        String linkPath = "/exams/" + exam.getId() + "/lobby";
+
+        for (ClassMemberEntity student : students) {
+            dispatch(
+                    student.getUserId(),
+                    student.getEmail(),
+                    student.getLocale(),
+                    NotificationType.EXAM_SCHEDULED,
+                    params,
+                    linkPath,
+                    null
+            );
+        }
+    }
+
+    /**
+     * Phát cảnh báo thiếu chỗ đặt trước cho giảng viên phụ trách của lớp khi sĩ số lớp tăng (BR-M3.18).
+     */
+    @Transactional
+    public void notifyExamReservationShortfall(ClassEntity clazz, ExamEntity exam, int shortfallSlots, String reason) {
+        List<ClassMemberEntity> instructors = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.INSTRUCTOR);
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("className", clazz.getName());
+        params.put("examTitle", exam.getTitle());
+        params.put("shortfallSlots", String.valueOf(shortfallSlots));
+        params.put("reason", reason != null ? reason : "CAPACITY_UNAVAILABLE");
+        String linkPath = "/classes/" + clazz.getId();
+
+        for (ClassMemberEntity instructor : instructors) {
+            dispatch(
+                    instructor.getUserId(),
+                    instructor.getEmail(),
+                    instructor.getLocale(),
+                    NotificationType.EXAM_RESERVATION_SHORTFALL,
+                    params,
+                    linkPath,
+                    null
+            );
+        }
+    }
+
+    /**
+     * Thông báo cho sinh viên khi được giảng viên cộng giờ thi (BR-M3.17, AC-L2.12).
+     */
+    @Transactional
+    public void notifyExamExtraTimeGranted(ExamEntity exam, ClassMemberEntity student, int minutes, String reason) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("examTitle", exam.getTitle());
+        params.put("minutes", String.valueOf(minutes));
+        params.put("reason", reason != null ? reason : "");
+        String linkPath = "/exams/" + exam.getId() + "/lobby";
+
+        dispatch(
+                student.getUserId(),
+                student.getEmail(),
+                student.getLocale(),
+                NotificationType.EXAM_EXTRA_TIME_GRANTED,
+                params,
+                linkPath,
+                null
+        );
+    }
+
+    /**
+     * Thông báo cho giảng viên phụ trách khi trợ giảng gửi đề xuất cộng giờ thi (BR-M3.17).
+     */
+    @Transactional
+    public void notifyExtraTimeProposed(ClassEntity clazz,
+                                        ExamEntity exam,
+                                        ClassMemberEntity student,
+                                        int minutes,
+                                        String reason) {
+        List<ClassMemberEntity> instructors = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.INSTRUCTOR);
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("examTitle", exam.getTitle());
+        params.put("studentName", student.getFullName());
+        params.put("minutes", String.valueOf(minutes));
+        params.put("reason", reason != null ? reason : "");
+        String linkPath = "/classes/" + clazz.getId();
+
+        for (ClassMemberEntity instructor : instructors) {
+            dispatch(
+                    instructor.getUserId(),
+                    instructor.getEmail(),
+                    instructor.getLocale(),
+                    NotificationType.EXTRA_TIME_PROPOSED,
+                    params,
+                    linkPath,
+                    null
+            );
+        }
+    }
+
     @Transactional(readOnly = true)
     public NotificationListResponse listNotifications(UUID userId,
                                                       String userLocale,

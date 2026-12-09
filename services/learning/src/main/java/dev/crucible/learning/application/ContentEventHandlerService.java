@@ -3,21 +3,29 @@ package dev.crucible.learning.application;
 import dev.crucible.learning.domain.AssignmentEntity;
 import dev.crucible.learning.domain.AssignmentExtensionEntity;
 import dev.crucible.learning.domain.AttemptContextType;
+import dev.crucible.learning.domain.ExamEntity;
+import dev.crucible.learning.domain.ExamTimeAdjustmentEntity;
+import dev.crucible.learning.domain.ExamTimeAdjustmentStatus;
+import dev.crucible.learning.domain.ExamTimeAdjustmentType;
 import dev.crucible.learning.domain.LearningAttemptEntity;
 import dev.crucible.learning.domain.LearningAttemptState;
 import dev.crucible.learning.domain.PublishedLabEntity;
 import dev.crucible.learning.infrastructure.persistence.AssignmentExtensionRepository;
 import dev.crucible.learning.infrastructure.persistence.AssignmentRepository;
+import dev.crucible.learning.infrastructure.persistence.ExamRepository;
+import dev.crucible.learning.infrastructure.persistence.ExamTimeAdjustmentRepository;
 import dev.crucible.learning.infrastructure.persistence.LearningAttemptRepository;
 import dev.crucible.learning.infrastructure.persistence.PublishedLabRepository;
 import dev.crucible.platform.events.EventEnvelope;
 import dev.crucible.platform.events.InboxGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -40,17 +48,33 @@ public class ContentEventHandlerService {
     private final LearningAttemptRepository learningAttemptRepository;
     private final AssignmentRepository assignmentRepository;
     private final AssignmentExtensionRepository assignmentExtensionRepository;
+    private final ExamRepository examRepository;
+    private final ExamTimeAdjustmentRepository examTimeAdjustmentRepository;
 
     public ContentEventHandlerService(InboxGuard inboxGuard,
                                       PublishedLabRepository publishedLabRepository,
                                       LearningAttemptRepository learningAttemptRepository,
                                       AssignmentRepository assignmentRepository,
                                       AssignmentExtensionRepository assignmentExtensionRepository) {
+        this(inboxGuard, publishedLabRepository, learningAttemptRepository,
+                assignmentRepository, assignmentExtensionRepository, null, null);
+    }
+
+    @Autowired
+    public ContentEventHandlerService(InboxGuard inboxGuard,
+                                      PublishedLabRepository publishedLabRepository,
+                                      LearningAttemptRepository learningAttemptRepository,
+                                      AssignmentRepository assignmentRepository,
+                                      AssignmentExtensionRepository assignmentExtensionRepository,
+                                      ExamRepository examRepository,
+                                      ExamTimeAdjustmentRepository examTimeAdjustmentRepository) {
         this.inboxGuard = inboxGuard;
         this.publishedLabRepository = publishedLabRepository;
         this.learningAttemptRepository = learningAttemptRepository;
         this.assignmentRepository = assignmentRepository;
         this.assignmentExtensionRepository = assignmentExtensionRepository;
+        this.examRepository = examRepository;
+        this.examTimeAdjustmentRepository = examTimeAdjustmentRepository;
     }
 
     @Transactional
@@ -71,7 +95,7 @@ public class ContentEventHandlerService {
         return switch (event.type()) {
             case "content.lab.published" -> handleLabPublished(data, eventTime);
             case "content.attempt.step-checked" -> handleAttemptStepChecked(data, eventTime);
-            case "content.attempt.resumed" -> handleAttemptResumed(data);
+            case "content.attempt.resumed" -> handleAttemptResumed(data, eventTime);
             case "content.attempt.graded" -> handleAttemptGraded(data, eventTime);
             default -> false;
         };
@@ -140,7 +164,7 @@ public class ContentEventHandlerService {
         return true;
     }
 
-    private boolean handleAttemptResumed(Map<String, Object> data) {
+    private boolean handleAttemptResumed(Map<String, Object> data, Instant resumedEventTime) {
         UUID attemptId = toUuid(data.get("attemptId"));
         UUID sessionId = toUuid(data.get("sessionId"));
         if (attemptId == null || sessionId == null) {
@@ -153,6 +177,40 @@ public class ContentEventHandlerService {
         }
         LearningAttemptEntity attempt = attemptOpt.get();
         attempt.setSessionId(sessionId);
+        if (attempt.getContextType() == AttemptContextType.EXAM
+                && attempt.getLostAt() != null
+                && examRepository != null
+                && examTimeAdjustmentRepository != null) {
+            ExamEntity exam = examRepository.findById(attempt.getContextId()).orElse(null);
+            if (exam != null) {
+                int grantedSeconds = ExamPolicy.computeAutoCompensationSeconds(
+                        attempt.getLostAt(),
+                        resumedEventTime,
+                        attempt.getAutoCompensatedSeconds(),
+                        exam.getAutoCompensationMaxMinutes()
+                );
+                if (grantedSeconds > 0) {
+                    attempt.setAutoCompensatedSeconds(attempt.getAutoCompensatedSeconds() + grantedSeconds);
+                    Instant baseDeadline = attempt.getEffectiveDeadline() != null
+                            ? attempt.getEffectiveDeadline()
+                            : exam.getEndTime();
+                    attempt.setEffectiveDeadline(baseDeadline.plus(Duration.ofSeconds(grantedSeconds)));
+
+                    ExamTimeAdjustmentEntity adj = new ExamTimeAdjustmentEntity();
+                    adj.setExamId(exam.getId());
+                    adj.setUserId(attempt.getUserId());
+                    adj.setAdjustmentType(ExamTimeAdjustmentType.AUTO_COMPENSATION);
+                    adj.setStatus(ExamTimeAdjustmentStatus.APPROVED);
+                    adj.setMinutes(ExamPolicy.secondsToRoundedUpMinutes(grantedSeconds));
+                    adj.setDurationSeconds(grantedSeconds);
+                    adj.setReason("Tự động bù " + grantedSeconds + " giây do gián đoạn hạ tầng (session LOST)");
+                    adj.setCreatedAt(resumedEventTime);
+                    adj.setDecidedAt(resumedEventTime);
+                    examTimeAdjustmentRepository.save(adj);
+                }
+            }
+            attempt.setLostAt(null);
+        }
         if (attempt.getState() == LearningAttemptState.LOST) {
             attempt.setState(LearningAttemptState.ACTIVE);
         }

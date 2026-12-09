@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle, ClipboardList } from 'lucide-react'
+import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle, ClipboardList, CalendarClock } from 'lucide-react'
 import { useRoles } from '@/shell/auth/roles'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
@@ -19,6 +19,7 @@ import {
 import { CsvImportModal } from '../components/CsvImportModal'
 import { LearningPathTab } from '../components/LearningPathTab'
 import { AssignmentsTab } from '../components/AssignmentsTab'
+import { ExamsTab } from '../components/ExamsTab'
 
 export function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>()
@@ -26,7 +27,7 @@ export function ClassDetailPage() {
   const roles = useRoles()
   const [clazz, setClazz] = useState<ClassItem | null>(null)
   const [members, setMembers] = useState<ClassMember[]>([])
-  const [activeTab, setActiveTab] = useState<'members' | 'roadmap' | 'assignments'>('members')
+  const [activeTab, setActiveTab] = useState<'members' | 'roadmap' | 'assignments' | 'exams'>('members')
   const [showCsvModal, setShowCsvModal] = useState(false)
   const [showAddInstructorModal, setShowAddInstructorModal] = useState(false)
   const [showEditQuotaModal, setShowEditQuotaModal] = useState(false)
@@ -220,6 +221,15 @@ export function ClassDetailPage() {
           <ClipboardList className="size-4" />
           {t('learning:classes.assignments')}
         </button>
+        <button
+          onClick={() => setActiveTab('exams')}
+          className={`pb-2.5 font-bold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
+            activeTab === 'exams' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <CalendarClock className="size-4" />
+          {t('learning:classes.exams')}
+        </button>
       </div>
 
       {activeTab === 'members' && (
@@ -338,6 +348,15 @@ export function ClassDetailPage() {
           canManage={canManage}
           canViewProgress={canManage || clazz?.myRole === 'TEACHING_ASSISTANT'}
           canStartAttempt={clazz?.myRole === 'STUDENT'}
+        />
+      )}
+
+      {activeTab === 'exams' && classId && (
+        <ExamsTab
+          classId={classId}
+          myRole={clazz?.myRole}
+          isAdmin={roles.includes('ADMIN')}
+          members={members}
         />
       )}
 

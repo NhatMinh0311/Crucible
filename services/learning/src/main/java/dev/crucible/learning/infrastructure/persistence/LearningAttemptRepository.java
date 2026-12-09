@@ -49,4 +49,14 @@ public interface LearningAttemptRepository extends JpaRepository<LearningAttempt
     List<LearningAttemptEntity> findOverdueAttempts(@Param("contextType") AttemptContextType contextType,
                                                     @Param("states") Collection<LearningAttemptState> states,
                                                     @Param("now") Instant now);
+
+    Optional<LearningAttemptEntity> findBySessionId(UUID sessionId);
+
+    Optional<LearningAttemptEntity> findFirstByContextTypeAndContextIdAndUserIdOrderByAttemptNumberDesc(
+            AttemptContextType contextType, UUID contextId, UUID userId
+    );
+
+    boolean existsByContextTypeAndContextIdAndStateIn(
+            AttemptContextType contextType, UUID contextId, Collection<LearningAttemptState> states
+    );
 }
