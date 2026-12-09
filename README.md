@@ -98,6 +98,12 @@ tương thích.
   - Theo mã nguồn gVisor: tạo được `veth`, `bridge`, tuyến tĩnh, `ip_forward`; không có `ip rule` và nhiều bảng định
     tuyến, không có `nftables`; bảng `nat` của `iptables` chưa chắc chắn.
   - Cần bổ sung: image nền mạng (`iproute2`, `iptables`, `traceroute`, `tcpdump`), thư viện script dựng topo, bài mẫu.
+- [ ] **Tường lửa cục bộ và `ping` trong môi trường (thử nghiệm S4).** Với cấu hình `runsc` hiện tại, `iptables`,
+  `nft` và `ping` không chạy trong gVisor; bài lab có `NET_ADMIN` chỉ cấu hình được địa chỉ và tuyến.
+  - Netstack của gVisor bật `iptables` và socket ICMP khi `runsc` chạy với `--net-raw`.
+  - Cần bổ sung: runtime `runsc` thứ hai có `--net-raw`, `runtime-api` chọn runtime này chỉ cho bài khai báo
+    `NET_ADMIN`; thử nghiệm xác định `iptables-legacy`, bảng `nat` và `ping` hoạt động; đánh giá lại CR-DOC-05 với
+    mặt tấn công của raw socket; image nền dùng `iptables-legacy` làm mặc định.
 - [ ] **Danh mục image nền do quản trị viên quản lý.** Hiện image nền cố định: image mới được thêm qua pull request vào
   `images/`, bài lab ghi image theo tag trong tiền tố `SESSION_IMAGE_PREFIXES`.
   - M1 giữ danh mục image (tên, phiên bản, digest, mô tả, trạng thái); quản trị viên đăng ký và ngừng dùng image qua

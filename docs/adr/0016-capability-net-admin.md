@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | Đã chấp nhận (chờ kết quả thử nghiệm S4) |
+| Trạng thái | Đã chấp nhận, phạm vi thu hẹp theo thử nghiệm S4 |
 | Ngày | 18/10/2026 |
 
 ## Bối cảnh
@@ -34,10 +34,11 @@ máy phiên, bên ngoài sandbox.
 | Mô phỏng tường lửa bằng tệp cấu hình, chấm theo nội dung tệp | Không kiểm chứng được hệ quả thực; học viên không quan sát được tác dụng của quy tắc |
 
 ## Hệ quả
-- (+) Bài tường lửa cục bộ và cấu hình địa chỉ, tuyến làm được trong MVP; cùng cơ chế dùng cho môi trường nhiều máy
-  (ADR-0015).
+- (+) Bài cấu hình địa chỉ, tuyến làm được trong MVP; cùng cơ chế dùng cho môi trường nhiều máy (ADR-0015).
 - (+) Capability chỉ cấp theo từng bài lab và bị giới hạn bởi cấu hình của bản cài đặt.
-- (−) Mức hỗ trợ `iptables`, `nftables` của gVisor chưa đầy đủ; thử nghiệm S4 xác định lệnh nào dùng được để ghi vào
-  hướng dẫn soạn bài.
+- (−) Thử nghiệm S4: `ip addr`, `ip route` dùng được; `iptables` (cả bản `nft` và bản `legacy`), `nft` và `ping` không
+  dùng được với cấu hình `runsc` hiện tại. Netstack của gVisor chỉ bật `iptables` khi `runsc` chạy với `--net-raw`.
+  Bài tường lửa cục bộ chuyển sang mở rộng (CR-DOC-01 mục 5.4), chờ thử nghiệm một runtime `runsc --net-raw` riêng cho
+  bài khai báo `NET_ADMIN`.
 - (−) Học viên có `NET_ADMIN` đổi được địa chỉ của giao diện mạng; kiểm thử cách ly I12 kiểm chứng việc này không vượt
   qua được cách ly mạng của phiên.

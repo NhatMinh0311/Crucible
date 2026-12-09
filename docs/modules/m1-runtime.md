@@ -372,7 +372,7 @@ Mọi tác vụ chạy trong `runtime-api`.
 | AC-R4.1, BR-M1.11 | Tích hợp với trình điều khiển giả lập mất kết nối; môi trường chuẩn: dừng Docker Engine trên `cr-lab` (thí nghiệm CH1) |
 | AC-R4.2, BR-M1.12 | Tích hợp: container mồ côi bị xóa, container bị xóa ngoài `runtime-api` |
 | AC-R5.1–AC-R5.4, BR-M1.22–BR-M1.25 | Đơn vị: trung bình trượt và chuyển trạng thái cảnh báo với chuỗi mẫu giả lập; môi trường chuẩn: kiểm thử cách ly I10 |
-| AC-C1.9, BR-M1.26 | Đơn vị: dựng cấu hình container theo capability; tích hợp: capability ngoài danh sách bị từ chối; môi trường chuẩn: `iptables` chạy được khi khai báo, kiểm thử cách ly I12 |
+| AC-C1.9, BR-M1.26 | Đơn vị: dựng cấu hình container theo capability; tích hợp: capability ngoài danh sách bị từ chối; môi trường chuẩn: `ip addr add`, `ip route add` chạy được khi khai báo, kiểm thử cách ly I12 |
 | BR-M1.15 | Tích hợp: `runtime-api` không khởi động khi Docker không có runtime `runsc` mà cấu hình yêu cầu |
 | AC-P1.1–AC-P1.4, BR-M1.27 | Tích hợp: sửa tham số bằng vai trò khác `ADMIN` bị từ chối; giá trị ngoài khoảng bị từ chối; sau khi giảm `queue.timeoutMinutes`, phiên chờ mới bị hủy theo giá trị mới trong vòng 60 giây; lịch sử ghi đủ giá trị cũ và mới |
 | BR-M1.29 | Tích hợp: `setup` khởi động dịch vụ nền không chuyển hướng vẫn làm lệnh dựng trả về đúng hạn và dịch vụ còn chạy; `setup` có lệnh thất bại ở giữa làm phiên `FAILED` với lý do `PROVISION_FAILED`; `setup` kết thúc bằng dịch vụ ở tiền cảnh làm phiên `FAILED` với lý do `PROVISION_TIMEOUT` |
