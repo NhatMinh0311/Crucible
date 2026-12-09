@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.20 |
-| Ngày ban hành | 26/11/2026 |
+| Phiên bản | 1.21 |
+| Ngày ban hành | 09/12/2026 |
 
 ## 1. Mục đích
 
@@ -306,6 +306,7 @@ Bản thiết kế dùng Kubernetes (operator, nhóm môi trường ấm, GitOps
 | 38 | Hỏi cách chạy dịch vụ trong môi trường không có `systemd`; yêu cầu sửa hợp đồng ngay vì hai thành viên có hạn 01/11 | Giảng cơ chế PID 1, `cron`, tách tiến trình; đo trên máy và phát hiện dockerd cắt luồng của lệnh exec sau 2 giây, luồng exec không có TTY phải tách bằng `stdcopy`, mã 126 và 127 là lỗi đặc tả bài lab, môi trường chạy giờ UTC; soạn mục 4.7 của CR-DOC-03, BR-M1.29, BR-M1.30 | Chọn sửa hợp đồng bằng một thay đổi riêng; chọn cưỡng chế quy tắc bộ mô tả tệp bằng lớp bọc của M1; chọn coi mã 126 và 127 là lỗi hệ thống |
 | 39 | Hỏi khác biệt giữa các tệp giao diện của bộ điều khiển `pids`; yêu cầu giảng lại phần giới hạn số tiến trình | Giảng cách đếm tác vụ, luồng và tiến trình chưa được thu dọn; đo trên máy và phát hiện phép đo bằng lệnh exec tự cộng vào số đếm, lệnh kiểm tra có đường ống treo theo tuổi tiến trình nền, 58 tiến trình chưa được thu dọn chiếm vĩnh viễn hạn mức khi PID 1 không thu dọn; đề xuất đặt tiến trình khởi tạo trong trình điều khiển | Chọn cưỡng chế bằng mã của M1 thay vì chỉ yêu cầu trong đặc tả image |
 | 43 | Yêu cầu duyệt pull request thiết kế M3 qua các lần sửa | Đối chiếu tên sự kiện, operation, mã lỗi, biến môi trường của tài liệu với `contracts/`, CR-DOC-03 và mã khung; phát hiện đổi giờ kỳ thi không thực hiện được vì hợp đồng của M1 không có thao tác đổi khung giờ và `reservation_ref` là khóa duy nhất; soạn nhận xét duyệt, sửa `resizeReservation` (runtime-api 1.2.0), BR-M1.32 | Chọn để M1 mở rộng `resizeReservation` thay vì để M3 tạo lại đặt trước; chọn chỉ cho đổi khung giờ trước khi bắt đầu giữ chỗ |
+| 47 | Yêu cầu thực hiện S4, tự gõ lệnh phần cơ chế theo hướng dẫn | Viết script kết xuất biến thể và giả lập kiểm thử xuất bản với các cờ của trình điều khiển cộng `runsc`; chạy bốn bài mẫu với 5 seed, phát hiện image thiếu `busybox`, `setup` che lỗi giữa chừng, `pkill -f` và `pgrep -f` tự khớp lời giải, tham số trùng nhóm hệ thống; hướng dẫn các thí nghiệm tiến trình khởi tạo, tiến trình nền, bộ mô tả tệp, socket, giới hạn số tác vụ, `NET_ADMIN`, `ping`; bật nhật ký gỡ lỗi của `runsc` và xác định Sentry dừng khi systrap không tạo được luồng; soạn báo cáo S4 và sửa tài liệu liên quan | Chọn cài BusyBox vào image nền; chọn chạy `setup` với `sh -e`; chọn giữ giới hạn 512 tác vụ và sửa tài liệu; chọn chỉ dọn nhóm tiến trình của lệnh kiểm tra; chọn đưa tường lửa và `ping` ra ngoài MVP |
 
 ### 5.5. Các lần điều chỉnh hướng
 
@@ -416,3 +417,4 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 1.18 | 12/11/2026 | Vòng 41, 42: Hiệu đính thiết kế module M3 theo nhận xét PR, đổi tên Giai đoạn 4 |
 | 1.19 | 12/11/2026 | Vòng 43: duyệt thiết kế M3, đổi khung giờ của đặt trước |
 | 1.20 | 26/11/2026 | Giai đoạn 5, vòng 44–46: Hiện thực và hiệu đính Quản lý lớp học, hạn mức lớp, nhập CSV theo nhận xét PR vòng 1 và vòng 2 (Issue #40) |
+| 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
