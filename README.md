@@ -98,6 +98,23 @@ tương thích.
   - Theo mã nguồn gVisor: tạo được `veth`, `bridge`, tuyến tĩnh, `ip_forward`; không có `ip rule` và nhiều bảng định
     tuyến, không có `nftables`; bảng `nat` của `iptables` chưa chắc chắn.
   - Cần bổ sung: image nền mạng (`iproute2`, `iptables`, `traceroute`, `tcpdump`), thư viện script dựng topo, bài mẫu.
+- [ ] **Tường lửa cục bộ và `ping` trong môi trường (thử nghiệm S4).** Với cấu hình `runsc` hiện tại, `iptables`,
+  `nft` và `ping` không chạy trong gVisor; bài lab có `NET_ADMIN` chỉ cấu hình được địa chỉ và tuyến.
+  - Netstack của gVisor bật `iptables` và socket ICMP khi `runsc` chạy với `--net-raw`.
+  - Cần bổ sung: runtime `runsc` thứ hai có `--net-raw`, `runtime-api` chọn runtime này chỉ cho bài khai báo
+    `NET_ADMIN`; thử nghiệm xác định `iptables-legacy`, bảng `nat` và `ping` hoạt động; đánh giá lại CR-DOC-05 với
+    mặt tấn công của raw socket; image nền dùng `iptables-legacy` làm mặc định.
+- [ ] **Danh mục image nền do quản trị viên quản lý.** Hiện image nền cố định: image mới được thêm qua pull request vào
+  `images/`, bài lab ghi image theo tag trong tiền tố `SESSION_IMAGE_PREFIXES`.
+  - M1 giữ danh mục image (tên, phiên bản, digest, mô tả, trạng thái); quản trị viên đăng ký và ngừng dùng image qua
+    API và màn hình quản trị; form soạn bài chọn image từ `GET /v1/images`.
+  - Khi đăng ký, M1 kéo image, lấy digest và dựng thử dưới `runsc` (có `/bin/sh`, khởi động được, bộ công cụ kiểm tra
+    chạy được).
+  - Digest của bản đã đăng ký không sửa được; image không bị xóa mà chuyển sang `DEPRECATED` (không chọn cho bài mới)
+    hoặc `DISABLED` (chặn cả bài đã xuất bản).
+  - M2 đổi tag sang digest khi xuất bản và M1 tạo container theo digest, để việc đẩy đè tag trên registry không làm đổi
+    môi trường của bài đã xuất bản.
+  - `SESSION_IMAGE_PREFIXES` vẫn là giới hạn do người vận hành đặt; quản trị viên chỉ đăng ký được image trong tiền tố này.
 - [ ] **Bài lab Docker (R15).** Chạy Docker Engine trong môi trường học viên, phụ thuộc kết quả thử nghiệm S6.
 - [ ] **Bài lab có bước phụ thuộc (C12).** Bước sau chỉ mở khi bước trước đạt.
 - [ ] **Dạng bài viết script.** Học viên viết script, hệ thống chạy script để chấm trong điều kiện kiểm soát.

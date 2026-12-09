@@ -118,7 +118,7 @@ jobs:
         working-directory: .
         run: |
           docker build -t ghcr.io/crucible-project/crucible/tools:1.0.0 images/crucible-tools
-          docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0 images/lab-ubuntu-nginx
+          docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
       - name: Kiểm thử (PostgreSQL, RabbitMQ qua Testcontainers; Docker Engine của runner)
         run: go test -race -count=1 -timeout 15m ./...
 

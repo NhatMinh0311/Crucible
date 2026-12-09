@@ -19,7 +19,7 @@ params:
     range: { min: 9100, max: 9199 }
 
 environment:
-  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0
+  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0
   profile: small
   ttlMinutes: 45
   network: none
@@ -83,4 +83,4 @@ solution:
   - step: notFoundCount
     run: awk '$1 == "{{attacker}}" && $9 == 404' /var/log/nginx/access.log | wc -l
   - step: rogueProcess
-    run: pgrep -f 'httpd -p {{port}}' | head -n 1
+    run: pgrep -f '[h]ttpd -p {{port}}' | head -n 1

@@ -15,7 +15,7 @@ params:
     range: { min: 9000, max: 9099 }
 
 environment:
-  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0
+  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0
   profile: small
   ttlMinutes: 60
   network: none
@@ -89,4 +89,4 @@ solution:
   - step: noSetuid
     run: rm -f /usr/local/bin/{{helper}}
   - step: noBackdoor
-    run: pkill -f 'httpd -p {{backdoorPort}}' || true
+    run: pkill -f '[h]ttpd -p {{backdoorPort}}' || true

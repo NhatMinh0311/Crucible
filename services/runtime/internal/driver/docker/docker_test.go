@@ -19,7 +19,7 @@ import (
 
 // Image phải được build trước theo images/README.md.
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.0.0"
+	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
 	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
 )
 

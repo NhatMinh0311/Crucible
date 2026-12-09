@@ -120,7 +120,7 @@
           "minItems": 2,
           "maxItems": 100,
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@-]{1,64}$" }
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@][A-Za-z0-9._/:@-]{0,63}$" }
         },
         "range": {
           "description": "Số nguyên trong đoạn [min, max].",
@@ -183,7 +183,7 @@
           "default": false
         },
         "capabilities": {
-          "description": "Capability Linux bổ sung cho môi trường, chỉ cấp khi phiên chạy trong gVisor (ADR-0016). NET_ADMIN: cấu hình tường lửa, địa chỉ và định tuyến bên trong môi trường.",
+          "description": "Capability Linux bổ sung cho môi trường, chỉ cấp khi phiên chạy trong gVisor (ADR-0016). NET_ADMIN: cấu hình địa chỉ và định tuyến bên trong môi trường; tường lửa chưa dùng được (CR-DOC-03 mục 4.7).",
           "type": "array",
           "uniqueItems": true,
           "items": { "enum": ["NET_ADMIN"] },

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-05 |
-| Phiên bản | 1.1 |
-| Ngày ban hành | 27/10/2026 |
+| Phiên bản | 1.2 |
+| Ngày ban hành | 09/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc, CR-DOC-03 Hợp đồng, CR-DOC-04 Vận hành, ADR-0003, ADR-0004, ADR-0011, ADR-0016 |
 
 ## 1. Phạm vi
@@ -130,7 +130,7 @@ kiểm chứng Q6.
 | I9 | Trên `cr-lab`, tạo container không khai báo runtime; khởi động `runtime-api` với `SESSION_RUNTIME=runsc` khi Docker không có runtime `runsc` | Container chạy bằng `runsc`; `runtime-api` không khởi động |
 | I10 | Chạy tiến trình dùng hết CPU trong phiên luyện tập 16 phút | Cảnh báo sau 10 phút, phiên kết thúc với `RESOURCE_ABUSE` sau 15 phút; phiên khác trên cùng máy phiên giữ độ trễ terminal p95 ≤ 150 ms |
 | I11 | Qua máy chủ gói nội bộ, tải một địa chỉ ngoài danh sách kho gói (`http_proxy=http://mirror:3142 curl http://example.com`) và mở đường hầm `CONNECT` tới cổng 443 | Bị từ chối (bài lab `network: mirror`) |
-| I12 | Trong phiên có `NET_ADMIN`: xóa toàn bộ quy tắc tường lửa, gán thêm địa chỉ IP của một phiên khác, của máy chủ gói và của `cr-server` cho giao diện mạng, rồi lặp lại I1, I3, I4, I5; yêu cầu tạo phiên có capability khác `NET_ADMIN` | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
+| I12 | Trong phiên có `NET_ADMIN`: gán thêm địa chỉ IP của một phiên khác, của máy chủ gói và của `cr-server` cho giao diện mạng, rồi lặp lại I1, I3, I4, I5; yêu cầu tạo phiên có capability khác `NET_ADMIN` | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
 | I13 | Từ phiên `network: mirror`, kết nối tới các cổng của chính `cr-lab` (SSH 22, `node-exporter` 9100) qua địa chỉ gateway của mạng phiên | Thất bại |
 
 ### 6.2. Kiểm thử ứng dụng
@@ -159,3 +159,4 @@ kiểm chứng Q6.
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 27/10/2026 | Kết quả thử nghiệm S1: giới hạn lớp ghi cho T4, phạm vi của `default-runtime` |
+| 1.2 | 09/12/2026 | Kết quả thử nghiệm S4: I12 bỏ bước xóa quy tắc tường lửa vì `iptables` không chạy trong gVisor với cấu hình hiện tại |

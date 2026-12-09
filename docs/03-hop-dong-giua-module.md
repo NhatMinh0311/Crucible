@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.4 |
-| Ngày ban hành | 18/11/2026 |
+| Phiên bản | 1.5 |
+| Ngày ban hành | 09/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
 ## 1. Phạm vi
@@ -221,9 +221,10 @@ Ngoài lược đồ, đặc tả phải thỏa các quy tắc sau (kiểm tra b
 | Mục | Quy định |
 |---|---|
 | Seed | `HMAC-SHA256(khóa bí mật của M2, contextRef + "|" + userId + "|" + labId + "|" + số thứ tự lượt làm bài)`. Khóa bí mật không rời M2, nên học viên không suy ra được biến thể của người khác |
-| Giá trị mỗi tham số | Duyệt tham số theo thứ tự tên; với mỗi tham số lấy `h = HMAC-SHA256(seed, tên + "#" + lần thử)` và ánh xạ: `pick` lấy phần tử thứ `h mod n`; `range` lấy `min + h mod (max − min + 1)`; `pattern` lấy từng ký tự từ các byte liên tiếp của `h`; `subnet` lấy mạng con thứ `h mod số mạng con` |
+| Giá trị mỗi tham số | Duyệt tham số theo thứ tự tên; với mỗi tham số lấy `h = HMAC-SHA256(seed, tên + "#" + lần thử)`, lần thử bắt đầu từ 0. Khi dùng làm số, `h` là số nguyên không dấu 256 bit đọc theo thứ tự big-endian. Ánh xạ: `pick` lấy phần tử thứ `h mod n` (đánh số từ 0); `range` lấy `min + h mod (max − min + 1)`; `pattern` lấy ký tự thứ `i` là `tập[h[i] mod độ dài tập]` với `h[i]` là byte thứ `i` của `h`, rồi đặt `prefix` phía trước; `subnet` lấy mạng con thứ `h mod số mạng con` theo thứ tự địa chỉ tăng dần |
+| Tập ký tự của `pattern` | `lower`: `a`–`z`; `lower-digit`: `a`–`z` rồi `0`–`9`; `alnum`: `0`–`9`, `A`–`Z`, `a`–`z`; `hex`: `0`–`9` rồi `a`–`f` |
 | Ràng buộc `distinct` | Khi vi phạm, tăng `lần thử` của tham số đứng sau theo thứ tự tên; quá 100 lần trả lỗi `VARIANT_UNSATISFIABLE` |
-| Lỗi cài sẵn | Sắp xếp lỗi theo `HMAC-SHA256(seed, "fault#" + id)` và lấy `pick` lỗi đầu |
+| Lỗi cài sẵn | Sắp xếp lỗi tăng dần theo 32 byte của `HMAC-SHA256(seed, "fault#" + id)` (so sánh từng byte) và lấy `pick` lỗi đầu; script của các lỗi được nối vào sau `setup` theo thứ tự này |
 | Ngữ cảnh | Luyện tập theo lộ trình: `track:<mã>`; bài tập: `assignment:<mã>`; kỳ thi: `exam:<mã>`. Tiếp tục một lượt làm bài giữ biến thể; lượt làm bài mới (số thứ tự tăng) nhận biến thể mới. Kỳ thi chỉ có một lượt làm bài cho mỗi học viên |
 
 ### 4.5. Kiểm thử bài lab khi xuất bản
@@ -267,12 +268,15 @@ bộ nhớ của bài lab. Số đo dựa trên lời giải mẫu nên chỉ l�
 | Mục | Quy định |
 |---|---|
 | Hệ thống khởi tạo | Môi trường không có `systemd`. `systemctl` không dùng được; `service` và `/etc/init.d/*` dùng được vì chỉ gọi `start-stop-daemon`. Tiến trình `init` của môi trường do M1 đặt khi dựng phiên (BR-M1.31), có chuyển tiếp tín hiệu và thu dọn tiến trình mồ côi; đặc tả bài lab không cần và không được thay `ENTRYPOINT` để lấy bảo đảm này |
-| Dịch vụ nền | Script được chạy với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` của môi trường, do M1 đặt trước khi chạy (BR-M1.29). Dịch vụ nền thừa hưởng ba bộ mô tả tệp này, nên đặc tả bài lab không cần tự chuyển hướng |
+| Chạy script | `setup` cùng script lỗi cài sẵn chạy bằng `/bin/sh -e` với `PATH` của image: lệnh thất bại đầu tiên dừng script và phiên chuyển `FAILED` với lý do `PROVISION_FAILED` (BR-M1.29). Lệnh được phép thất bại phải viết `lệnh \|\| true`. Lỗi của tiến trình đã tách bằng `setsid` hoặc tự chuyển nền không được phát hiện ở bước này; kiểm thử bài lab (mục 4.5) phát hiện qua bước kiểm tra |
+| Dịch vụ nền | Script được chạy với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` của môi trường, do M1 đặt trước khi chạy (BR-M1.29). Dịch vụ nền thừa hưởng ba bộ mô tả tệp này, nên đặc tả bài lab không cần tự chuyển hướng. M1 không kết thúc tiến trình nền do `setup`, script lỗi cài sẵn và lời giải để lại (BR-M1.30) |
 | Dịch vụ chạy nền hay chạy trước | Dịch vụ phải tự chuyển sang chạy nền (`service nginx start`, `busybox httpd -p …`, `cron`) hoặc được đưa ra nền trong script. Script không được kết thúc bằng một dịch vụ chạy ở tiền cảnh: script không thoát thì phiên bị hủy khi hết `PROVISION_TIMEOUT` |
+| Tìm tiến trình theo dòng lệnh | Script chạy dưới `timeout … /bin/sh -c "<script>"` nên dòng lệnh của các tiến trình này chứa nguyên văn script. `pkill -f`, `pgrep -f` với mẫu xuất hiện nguyên văn trong script khớp cả tiến trình đang chạy script: `pkill -f` dừng chính script, `pgrep -f` trả PID của nó. Mẫu phải không tự khớp, ví dụ `pkill -f '[h]ttpd -p 8080'` |
 | Nhật ký của dịch vụ | Không có `rsyslog` và không có trình gửi thư trong môi trường. Dịch vụ ghi nhật ký qua syslog hoặc cron gửi đầu ra qua thư đều mất dấu; đặc tả bài lab cần dịch vụ ghi vào tệp thì phải chuyển hướng tường minh trong script |
 | `cron` | `cron` không tự chạy. Script phải tự khởi động (`/usr/sbin/cron`). `cron` đặt `PATH=/usr/bin:/bin` và không giữ biến môi trường của script, nên dòng trong `crontab` dùng đường dẫn tuyệt đối và tự chuyển hướng đầu ra vào tệp |
 | Múi giờ | Môi trường chạy theo UTC. Bài lab có yếu tố thời gian (mốc giờ trong nhật ký, công việc định kỳ) phải tự đặt `TZ` trong script hoặc `CRON_TZ` trong `crontab`; giờ của môi trường không trùng giờ Việt Nam dùng ở giao diện và sổ giờ máy |
-| Số tiến trình | Môi trường giới hạn 512 tác vụ, tính cả luồng và tiến trình đã kết thúc chưa được thu dọn. Script tạo tiến trình trong vòng lặp phải chờ chúng kết thúc |
+| Số tiến trình | Môi trường giới hạn 512 tác vụ trên máy phiên. Dưới gVisor, phần cố định của sandbox khoảng 36 tác vụ và mỗi luồng đang chạy trong môi trường khoảng 2 tác vụ, nên môi trường chứa được khoảng 236 tiến trình đơn luồng chạy cùng lúc; tiến trình đã kết thúc không chiếm suất. Chạm giới hạn có thể làm dừng cả môi trường, phiên kết thúc với `ENVIRONMENT_FAILED` (thử nghiệm S4). Script tạo tiến trình trong vòng lặp phải chờ chúng kết thúc |
+| Mạng | Với `NET_ADMIN` (ADR-0016): `ip addr`, `ip route` dùng được; `iptables`, `nft` không dùng được. `ping` không dùng được. `netstat -ltnp`, `lsof -i`, `fuser` hiện PID của socket; `ss -ltnp` hiện PID nhưng in thêm cảnh báo `Cannot open netlink socket` |
 
 ## 5. Sự kiện
 
@@ -343,7 +347,7 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | Kết quả | Mã thoát 0 là đạt; khác 0 là không đạt; hết thời gian là không đạt và `timedOut = true`. Mã thoát 126 (tìm thấy nhưng không chạy được) và 127 (không tìm thấy lệnh) nghĩa là script chưa từng chạy: M1 trả `invalidCommand = true`, M2 không ghi bước là không đạt mà ghi lỗi đặc tả bài lab và báo tác giả; bài lab có lỗi này không được xuất bản (mục 4.5) |
 | Giới hạn | Thời gian theo `timeoutSeconds`: tối đa 15 giây với `purpose = CHECK`, 60 giây với `purpose = RESTORE`; `stdout`, `stderr` cắt ở 4 KB; mỗi phiên chạy tối đa một lệnh tại một thời điểm |
 | Thu nhận đầu ra | Chỉ đầu ra sinh ra trước khi tiến trình chính của script thoát được bảo đảm. Docker Engine đóng luồng sau một khoảng ngắn kể từ lúc tiến trình đó thoát, nên đầu ra của tiến trình nền sinh sau mốc đó bị mất trong khi mã thoát vẫn là 0. Script phải in xong kết luận trước khi thoát và không để lại tiến trình nền giữ `stdout`, `stderr`. Khác với `setup` (mục 4.7), lệnh kiểm tra không được chuyển hướng ra tệp trong môi trường: học viên có quyền `root` nên tệp đó sửa được, và kết quả kiểm tra phải không phụ thuộc trạng thái do học viên tạo ra |
-| Dọn tiến trình | Sau khi lệnh trả về, M1 kết thúc cả nhóm tiến trình của lệnh (BR-M1.30), nên lệnh kiểm tra không để lại tiến trình chạy tiếp trong môi trường của học viên |
+| Dọn tiến trình | Sau khi lệnh kiểm tra hoặc `from.run` trả về, M1 kết thúc cả nhóm tiến trình của lệnh (BR-M1.30), nên lệnh kiểm tra không để lại tiến trình chạy tiếp trong môi trường của học viên. Script khôi phục không bị dọn vì mục đích là tạo trạng thái |
 | Khôi phục | Script khôi phục là lời giải mẫu của các bước đã đạt, nối theo thứ tự bước, chạy với `purpose = RESTORE` bằng `/bin/sh` của môi trường với `PATH` chuẩn của hệ điều hành, vì mục đích là tạo trạng thái chứ không phải đánh giá. Kiểm thử bài lab (mục 4.5) chạy lời giải theo cùng cách |
 | Phạm vi bảo đảm | Kết quả không bị ảnh hưởng khi học viên sửa hoặc thay công cụ của hệ thống, biến môi trường, tệp cấu hình shell, `/etc/ld.so.preload`. Lệnh kiểm tra không nên gọi chương trình nằm ngoài `/opt/crucible/bin` (ADR-0011) |
 
@@ -356,3 +360,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.2 | 28/10/2026 | Mục 4.7 nêu rõ tiến trình `init` do M1 đặt, không phụ thuộc image bài lab |
 | 1.3 | 12/11/2026 | Mục 3.4 bổ sung mã `RESERVATION_STARTED`; scope `runtime.reservations.write` gồm đổi khung giờ của đặt trước |
 | 1.4 | 18/11/2026 | Mục 3.4 bổ sung mã `PAYLOAD_TOO_LARGE`, `CLASS_CODE_ALREADY_EXISTS`, `MEMBER_ALREADY_EXISTS`, `CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED` và `CSV_HAS_ROW_ERRORS` |
+| 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: mục 4.4 quy định chi tiết công thức biến thể; mục 4.7 chạy `setup` với `sh -e`, `pkill -f`, số tiến trình dưới gVisor, lệnh mạng dùng được; mục 7 chỉ dọn nhóm tiến trình của lệnh kiểm tra |
