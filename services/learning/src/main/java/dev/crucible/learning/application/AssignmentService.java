@@ -72,6 +72,7 @@ public class AssignmentService {
     private final AttemptsApi attemptsApi;
     private final LabsApi labsApi;
     private final TransactionTemplate transactionTemplate;
+    private final NotificationService notificationService;
     private final int peakWindowHours;
     private final double peakStudentRatio;
 
@@ -86,6 +87,7 @@ public class AssignmentService {
                              AttemptsApi attemptsApi,
                              LabsApi labsApi,
                              TransactionTemplate transactionTemplate,
+                             NotificationService notificationService,
                              @Value("${crucible.assignments.peak-window-hours:3}") int peakWindowHours,
                              @Value("${crucible.assignments.peak-student-ratio:0.5}") double peakStudentRatio) {
         this.classRepository = classRepository;
@@ -98,6 +100,7 @@ public class AssignmentService {
         this.attemptsApi = attemptsApi;
         this.labsApi = labsApi;
         this.transactionTemplate = transactionTemplate;
+        this.notificationService = notificationService;
         this.peakWindowHours = peakWindowHours > 0 ? peakWindowHours : 3;
         this.peakStudentRatio = peakStudentRatio > 0 ? peakStudentRatio : 0.5;
     }
@@ -115,7 +118,24 @@ public class AssignmentService {
                              double peakStudentRatio) {
         this(classRepository, classMemberRepository, assignmentRepository, assignmentExtensionRepository,
                 learningAttemptRepository, publishedLabRepository, capacityApi, attemptsApi, labsApi,
-                null, peakWindowHours, peakStudentRatio);
+                null, null, peakWindowHours, peakStudentRatio);
+    }
+
+    public AssignmentService(ClassRepository classRepository,
+                             ClassMemberRepository classMemberRepository,
+                             AssignmentRepository assignmentRepository,
+                             AssignmentExtensionRepository assignmentExtensionRepository,
+                             LearningAttemptRepository learningAttemptRepository,
+                             PublishedLabRepository publishedLabRepository,
+                             CapacityApi capacityApi,
+                             AttemptsApi attemptsApi,
+                             LabsApi labsApi,
+                             NotificationService notificationService,
+                             int peakWindowHours,
+                             double peakStudentRatio) {
+        this(classRepository, classMemberRepository, assignmentRepository, assignmentExtensionRepository,
+                learningAttemptRepository, publishedLabRepository, capacityApi, attemptsApi, labsApi,
+                null, notificationService, peakWindowHours, peakStudentRatio);
     }
 
     @Transactional(readOnly = true)
@@ -202,6 +222,9 @@ public class AssignmentService {
                     lateSettings.maxLateDays()
             );
             AssignmentEntity saved = assignmentRepository.saveAndFlush(entity);
+            if (notificationService != null) {
+                notificationService.notifyAssignmentCreated(clazz, saved);
+            }
 
             AssignmentItem item = buildAssignmentItems(classId, List.of(saved), requestingUserId, true).getFirst();
             AssignmentMutationResponse resp = new AssignmentMutationResponse(true);
@@ -325,6 +348,9 @@ public class AssignmentService {
         AssignmentEntity assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> ProblemException.notFound(ASSIGNMENT_NOT_FOUND_MESSAGE));
 
+        ClassEntity clazz = classRepository.findById(assignment.getClassId())
+                .orElseThrow(() -> ProblemException.notFound(ASSIGNMENT_NOT_FOUND_MESSAGE));
+
         requireClassInstructor(assignment.getClassId(), requestingUserId, isAdmin, ASSIGNMENT_NOT_FOUND_MESSAGE);
 
         if (request == null || request.getUserId() == null || request.getExtendedDueAt() == null) {
@@ -378,6 +404,10 @@ public class AssignmentService {
         for (LearningAttemptEntity open : openAttempts) {
             open.setEffectiveDeadline(newFinalCutoff);
             learningAttemptRepository.save(open);
+        }
+
+        if (notificationService != null) {
+            notificationService.notifyAssignmentExtensionGranted(clazz, assignment, targetStudent, saved);
         }
 
         return toExtensionItem(saved, targetStudent);
