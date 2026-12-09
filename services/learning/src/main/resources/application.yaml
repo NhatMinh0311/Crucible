@@ -26,6 +26,17 @@ spring:
     username: ${AMQP_USER:crucible}
     password: ${AMQP_PASSWORD:rabbitmq-dev}
     publisher-confirm-type: simple
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:false}
+          starttls:
+            enable: ${SMTP_STARTTLS:false}
   security:
     oauth2:
       resourceserver:
@@ -56,6 +67,11 @@ crucible:
     peak-window-hours: ${ASSIGNMENT_PEAK_WINDOW_HOURS:3}
     peak-student-ratio: ${ASSIGNMENT_PEAK_STUDENT_RATIO:0.5}
     auto-submit-interval: ${ASSIGNMENT_AUTO_SUBMIT_INTERVAL:1m}
+  notifications:
+    mail-from: ${MAIL_FROM:noreply@crucible.local}
+    email-send-interval: ${EMAIL_OUTBOX_SEND_INTERVAL:5s}
+    deadline-reminder-interval: ${DEADLINE_REMINDER_INTERVAL:15m}
+    max-email-retries: ${EMAIL_OUTBOX_MAX_RETRIES:5}
   services:
     runtime-api: ${RUNTIME_API_URL:http://localhost:8081}
     content-service: ${CONTENT_SERVICE_URL:http://localhost:8082}
