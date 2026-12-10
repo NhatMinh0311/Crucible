@@ -1,5 +1,5 @@
-// Package docker chạy môi trường của phiên bằng container Docker qua Docker Engine API (CR-DOC-03 mục 2.3). Container
-// hiện chạy bằng runtime mặc định của Docker (runc), chưa có gVisor.
+// Package docker chạy môi trường của phiên bằng container Docker qua Docker Engine API. Container chạy bằng runtime
+// SESSION_RUNTIME: runsc (gVisor) trên máy phiên, runc trên máy phát triển (CR-DOC-03 mục 2.3, CR-MOD-M1 mục 3.1).
 package docker
 
 import (
@@ -75,6 +75,14 @@ func New(ctx context.Context, opts Options, log *slog.Logger) (*Driver, error) {
 	defer cancel()
 	if _, err := cli.Ping(pingCtx, client.PingOptions{}); err != nil {
 		return nil, fmt.Errorf("không kết nối được Docker Engine (Docker đã chạy chưa?): %w", err)
+	}
+	// BR-M1.15: không dựa vào default-runtime của máy phiên; runtime phải có thật trước khi nhận phiên.
+	info, err := cli.Info(pingCtx, client.InfoOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("đọc thông tin Docker Engine: %w", err)
+	}
+	if _, ok := info.Info.Runtimes[opts.Runtime]; !ok {
+		return nil, fmt.Errorf("Docker Engine không có runtime %q (SESSION_RUNTIME, BR-M1.15)", opts.Runtime)
 	}
 	return &Driver{cli: cli, opts: opts, toolsImage: opts.ToolsImage, log: log}, nil
 }
@@ -204,9 +212,11 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			Labels:   map[string]string{LabelSession: spec.SessionID.String(), LabelManagedBy: managedBy},
 		},
 		HostConfig: &container.HostConfig{
+			Runtime: d.opts.Runtime,
 			Resources: container.Resources{
-				Memory:     spec.MemoryBytes,
-				MemorySwap: spec.MemoryBytes,
+				// Giới hạn áp dụng cho cả sandbox gVisor nên cộng thêm phần chi phí của nó (CR-MOD-M1 mục 3.1).
+				Memory:     spec.MemoryBytes + d.opts.SandboxOverhead,
+				MemorySwap: spec.MemoryBytes + d.opts.SandboxOverhead,
 				NanoCPUs:   spec.NanoCPUs,
 				PidsLimit:  &pids,
 			},

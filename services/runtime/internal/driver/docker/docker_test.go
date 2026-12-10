@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -288,4 +289,42 @@ func readUntil(r io.Reader, want string, timeout time.Duration) string {
 		}
 	}
 	return out.String()
+}
+
+// inspect đọc một trường cấu hình của container bằng Docker CLI, độc lập với mã của trình điều khiển.
+func inspect(t *testing.T, handle, format string) string {
+	t.Helper()
+	out, err := exec.Command("docker", "inspect", "-f", format, handle).Output()
+	if err != nil {
+		t.Fatalf("docker inspect: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestRuntimeAndSandboxOverhead(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("không có Docker CLI")
+	}
+	d := newDriverWith(t, docker.Options{SandboxOverhead: 64 << 20})
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("BR-M1.15 container chạy bằng runtime đã cấu hình", func(t *testing.T) {
+		if got := inspect(t, h, "{{.HostConfig.Runtime}}"); got != sessionRuntime() {
+			t.Errorf("runtime %q, mong đợi %q", got, sessionRuntime())
+		}
+	})
+	t.Run("giới hạn bộ nhớ cộng chi phí sandbox", func(t *testing.T) {
+		want := strconv.Itoa(256<<20 + 64<<20)
+		if got := inspect(t, h, "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}"); got != want+" "+want {
+			t.Errorf("Memory, MemorySwap = %s, mong đợi %s %s", got, want, want)
+		}
+	})
+	t.Run("BR-M1.15 Docker không có runtime thì không khởi tạo", func(t *testing.T) {
+		_, err := docker.New(context.Background(), docker.Options{ToolsImage: toolsImage, Runtime: "khong-co-runtime"}, slog.Default())
+		if err == nil || !strings.Contains(err.Error(), "khong-co-runtime") {
+			t.Fatalf("mong đợi lỗi nêu tên runtime, nhận %v", err)
+		}
+	})
 }
