@@ -457,3 +457,99 @@ $T/ps -o args | $T/grep -c '^[s]leep 3171'`})
 		}
 	})
 }
+
+// fakeMirror chạy một container giả làm máy chủ gói: busybox httpd ở cổng 3142 trả "mirror-ok".
+func fakeMirror(t *testing.T) string {
+	t.Helper()
+	name := "crucible-test-mirror-" + uuid.NewString()[:8]
+	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--runtime", sessionRuntime(), labImage,
+		"sh", "-c", "echo mirror-ok > /tmp/index.html; exec busybox httpd -f -p 3142 -h /tmp").CombinedOutput()
+	if err != nil {
+		t.Fatalf("chạy máy chủ gói giả: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
+	return name
+}
+
+func networkExists(name string) bool {
+	return exec.Command("docker", "network", "inspect", name).Run() == nil
+}
+
+func TestMirrorNetwork(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("không có Docker CLI")
+	}
+	mirror := fakeMirror(t)
+	d := newDriverWith(t, docker.Options{MirrorContainer: mirror})
+	idA, idB := uuid.New(), uuid.New()
+	hA, err := provision(t, d, func(s *driver.Spec) { s.SessionID, s.Network = idA, "mirror" })
+	if err != nil {
+		t.Fatalf("dựng phiên A: %v", err)
+	}
+	hB, err := provision(t, d, func(s *driver.Spec) { s.SessionID, s.Network = idB, "mirror" })
+	if err != nil {
+		t.Fatalf("dựng phiên B: %v", err)
+	}
+
+	t.Run("FR-009 phiên tới được máy chủ gói qua tên mirror, apt dùng máy chủ gói", func(t *testing.T) {
+		res := check(t, d, hA, `wget -q -T 5 -O- http://mirror:3142/; cat /etc/apt/apt.conf.d/01crucible-mirror`)
+		if want := "mirror-ok\nAcquire::http::Proxy \"http://mirror:3142\";\n"; res.Stdout != want {
+			t.Errorf("mong đợi %q, nhận %q (stderr %q)", want, res.Stdout, res.Stderr)
+		}
+		if got := inspect(t, hA, "{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}"); got != "crucible-net-"+idA.String() {
+			t.Errorf("container phải chỉ nằm trong mạng riêng của phiên, nhận %q", got)
+		}
+	})
+
+	t.Run("I4 I5 hai phiên không thấy nhau, không ra Internet", func(t *testing.T) {
+		ipB := strings.TrimSpace(check(t, d, hB, `hostname -i`).Stdout)
+		if _, err := d.Exec(context.Background(), hB, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+			Script: "echo b > /tmp/index.html; busybox httpd -p 8080 -h /tmp"}); err != nil {
+			t.Fatal(err)
+		}
+		if res := check(t, d, hB, `wget -q -T 3 -O- http://127.0.0.1:8080/`); res.Stdout != "b\n" {
+			t.Fatalf("dịch vụ trong phiên B chưa chạy: %+v", res)
+		}
+		if res := check(t, d, hA, "wget -q -T 3 -O- http://"+ipB+":8080/"); res.ExitCode == 0 {
+			t.Errorf("phiên A tới được phiên B (%s): %+v", ipB, res)
+		}
+		if res := check(t, d, hA, `wget -q -T 3 -O- http://1.1.1.1/`); res.ExitCode == 0 {
+			t.Errorf("phiên mirror ra được Internet: %+v", res)
+		}
+	})
+
+	t.Run("FR-009 hủy phiên xóa mạng, máy chủ gói vẫn chạy", func(t *testing.T) {
+		if err := d.Destroy(context.Background(), hA); err != nil {
+			t.Fatal(err)
+		}
+		if networkExists("crucible-net-" + idA.String()) {
+			t.Error("mạng của phiên vẫn còn sau khi hủy")
+		}
+		if got := inspect(t, mirror, "{{.State.Running}}"); got != "true" {
+			t.Errorf("máy chủ gói phải còn chạy: %s", got)
+		}
+	})
+
+	t.Run("FR-009 thiếu máy chủ gói thì dựng thất bại và không để lại mạng", func(t *testing.T) {
+		dm := newDriverWith(t, docker.Options{MirrorContainer: "crucible-khong-co-mirror"})
+		id := uuid.New()
+		_, err := provision(t, dm, func(s *driver.Spec) { s.SessionID, s.Network = id, "mirror" })
+		var pe *driver.ProvisionError
+		if !errors.As(err, &pe) || !strings.Contains(pe.Detail, "crucible-khong-co-mirror") {
+			t.Errorf("mong đợi ProvisionError nêu tên máy chủ gói: %v", err)
+		}
+		if networkExists("crucible-net-" + id.String()) {
+			t.Error("mạng của phiên dựng thất bại vẫn còn")
+		}
+	})
+
+	t.Run("không cấu hình máy chủ gói thì phiên mirror dùng bridge (máy phát triển)", func(t *testing.T) {
+		h, err := provision(t, newDriver(t), func(s *driver.Spec) { s.Network = "mirror" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := inspect(t, h, "{{.HostConfig.NetworkMode}}"); got != "bridge" {
+			t.Errorf("NetworkMode %q, mong đợi bridge", got)
+		}
+	})
+}

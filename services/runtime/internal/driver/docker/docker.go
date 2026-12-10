@@ -195,10 +195,17 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 	if err != nil {
 		return "", err
 	}
-	network := "none"
+	networkMode, files := "none", spec.Files
 	if spec.Network == "mirror" {
-		// Máy phát triển không có máy chủ gói nội bộ; bài cần cài gói ra Internet qua bridge (spec mục 4).
-		network = "bridge"
+		if d.opts.MirrorContainer == "" {
+			// Máy phát triển không có máy chủ gói nội bộ; bài cần cài gói ra Internet qua bridge (đặc tả 001 mục 4).
+			networkMode = "bridge"
+		} else {
+			if networkMode, err = d.createSessionNetwork(ctx, spec.SessionID); err != nil {
+				return "", err
+			}
+			files = append(append([]driver.File{}, spec.Files...), mirrorAptConf)
+		}
 	}
 	pids := int64(pidsLimit)
 	// Tiến trình mồ côi chưa được thu dọn vẫn chiếm một suất của PidsLimit tới khi hủy
@@ -223,21 +230,24 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			Init:          &reapInit,
 			CapAdd:        spec.Capabilities,
 			SecurityOpt:   []string{"no-new-privileges"},
-			NetworkMode:   container.NetworkMode(network),
+			NetworkMode:   container.NetworkMode(networkMode),
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 			Mounts:        []mount.Mount{{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true}},
 		},
 	})
 	if err != nil {
+		if spec.Network == "mirror" && d.opts.MirrorContainer != "" {
+			d.removeSessionNetwork(context.WithoutCancel(ctx), spec.SessionID)
+		}
 		return "", fmt.Errorf("tạo container: %w", err)
 	}
 	handle := created.ID
 	if _, err := d.cli.ContainerStart(ctx, handle, client.ContainerStartOptions{}); err != nil {
 		return handle, fmt.Errorf("khởi động container: %w", err)
 	}
-	if len(spec.Files) > 0 {
+	if len(files) > 0 {
 		// gVisor giữ lớp ghi của hệ thống tệp gốc trong sandbox nên CopyToContainer không thấy được (S1); ghi bằng exec tar.
-		archive, err := tarFiles(spec.Files)
+		archive, err := tarFiles(files)
 		if err != nil {
 			return handle, &driver.ProvisionError{Detail: err.Error()}
 		}
@@ -390,11 +400,20 @@ func (s *stream) Resize(ctx context.Context, cols, rows uint) error {
 	return err
 }
 
-// Destroy xóa container; container không còn thì bỏ qua.
+// Destroy xóa container và mạng riêng của phiên (nếu có); container không còn thì bỏ qua.
 func (d *Driver) Destroy(ctx context.Context, handle string) error {
+	var sessionID uuid.UUID
+	if d.opts.MirrorContainer != "" {
+		if insp, err := d.cli.ContainerInspect(ctx, handle, client.ContainerInspectOptions{}); err == nil && insp.Container.Config != nil {
+			sessionID, _ = uuid.Parse(insp.Container.Config.Labels[LabelSession])
+		}
+	}
 	_, err := d.cli.ContainerRemove(ctx, handle, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("xóa container: %w", err)
+	}
+	if sessionID != uuid.Nil {
+		d.removeSessionNetwork(ctx, sessionID)
 	}
 	return nil
 }
