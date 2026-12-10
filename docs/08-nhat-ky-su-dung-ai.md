@@ -319,7 +319,7 @@ Bản thiết kế dùng Kubernetes (operator, nhóm môi trường ấm, GitOps
 
 | Mục | Nội dung |
 |---|---|
-| Thời gian | 04/11/2026 – 12/11/2026 |
+| Thời gian | 04/11/2026 – 10/12/2026 (M3: 04–12/11; M2: 09–10/12) |
 | Người sử dụng công cụ | Thành viên phụ trách M3 (`quanpva62`) |
 | Phạm vi | Xây dựng và hiệu đính tài liệu thiết kế chi tiết module M3 (`docs/modules/m3-learning.md`) theo mẫu chuẩn `docs/modules/_mau.md` cho Issue #39 |
 
@@ -361,6 +361,66 @@ Bản thiết kế dùng Kubernetes (operator, nhóm môi trường ấm, GitOps
 | Điều kiện chuyển kỳ thi sang `ENDED` ghi là "hoặc" giữa hết giờ và nộp bài | Đổi thành "VÀ" (`now >= end_time` VÀ mọi lượt thi đã nộp) để không đóng đặt trước sớm khi còn thí sinh được bù giờ |
 | Dùng `now - lost_at` hoặc `resumedAt` khi tính thời gian gián đoạn bù giờ | Dùng thuộc tính `time` của CloudEvent `content.attempt.resumed` (`event.time - lost_at`) để không phụ thuộc độ trễ xử lý |
 
+### 6.5. Thiết kế module M2
+
+| Mục | Nội dung |
+|---|---|
+| Thời gian | 09/12/2026 – 10/12/2026 |
+| Người sử dụng công cụ | Thành viên phụ trách M2 (`MinhBuiAnh`) |
+| Công cụ | Copilot SDK trong VS Code |
+| Phạm vi | Soạn và hiệu đính `docs/modules/m2-content.md` theo `docs/modules/_mau.md`, CR-DOC-06 mục 5–6 và các yêu cầu, kiến trúc, hợp đồng, giao diện cùng ADR liên quan |
+
+#### 6.5.1. Phần việc của thành viên
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Giao nhiệm vụ | Yêu cầu viết tài liệu thiết kế module M2 theo CR-DOC-06 mục 5, mẫu module và tiêu chí hoàn thành mục 6 | TV-QĐ |
+| Chọn nhánh | Chỉ định dùng nhánh `docs/m2-thiet-ke-module` đã tạo và publish, thay vì tạo nhánh mới | TV-QĐ |
+| Kiểm định | Yêu cầu rà soát nội dung, hoàn thiện mô tả pull request, ghi nhật ký AI và phản hồi các nhận xét của code owner | TV-QĐ |
+
+#### 6.5.2. Phần việc của công cụ
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Rà soát nguồn | Đọc mẫu module, CR-DOC-06, CR-DOC-01, CR-DOC-02, CR-DOC-03, CR-DOC-04, CR-DOC-10, CR-DOC-11, các hợp đồng API/sự kiện, thiết kế M1/M3, CODEOWNERS và ADR liên quan | AI-TH |
+| Soạn thiết kế | Viết `docs/modules/m2-content.md` gồm phạm vi, thành phần, dữ liệu, trạng thái, quy tắc `BR-M2.*`, API, sự kiện, giao diện, tác vụ, kiểm thử/truy vết, quan sát và cấu hình | AI-TH |
+| Hiệu đính theo code owner | Bổ sung lịch sử điều chỉnh điểm và quy tắc `BR-M2.*`; thống nhất hai bước kiểm thử/xuất bản bằng mã băm nội dung; bổ sung bảng ánh xạ phiên M1, quyền riêng tư API danh mục, kết quả `from.run` và đầy đủ điều kiện kiểm thử 5 seed | AI-TH |
+| Kiểm chứng | Đối chiếu hợp đồng và nguồn CR; kiểm tra đủ 11 mục theo mẫu, tiêu chí AC/BR, khoảng trắng cuối dòng và `git diff --check`; không chạy test ứng dụng do thay đổi chỉ là tài liệu | AI-TH |
+| Nhật ký AI | Ghi nhận thiết kế M2 trong Giai đoạn 4, thống nhất với vị trí ghi thiết kế M3 | AI-TH |
+
+#### 6.5.3. Sản phẩm
+
+| Sản phẩm | Soạn bởi | Yêu cầu và duyệt bởi |
+|---|---|---|
+| `docs/modules/m2-content.md` (CR-MOD-M2, phiên bản 0.2 sau hiệu đính) | Công cụ | Thành viên phụ trách M2 |
+| Mô tả pull request cho tài liệu M2 | Công cụ | Thành viên phụ trách M2 |
+| Nhật ký thiết kế module M2 trong Giai đoạn 4 của CR-DOC-08 | Công cụ | Thành viên phụ trách M2 |
+
+#### 6.5.4. Quá trình làm việc
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 48 | Yêu cầu viết tài liệu thiết kế M2 theo CR-DOC-06 mục 5, mẫu `_mau.md` và tiêu chí hoàn thành mục 6 | Đọc nguồn liên quan, soạn tài liệu 11 mục; lần đầu định tạo nhánh `docs/m2-content-design` nhưng bị từ chối, sau chỉ dẫn của thành viên chuyển sang nhánh `docs/m2-thiet-ke-module`; rà và hiệu đính thiết kế | Thành viên xác nhận dùng nhánh đã tạo/publish; yêu cầu tiếp tục hoàn thiện mô tả PR |
+| 49 | Yêu cầu rà soát lại mọi thứ và commit | Đối chiếu các mục tài liệu, AC, hợp đồng, CODEOWNERS; stage riêng và commit `bc3e306` (`Thiết kế tài liệu module M2`); xác nhận worktree sạch | Thành viên yêu cầu bổ sung nhật ký AI trước khi commit thay đổi nhật ký |
+| 50 | Yêu cầu hoàn thiện nhật ký AI rồi commit | Ghi nhận quy trình, sản phẩm, phạm vi kiểm tra và các lần điều chỉnh; cập nhật lịch sử thay đổi CR-DOC-08 | Thành viên yêu cầu chuyển nội dung thiết kế M2 vào Giai đoạn 4 và phản hồi nhận xét code owner |
+| 51 | Chuyển nhận xét code owner về các thiếu sót trong dữ liệu điều chỉnh điểm, trạng thái xuất bản, ánh xạ phiên M1, điều kiện C05, quyền riêng tư danh mục và lưu kết quả `from.run` | Bổ sung `score_adjustments`, quy tắc `BR-M2.18`/`.19`, luồng `READY_TO_PUBLISH` với mã băm, bảng tạo phiên M1, điều kiện seed thất bại, truy vết kiểm thử và quy tắc chỉ công bố bài chia sẻ qua API M3; chuyển nhật ký M2 vào Giai đoạn 4 | Chờ code owner rà soát lại |
+
+#### 6.5.5. Các lần điều chỉnh hướng
+
+| Đề xuất ban đầu của công cụ | Điều chỉnh của thành viên |
+|---|---|
+| Tạo nhánh mới `docs/m2-content-design` | Dùng nhánh đã tồn tại và publish `docs/m2-thiet-ke-module` |
+| Dùng mô tả API M2 ban đầu có thể trùng với các operation đã công bố | Tách operation nội bộ cho giao diện khỏi Content API công bố cho M3; chỉ tham chiếu các operation công bố |
+| Cho rằng kiểm thử đạt 5 seed sẽ tự chuyển phiên bản sang `PUBLISHED` | Tách thành hai thao tác: kiểm thử đưa phiên bản tới `READY_TO_PUBLISH`; giảng viên xem kết quả/cảnh báo rồi gọi `publish` riêng. Mã băm nội dung đảm bảo kết quả kiểm thử thuộc đúng bản nháp; sửa draft làm lượt test cũ thành `STALE` |
+| Để API M3 truy vấn danh mục không phân biệt `visibility` | Theo quyết định của thành viên, API M3 chỉ liệt kê/đọc bài chia sẻ; bài riêng tư chỉ truy cập qua API editor của M2 |
+
+#### 6.5.6. Ước lượng tỷ lệ đóng góp
+
+| Bên | Tỷ lệ ước lượng | Căn cứ |
+|---|---:|---|
+| Thành viên phụ trách M2 | 25% | Xác định yêu cầu/phạm vi, chọn nhánh, duyệt hướng xử lý quyền riêng tư và yêu cầu sửa theo nhận xét code owner |
+| Công cụ | 75% | Đọc và tổng hợp tài liệu tham chiếu; trực tiếp soạn, hiệu đính, kiểm tra tài liệu và chuẩn bị mô tả PR |
+
 ## 7. Giai đoạn 5 — Hiện thực các module
 
 Giai đoạn hiện thực các tính năng của từng module theo đặc tả Spec Kit đã duyệt.
@@ -392,63 +452,6 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 46 | Gửi nhận xét review vòng 2 của trưởng nhóm: trả `404` cho người ngoài lớp; bỏ cache tự gắn lớp, đồng bộ `locale` và thêm chỉ mục `uk_class_member_user`; kế thừa `ResponseEntityExceptionHandler`, cấu hình multipart 2 MB (`413 PAYLOAD_TOO_LARGE`), tách `TraceContextFilter` theo W3C `traceparent`; cập nhật dòng trùng mã SV, hỗ trợ `skipErrors`, dấu `;`, mã lỗi theo dòng; hiển thị trần hạn mức giảng viên (`getQuotaAccount`), kiểm thử tích hợp `TestcontainersConfiguration` và hộp thoại xác nhận trên giao diện | Bổ sung `TraceContextFilter`, bỏ cache trong `UserAutoEnrollService`, thêm `uk_class_member_user` vào `V2__classes_and_members.sql`; nâng cấp `GlobalExceptionHandler` kế thừa `ResponseEntityExceptionHandler`; cập nhật `ClassService` (`404` người ngoài lớp, `getQuotaAccount`, lọc mã lỗi M1 qua `JsonMapper`, truy vấn đếm thành viên) và `CsvImportService` (cập nhật dòng trùng `student_id`, `skipErrors`, dấu `;`, mã lỗi theo dòng); cập nhật `ClassListPage`, `ClassDetailPage`, `CsvImportModal`, khóa dịch `vi`/`en` và viết `ClassIntegrationTest` với Testcontainers PostgreSQL 18.6 | Toàn bộ nhận xét vòng 2 đạt (47/47 kiểm thử trên CI), trưởng nhóm phát hiện `countNewlinesBefore` có độ phức tạp bậc hai khi tệp gần 2 MB |
 | 47 | Gửi nhận xét review vòng 3 của trưởng nhóm: tối ưu đếm số dòng CSV tuyến tính $O(N)$ cho tệp gần 2 MB; tách mã lỗi cấp tệp (`CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED`, `CSV_HAS_ROW_ERRORS`); kiểm tra kích thước tệp trước khi gửi và dịch tên trường lỗi trong `CsvImportModal`; đổi log `getQuotaAccount` sang `WARN` | Đổi `countNewlinesBefore` sang `countNewlinesBetween` đếm tăng dần từ vị trí bản ghi trước ($O(N)$); bổ sung các mã lỗi CSV cấp tệp vào `CsvImportService`, `ClassController`, `CR-DOC-03` mục 3.4 và khóa dịch `vi`/`en`; cập nhật `CsvImportModal` kiểm tra giới hạn 2 MB phía trình duyệt và dịch tên cột lỗi; đổi log `populateInstructorQuota` sang `WARN`; thêm kiểm thử hiệu năng tệp CSV ~1,9 MB (65.000 dòng) chạy trong < 1,5 giây | Đạt toàn bộ nhận xét, kiểm thử đơn vị và tích hợp xanh |
 
-## 8. Giai đoạn 6 — Thiết kế module M2
-
-| Mục | Nội dung |
-|---|---|
-| Thời gian | 09/12/2026 – 10/12/2026 |
-| Người sử dụng công cụ | Thành viên phụ trách M2 (`MinhBuiAnh`) |
-| Công cụ | Copilot SDK trong VS Code |
-| Phạm vi | Soạn tài liệu `docs/modules/m2-content.md` theo `docs/modules/_mau.md`, tham chiếu CR-DOC-06 mục 5–6 và đối chiếu với yêu cầu, kiến trúc, hợp đồng, giao diện cùng các ADR liên quan |
-
-### 8.1. Phần việc của thành viên
-
-| Hạng mục | Nội dung | Loại |
-|---|---|---|
-| Giao nhiệm vụ | Yêu cầu viết tài liệu thiết kế module M2; chỉ định CR-DOC-06 mục 5, mẫu module và tiêu chí hoàn thành CR-DOC-06 mục 6 | TV-QĐ |
-| Chọn nhánh | Chỉ định dùng nhánh `docs/m2-thiet-ke-module` đã tạo và publish, thay vì tạo nhánh mới | TV-QĐ |
-| Kiểm định | Yêu cầu rà soát nội dung và hoàn thiện mô tả pull request; sau đó yêu cầu ghi nhật ký AI trước khi commit | TV-QĐ |
-
-### 8.2. Phần việc của công cụ
-
-| Hạng mục | Nội dung | Loại |
-|---|---|---|
-| Rà soát nguồn | Đọc mẫu module, CR-DOC-06, CR-DOC-01, CR-DOC-02, CR-DOC-03, CR-DOC-04, CR-DOC-10, CR-DOC-11, các hợp đồng API/sự kiện, thiết kế M1/M3, CODEOWNERS và ADR liên quan | AI-TH |
-| Soạn thiết kế | Viết `docs/modules/m2-content.md` gồm phạm vi, thành phần, dữ liệu, trạng thái, quy tắc `BR-M2.*`, API, sự kiện, giao diện, tác vụ, kiểm thử/truy vết, quan sát và cấu hình | AI-TH |
-| Hiệu đính | Điều chỉnh tên người phụ trách theo CODEOWNERS; phân biệt API nội bộ với Content API công bố; sửa mô tả trạng thái/sự kiện và bổ sung điều kiện kiểm thử 5 seed cùng tiêu chí hoàn thành CR-DOC-06 mục 6 | AI-TH |
-| Kiểm chứng | Kiểm tra đủ 11 mục theo mẫu, sự hiện diện của AC-C1.1–AC-C1.9 và AC-C2.1–AC-C2.13, khoảng trắng cuối dòng và `git diff --check`; không chạy test ứng dụng do thay đổi chỉ là tài liệu | AI-TH |
-| Mô tả pull request | Soạn nội dung PR, liên kết yêu cầu, lựa chọn checklist; nêu rõ chưa có issue ID và nhật ký AI cần bổ sung | AI-TH |
-
-### 8.3. Sản phẩm
-
-| Sản phẩm | Soạn bởi | Yêu cầu và duyệt bởi |
-|---|---|---|
-| `docs/modules/m2-content.md` (CR-MOD-M2, phiên bản 0.1) | Công cụ | Thành viên phụ trách M2 |
-| Mô tả pull request cho tài liệu M2 | Công cụ | Thành viên phụ trách M2 |
-| Nhật ký giai đoạn 6 trong CR-DOC-08 | Công cụ | Thành viên phụ trách M2 |
-
-### 8.4. Quá trình làm việc
-
-| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
-|---|---|---|---|
-| 48 | Yêu cầu viết tài liệu thiết kế M2 theo CR-DOC-06 mục 5, mẫu `_mau.md` và tiêu chí hoàn thành mục 6 | Đọc nguồn liên quan, soạn tài liệu 11 mục; lần đầu định tạo nhánh `docs/m2-content-design` nhưng bị từ chối, sau chỉ dẫn của thành viên chuyển sang nhánh `docs/m2-thiet-ke-module`; rà và hiệu đính thiết kế | Thành viên xác nhận dùng nhánh đã tạo/publish; yêu cầu tiếp tục hoàn thiện mô tả PR |
-| 49 | Yêu cầu rà soát lại mọi thứ và commit | Đối chiếu các mục tài liệu, AC, hợp đồng, CODEOWNERS; stage riêng và commit `bc3e306` (`Thiết kế tài liệu module M2`); xác nhận worktree sạch | Thành viên yêu cầu bổ sung nhật ký AI trước khi commit thay đổi nhật ký |
-| 50 | Yêu cầu hoàn thiện nhật ký AI rồi commit | Ghi nhận quy trình, sản phẩm, phạm vi kiểm tra và các lần điều chỉnh; cập nhật lịch sử thay đổi CR-DOC-08 | Chờ thành viên rà soát kết quả |
-
-### 8.5. Các lần điều chỉnh hướng
-
-| Đề xuất ban đầu của công cụ | Điều chỉnh của thành viên |
-|---|---|
-| Tạo nhánh mới `docs/m2-content-design` | Dùng nhánh đã tồn tại và publish `docs/m2-thiet-ke-module` |
-| Dùng mô tả API M2 ban đầu có thể trùng với các operation đã công bố | Tách operation nội bộ cho giao diện khỏi Content API công bố cho M3; chỉ tham chiếu các operation công bố |
-
-### 8.6. Ước lượng tỷ lệ đóng góp
-
-| Bên | Tỷ lệ ước lượng | Căn cứ |
-|---|---:|---|
-| Thành viên phụ trách M2 | 20% | Xác định yêu cầu/phạm vi và tiêu chí; chỉ định nhánh; quyết định hướng xử lý khi công cụ chọn nhầm nhánh; yêu cầu rà soát, PR và nhật ký |
-| Công cụ | 80% | Đọc và tổng hợp tài liệu tham chiếu; trực tiếp soạn, hiệu đính, kiểm tra tài liệu và chuẩn bị mô tả PR |
-
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
@@ -475,4 +478,5 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 1.19 | 12/11/2026 | Vòng 43: duyệt thiết kế M3, đổi khung giờ của đặt trước |
 | 1.20 | 26/11/2026 | Giai đoạn 5, vòng 44–46: Hiện thực và hiệu đính Quản lý lớp học, hạn mức lớp, nhập CSV theo nhận xét PR vòng 1 và vòng 2 (Issue #40) |
 | 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
-| 1.22 | 10/12/2026 | Giai đoạn 6, vòng 48–50: thiết kế module M2 và ghi nhận quá trình sử dụng Copilot |
+| 1.22 | 10/12/2026 | Giai đoạn 4, vòng 48–50: thiết kế module M2 và ghi nhận quá trình sử dụng Copilot |
+| 1.23 | 10/12/2026 | Giai đoạn 4, vòng 51: hiệu đính thiết kế M2 theo nhận xét code owner |

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M2 |
-| Phiên bản | 0.1 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 0.2 |
+| Ngày ban hành | 10/12/2026 |
 | Người phụ trách | MinhBuiAnh (`@MinhBuiAnh`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.2, 5.6, 7.2; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; CR-DOC-06; CR-DOC-10; CR-DOC-11; ADR-0001, ADR-0005, ADR-0010, ADR-0011, ADR-0012, ADR-0016 |
 
@@ -68,6 +68,18 @@ flowchart LR
 API server dùng cấu hình sinh từ `contracts/content-api.yaml`; client gọi M1 được sinh từ
 `contracts/runtime-api.yaml`. API chỉ phục vụ giao diện là phần nội bộ M2, không thêm vào hợp đồng M3.
 
+### 2.1. Tạo phiên trên M1
+
+M2 truyền các trường tạo phiên theo ngữ cảnh. `quotaAccountRef` của lượt luyện tập/thi do M3 truyền trong yêu cầu tạo
+lượt; M2 không tự thay bằng tài khoản khác.
+
+| Trường hợp | `priority` | `quotaAccountRef` | `ttlMinutes` |
+|---|---|---|---|
+| Lượt luyện tập | `PRACTICE` | Do M3 truyền trong yêu cầu tạo lượt | Theo đặc tả bài lab |
+| Lượt thi | `EXAM` | Do M3 truyền trong yêu cầu tạo lượt | Số phút tới `sessionUntil` |
+| Chạy thử của giảng viên (C13, AC-C1.6) | `PRACTICE` | `instructor:<mã giảng viên>` | Theo đặc tả bài lab |
+| Kiểm thử xuất bản | `LAB_CI` | `system:lab-ci` | Theo đặc tả bài lab |
+
 ## 3. Mô hình dữ liệu
 
 ```mermaid
@@ -76,6 +88,7 @@ erDiagram
     labs ||--o{ labs : cloned_from
     lab_versions ||--o{ attempts : pinned_version
     attempts ||--o{ attempt_steps : progress
+    attempts ||--o{ score_adjustments : adjusted
     lab_versions ||--o{ lab_test_runs : tested
     lab_test_runs ||--o{ lab_test_seed_runs : seed_results
     settings ||--o{ settings_history : changes
@@ -126,7 +139,17 @@ erDiagram
         int hints_used
         int tries_used
         text final_answer
+        text from_run_result
         timestamptz last_checked_at
+    }
+    score_adjustments {
+        uuid id PK
+        uuid attempt_id FK
+        numeric old_score
+        numeric new_score
+        text reason
+        uuid adjusted_by
+        timestamptz adjusted_at
     }
     lab_test_runs {
         uuid id PK
@@ -134,6 +157,7 @@ erDiagram
         uuid requested_by
         varchar kind
         varchar state
+        char(64) source_hash
         timestamptz started_at
         timestamptz finished_at
     }
@@ -164,13 +188,14 @@ erDiagram
 | Bảng | Khóa, ràng buộc và dữ liệu quan trọng |
 |---|---|
 | `labs` | UUID; chủ sở hữu là `owner_user_id`; `visibility` là riêng tư hoặc chia sẻ; `source_lab_id` ghi nguồn khi nhân bản. Không chứa dữ liệu lớp học. |
-| `lab_versions` | UUID; duy nhất `(lab_id, version_number)`; một bản nháp đang hoạt động cho mỗi bài lab. `source_yaml` giữ nội dung YAML để hỗ trợ biên tập hai chiều; `parsed_spec` là biểu diễn đã kiểm tra để xử lý nghiệp vụ. Phiên bản đã xuất bản không cập nhật hoặc xóa. |
+| `lab_versions` | UUID; duy nhất `(lab_id, version_number)`; một bản nháp đang hoạt động cho mỗi bài lab. Trạng thái gồm `DRAFT`, `TESTING`, `READY_TO_PUBLISH`, `PUBLISHED`. `source_yaml` giữ nội dung YAML để hỗ trợ biên tập hai chiều; `parsed_spec` là biểu diễn đã kiểm tra để xử lý nghiệp vụ. Phiên bản đã xuất bản không cập nhật hoặc xóa. |
 | `attempts` | UUID; tham chiếu cố định `lab_id` và `version_id`; lưu người làm, ngữ cảnh mờ do M3 cung cấp, số thứ tự lượt, session hiện tại, điểm và thông tin cần khôi phục. Biến thể và lỗi đã chọn được lưu để giữ nguyên kết quả khi tiếp tục; dữ liệu này chỉ được trả cho M3 với scope cho phép, không trả cho học viên. |
-| `attempt_steps` | Khóa `(attempt_id, step_id)`; trạng thái/điểm của từng bước, số lần thử câu trả lời và gợi ý, câu trả lời cuối cần cho chấm cuối. Không lưu lời giải mẫu trong bản ghi lượt. |
-| `lab_test_runs`, `lab_test_seed_runs` | Lưu người yêu cầu, loại chạy (chạy thử hoặc kiểm thử xuất bản), trạng thái và kết quả từng seed; lưu bộ nhớ đỉnh, `invalidCommand`, kết quả bước để giải thích việc xuất bản đạt/thất bại. |
-| `settings`, `settings_history` | Bốn tham số M2 và lịch sử sửa; giá trị và thay đổi của tham số được ghi transactionally. |
-| `outbox`, `inbox` | Bảng sự kiện do `crucible-platform` quản lý; ghi sự kiện cùng transaction nghiệp vụ, loại trùng khi nhận. |
-| Bản ghi idempotency | Lưu khóa, hash yêu cầu và phản hồi trong 24 giờ theo CR-DOC-03 mục 3.3; cùng khóa khác nội dung trả `422 IDEMPOTENCY_KEY_REUSED`. |
+| `attempt_steps` | Khóa `(attempt_id, step_id)`; trạng thái/điểm của từng bước, số lần thử câu trả lời và gợi ý, câu trả lời cuối cần cho chấm cuối. Lưu kết quả `from.run` cùng câu trả lời; không trả kết quả này cho học viên. Không lưu lời giải mẫu trong bản ghi lượt. |
+| `score_adjustments` | Mỗi lần điều chỉnh có UUID riêng, tham chiếu lượt làm bài và lưu điểm cũ, điểm mới, lý do, người điều chỉnh và thời điểm; lịch sử không bị ghi đè khi có lần điều chỉnh tiếp theo. |
+| `lab_test_runs`, `lab_test_seed_runs` | Lưu người yêu cầu, loại chạy (chạy thử hoặc kiểm thử xuất bản), trạng thái `RUNNING`/`PASSED`/`FAILED`/`STALE` và kết quả từng seed; lưu mã băm SHA-256 của YAML được kiểm thử, bộ nhớ đỉnh, `invalidCommand`, kết quả bước và lý do thất bại để xác định lượt kiểm thử còn phù hợp với bản nháp hay không. |
+| `settings`, `settings_history` | Bốn tham số M2 và lịch sử sửa; giá trị và thay đổi của tham số được ghi trong cùng giao dịch. |
+| `outbox`, `inbox` | Bảng sự kiện do `crucible-platform` quản lý; ghi sự kiện cùng giao dịch nghiệp vụ, loại trùng khi nhận. |
+| Bản ghi tính lặp an toàn | Lưu khóa, mã băm yêu cầu và phản hồi trong 24 giờ theo CR-DOC-03 mục 3.3; cùng khóa khác nội dung trả `422 IDEMPOTENCY_KEY_REUSED`. |
 
 Mỗi lượt tham chiếu phiên bản đã xuất bản cụ thể, không truy vấn “phiên bản mới nhất” khi tiếp tục hoặc chấm. Seed bí mật
 không lưu hoặc trả cho người dùng. Khóa HMAC chỉ có trong cấu hình bí mật của dịch vụ; dữ liệu biến thể lưu ở mức cần
@@ -187,12 +212,18 @@ stateDiagram-v2
     [*] --> DRAFT
     DRAFT --> TESTING: yêu cầu xuất bản
     TESTING --> DRAFT: kiểm thử thất bại
-    TESTING --> PUBLISHED: 5 seed đạt
+    TESTING --> READY_TO_PUBLISH: 5 seed đạt
+    TESTING --> DRAFT: bản nháp được sửa; lượt kiểm thử thành STALE
+    READY_TO_PUBLISH --> DRAFT: bản nháp được sửa
+    READY_TO_PUBLISH --> PUBLISHED: yêu cầu xuất bản tường minh, mã băm khớp
     PUBLISHED --> [*]: bất biến
 ```
 
 Sửa bài đã xuất bản tạo một bản ghi `lab_versions` mới ở trạng thái `DRAFT`; không chuyển trạng thái hay sửa nội dung
-của bản ghi `PUBLISHED`.
+của bản ghi `PUBLISHED`. Kiểm thử và xuất bản là hai thao tác riêng. Mỗi lượt kiểm thử lưu mã băm SHA-256 của chính nội
+dung YAML đã kiểm thử. Nếu draft thay đổi khi kiểm thử đang chạy hoặc sau khi kiểm thử đạt, lượt kiểm thử cũ thành
+`STALE`, không đủ điều kiện xuất bản; giảng viên phải chạy lại kiểm thử cho nội dung mới. Sau khi đủ năm seed đạt, giao
+diện hiển thị kết quả và cảnh báo bộ nhớ trước khi giảng viên gửi yêu cầu xuất bản riêng.
 
 Lượt làm bài:
 
@@ -220,11 +251,11 @@ CR-DOC-02 mục 7.2.
 
 | Mã | Quy tắc | Tiêu chí liên quan |
 |---|---|---|
-| BR-M2.1 | Chỉ tác giả sửa bài gốc; bài riêng tư không hiển thị với giảng viên khác. Bài chia sẻ có thể được giao hoặc nhân bản; bản nhân bản là bài mới thuộc người nhân bản và lưu nguồn gốc. | AC-C1.7 |
+| BR-M2.1 | Chỉ tác giả sửa bài gốc; bài riêng tư chỉ truy cập qua API editor của M2. `GET /v1/labs` chỉ liệt kê bài đã xuất bản có `visibility = SHARED`; `GET /v1/labs/{labId}` trả `404` với bài riêng tư, kể cả khi M3 gọi bằng tài khoản dịch vụ. Bài chia sẻ có thể được giao hoặc nhân bản; bản nhân bản là bài mới thuộc người nhân bản và lưu nguồn gốc. | AC-C1.7 |
 | BR-M2.2 | Nội dung một phiên bản đã xuất bản là bất biến. Mọi chỉnh sửa tạo bản nháp phiên bản kế tiếp; lượt đang chạy và kỳ thi đã cố định tiếp tục dùng phiên bản cũ. | AC-C1.3, AC-C1.4 |
 | BR-M2.3 | Khi nhập hoặc lưu đặc tả, kiểm tra JSON Schema và quy tắc ngữ nghĩa của `contracts/lab-spec/validate.py`; trả lỗi theo đường dẫn để giao diện chỉ ra trường sai. Chuyển form/YAML không được làm mất nội dung chưa sửa. | AC-C1.1, AC-C1.5 |
-| BR-M2.4 | Chỉ xuất bản sau khi kiểm thử trên 5 seed khác nhau, mỗi seed dùng một phiên ưu tiên `LAB_CI`, đạt: trạng thái mới dựng khớp `expectInitially` (bỏ qua `any` và bước `answer`), lời giải mẫu đạt mọi bước `check`, không có `OUT_OF_MEMORY`, `ENVIRONMENT_FAILED` hoặc `invalidCommand`. | AC-C1.2, AC-C1.8 |
-| BR-M2.5 | Nếu bộ nhớ đỉnh vượt `publish.memoryWarningRatio` (mặc định 0,8) giới hạn của profile, vẫn cho xuất bản khi các điều kiện bắt buộc đạt nhưng trả cảnh báo và đề xuất profile phù hợp. Bị OOM thì không xuất bản. | AC-C1.8 |
+| BR-M2.4 | Chỉ chuyển sang `READY_TO_PUBLISH` sau khi năm seed khác nhau, mỗi seed dùng một phiên ưu tiên `LAB_CI`, đạt toàn bộ điều kiện CR-DOC-03 mục 4.5: trạng thái mới dựng đúng với `expectInitially` (bỏ qua `any` và bước `answer`); sau lời giải mẫu, mọi bước `check` đạt và câu trả lời của từng bước `answer` được chấp nhận; không có `OUT_OF_MEMORY`, `ENVIRONMENT_FAILED` hoặc `invalidCommand`. `runtime.session.failed` với `PROVISION_FAILED` (ví dụ `setup` lỗi theo BR-M1.29) hoặc `QUEUE_TIMEOUT` làm seed không đạt và phải lưu lý do. Chỉ thao tác xuất bản riêng cho phép công bố và phải xác nhận mã băm của nội dung hiện tại trùng với lượt kiểm thử đạt; kiểm tra mã băm và chuyển trạng thái phải nguyên tử để không thể xuất bản nội dung vừa bị sửa. | AC-C1.2, AC-C1.8 |
+| BR-M2.5 | Nếu bộ nhớ đỉnh vượt `publish.memoryWarningRatio` (mặc định 0,8) giới hạn của profile, kết quả kiểm thử vẫn đạt khi các điều kiện bắt buộc khác đạt; M2 trả cảnh báo và đề xuất profile lớn hơn để giảng viên xem trước thao tác xuất bản. Nếu đã ở profile lớn nhất, đề xuất giảm nhu cầu bộ nhớ của bài lab. Không tự động xuất bản sau kiểm thử; nếu có `OUT_OF_MEMORY` thì kiểm thử không đạt. | AC-C1.8 |
 | BR-M2.6 | Sinh biến thể theo HMAC-SHA256 và thuật toán/ràng buộc tại CR-DOC-03 mục 4.4. Khóa HMAC không rời M2; không thể suy ra seed/biến thể người khác từ API của học viên. Không sinh được ràng buộc `distinct` sau 100 lần thì trả `422 VARIANT_UNSATISFIABLE`. | AC-C2.1, AC-C2.2 |
 | BR-M2.7 | Một lượt luôn ghim `versionId` và giữ nguyên biến thể khi tiếp tục; lượt mới tăng số thứ tự và sinh biến thể mới. Với kỳ thi, thao tác tạo lặp lại cho cùng học viên/kỳ thi/bài lab trả về lượt hiện có. | AC-C1.4, AC-C2.1 |
 | BR-M2.8 | Chấm bước `check` bằng exec từ M1 với `purpose=CHECK`; kiểm tra dùng bộ công cụ chỉ đọc, môi trường biến sạch và kết quả không phụ thuộc công cụ học viên sửa trong container. Không chạy đồng thời nhiều kiểm tra của cùng lượt. | AC-C2.3, AC-C2.4 |
@@ -237,6 +268,8 @@ CR-DOC-02 mục 7.2.
 | BR-M2.15 | Chấm ngầm kỳ thi theo `grading.backgroundIntervalMinutes` (mặc định 2 phút); trong `RECORDED_ONLY` và `DISABLED`, kết quả chấm ngầm không được trả cho học viên. | C15, AC-C2.11 |
 | BR-M2.16 | Chỉ `environment.capabilities` được khai báo trong đặc tả đã kiểm tra mới chuyển cho M1. Hiện chỉ `NET_ADMIN` hợp lệ; không khai báo thì không yêu cầu capability bổ sung. | AC-C1.9 |
 | BR-M2.17 | Mọi quyền sở hữu lượt làm bài được kiểm tra theo chủ lượt; đọc biến thể yêu cầu scope `content.variants.read`. Quyền lớp/tiên quyết do M3 quyết định, không suy ra bằng truy vấn CSDL M3. | CR-DOC-03 mục 3.2 |
+| BR-M2.18 | Khi gọi M1 tạo phiên, M2 đặt `priority`, `quotaAccountRef` và `ttlMinutes` theo trường hợp trong bảng tại mục 2. M2 không tự thay tài khoản hạn mức do M3 truyền cho lượt luyện tập/thi; tài khoản chạy thử và kiểm thử trước xuất bản dùng lần lượt `instructor:<mã giảng viên>` và `system:lab-ci`. | CR-DOC-03 mục 3.5, BR-M1.2 |
+| BR-M2.19 | Chỉ điều chỉnh lượt ở trạng thái `GRADED`; sai trạng thái trả `409`. `newScore` ngoài khoảng 0–`maxScore`, hoặc dữ liệu không thỏa hợp đồng (lý do 10–1000 ký tự), trả `422`. Khi hợp lệ, trong cùng giao dịch M2 cập nhật điểm hiện tại, ghi lịch sử gồm điểm cũ/mới, `adjustedBy`, lý do và thời điểm, rồi phát `content.attempt.graded` với `adjusted = true`. Kết luận `VOIDED` đặt điểm mới bằng 0. | AC-L3.3, AC-L3.4 |
 
 ## 5. API cho giao diện
 
@@ -254,23 +287,25 @@ Các operation dưới đây chỉ phục vụ giao diện M2; đây là trách 
 | `POST /v1/editor/labs/{labId}/preview` | Tác giả `INSTRUCTOR` | Kết xuất mô tả theo seed được chọn, không tạo lượt làm bài; có thể yêu cầu phiên để chạy thử terminal/check/solution. |
 | `POST /v1/editor/labs/{labId}/publish-tests` | Tác giả `INSTRUCTOR` | Bắt đầu kiểm thử bản nháp trên 5 seed; trả định danh lượt kiểm thử để giao diện theo dõi. |
 | `GET /v1/editor/publish-tests/{runId}` | Tác giả `INSTRUCTOR` | Đọc trạng thái, kết quả từng seed, bộ nhớ đỉnh, lỗi và cảnh báo. |
-| `POST /v1/editor/labs/{labId}/publish` | Tác giả `INSTRUCTOR` | Xuất bản phiên bản sau khi lượt kiểm thử đạt; phát sự kiện `content.lab.published`. |
+| `POST /v1/editor/labs/{labId}/publish` | Tác giả `INSTRUCTOR` | Xuất bản phiên bản sau khi lượt kiểm thử đạt cho đúng mã băm của bản nháp hiện tại; giảng viên xác nhận riêng sau khi xem kết quả/cảnh báo; phát sự kiện `content.lab.published`. |
 | `POST /v1/editor/labs/{labId}/clone` | `INSTRUCTOR` | Nhân bản bài chia sẻ thành bài riêng thuộc người gọi, ghi nguồn. |
 | `POST /v1/attempts/{attemptId}/steps/{stepId}/check` | Chủ lượt `STUDENT` | Kiểm tra bước `check`; áp dụng phản hồi `FULL`, `RECORDED_ONLY` hoặc từ chối `DISABLED`. |
 | `POST /v1/attempts/{attemptId}/steps/{stepId}/answer` | Chủ lượt `STUDENT` | Ghi câu trả lời; phản hồi theo chế độ của lượt. |
 | `POST /v1/attempts/{attemptId}/steps/{stepId}/hints/{hintIndex}` | Chủ lượt `STUDENT` | Mở gợi ý tiếp theo, ghi nhận số lần dùng và điểm bị trừ. |
 
-Các thao tác đọc lượt, nộp, tiếp tục và settings đã được định nghĩa trong Content API công bố, không lặp thành API nội
-bộ: `GET /v1/attempts/{attemptId}`, `POST /v1/attempts/{attemptId}/submit`,
-`POST /v1/attempts/{attemptId}/resume`, cùng `/v1/settings` và lịch sử. M3 gọi `POST /v1/attempts` với
-`content.attempts.write`; M2 sinh biến thể, kết xuất môi trường và gọi M1. API nội bộ dùng OIDC, RFC 9457,
-`traceparent` và kiểm tra quyền sở hữu; operation tạo/lặp lại an toàn tuân theo CR-DOC-03.
+Các thao tác đọc lượt, nộp, tiếp tục, điều chỉnh điểm và settings đã được định nghĩa trong Content API công bố, không
+lặp thành API nội bộ: `GET /v1/attempts/{attemptId}`, `POST /v1/attempts/{attemptId}/submit`,
+`POST /v1/attempts/{attemptId}/resume`, `POST /v1/attempts/{attemptId}/score-adjustments` (`adjustScore`), cùng
+`/v1/settings` và lịch sử. `adjustScore` chỉ nhận lượt `GRADED`, lưu lịch sử điều chỉnh và phát sự kiện có
+`adjusted = true`; trả `409` khi trạng thái lượt không cho phép và `422` khi điểm/lý do không hợp lệ. M3 gọi
+`POST /v1/attempts` với `content.attempts.write`; M2 sinh biến thể, kết xuất môi trường và gọi M1. API nội bộ dùng OIDC,
+RFC 9457, `traceparent` và kiểm tra quyền sở hữu; operation tạo/lặp lại an toàn tuân theo CR-DOC-03.
 
 ## 6. Sự kiện
 
 Sự kiện theo CloudEvents 1.0 và lược đồ trong `contracts/events.asyncapi.yaml`. Mọi thay đổi nghiệp vụ cùng sự kiện tương
-ứng được ghi vào `outbox` trong một transaction. Consumer ghi `id` vào `inbox`, xử lý idempotent và theo `sequence`;
-retry/DLQ theo CR-DOC-03 mục 5.2.
+ứng được ghi vào `outbox` trong cùng giao dịch. Bộ nhận ghi `id` vào `inbox`, xử lý lặp an toàn và theo `sequence`;
+thử lại khi lỗi và chuyển thông điệp không xử lý được vào hàng đợi thư lỗi theo CR-DOC-03 mục 5.2.
 
 | Sự kiện | Phát / nhận | Xử lý |
 |---|---|---|
@@ -311,18 +346,20 @@ hiển thị nguyên văn theo `metadata.language`, không tự dịch. Thời g
 | Dọn dữ liệu outbox/inbox đã hết hạn | Hàng ngày hoặc theo chính sách thư viện | Xóa dòng đã gửi/đã xử lý sau thời hạn 7 ngày theo CR-DOC-03. | Theo cơ chế thư viện nền tảng |
 
 Kiểm thử xuất bản và chấm cuối là tác vụ được yêu cầu theo API/sự kiện, không phải cron. Với một bản triển khai như kiến
-trúc MVP, tác vụ vẫn phải idempotent để chịu được khởi động lại và gửi lại thông điệp.
+trúc MVP, tác vụ vẫn phải xử lý lặp an toàn để chịu được khởi động lại và gửi lại thông điệp.
 
 ## 9. Kiểm thử
 
 | Mức | Công cụ/phương thức | Phạm vi |
 |---|---|---|
-| Unit | JUnit 5, AssertJ; mock client M1 khi kiểm tra logic thuần | Sinh biến thể/HMAC, ràng buộc, kết xuất, chấm điểm, máy trạng thái, phân quyền và tham số. |
-| Tích hợp | Spring Boot Test, Testcontainers PostgreSQL/RabbitMQ | Migration, transaction, outbox/inbox, idempotency, truy vấn, xử lý lặp và consumer sự kiện. |
-| Tích hợp với M1 | Runtime API trên máy phát triển theo CR-DOC-03 mục 2.3 | Tạo phiên, exec check/restore, kiểm thử 5 seed, phục hồi và đọc `resourceUsage`. |
+| Kiểm thử đơn vị | JUnit 5, AssertJ; mock client M1 khi kiểm tra logic thuần | Sinh biến thể/HMAC, ràng buộc, kết xuất, chấm điểm, máy trạng thái, phân quyền và tham số. |
+| Tích hợp | Spring Boot Test, Testcontainers PostgreSQL/RabbitMQ | Migration, giao dịch, outbox/inbox, idempotency, truy vấn, xử lý lặp và consumer sự kiện. |
+| Tích hợp với M1 | Runtime API trên máy phát triển theo CR-DOC-03 mục 2.3 | Kiểm tra bảng ánh xạ `priority`/`quotaAccountRef`/`ttlMinutes`; tạo phiên, exec check/restore, kiểm thử 5 seed, phục hồi và đọc `resourceUsage`. |
 | Hợp đồng nhà cung cấp | OpenAPI/Content API và bộ kiểm thử CI (Schemathesis); AsyncAPI lint/validate | Mọi phản hồi/operation đúng `contracts/content-api.yaml`; sự kiện phát đúng schema. |
 | Giao diện | Vitest, Testing Library, kiểm tra TypeScript/lint | SCR-23/24/25, đồng bộ form/YAML, lỗi trường, quyền, trạng thái và dịch hai ngôn ngữ. |
 | Đầu cuối | Kịch bản trên môi trường triển khai chuẩn | Soạn → kiểm thử → xuất bản → bắt đầu lượt → kiểm tra/tiếp tục/nộp → nhận điểm. |
+| Điều chỉnh điểm | Kiểm thử dịch vụ, API và sự kiện | Chỉ lượt `GRADED` được điều chỉnh; ghi điểm cũ/mới, người điều chỉnh, lý do; kiểm tra `409`/`422`, sự kiện `content.attempt.graded` có `adjusted = true`, và đặt điểm 0 khi `VOIDED`. |
+| Riêng tư bài lab | Kiểm thử API với tài khoản dịch vụ M3 và chủ sở hữu | `GET /v1/labs` chỉ liệt kê bài chia sẻ; `GET /v1/labs/{labId}` không tiết lộ bài riêng tư; editor chỉ cho chủ sở hữu đọc/sửa. |
 
 Mọi tiêu chí và quy tắc được hiện thực phải có kiểm thử tự động mang mã `AC-*` hoặc `BR-M2.*` trong tên hoặc chú thích.
 Theo CR-DOC-06 mục 6, một chức năng M2 chỉ được xem là hoàn thành khi kiểm thử tiêu chí đạt, kiểm thử hợp đồng và schema
@@ -332,11 +369,15 @@ nhật. Các kiểm tra tiêu chí chính:
 | Mã | Truy vết tới kiểm thử |
 |---|---|
 | AC-C1.1, AC-C1.5 | Schema/ngữ nghĩa trả đúng vị trí lỗi; chỉnh form/YAML rồi đổi tab không làm đổi nội dung ngoài trường sửa. |
-| AC-C1.2, AC-C1.8 | Xuất bản với 5 seed; baseline, lời giải, OOM, `invalidCommand`, `ENVIRONMENT_FAILED`, cảnh báo bộ nhớ và đề xuất profile. |
-| AC-C1.3, AC-C1.4 | Phiên bản published không sửa được; lượt hiện hữu vẫn ghim phiên bản cũ sau publish bản mới. |
+| AC-C1.2, AC-C1.8 | Kiểm thử 5 seed; trạng thái ban đầu, lời giải, câu trả lời `answer`, OOM, `invalidCommand`, `ENVIRONMENT_FAILED`, `PROVISION_FAILED`, `QUEUE_TIMEOUT`; sửa bản nháp làm lượt kiểm thử cũ thành `STALE`; hiển thị cảnh báo bộ nhớ trước thao tác xuất bản riêng. |
+| AC-C1.3, AC-C1.4 | Phiên bản `PUBLISHED` không sửa được; lượt hiện hữu vẫn ghim phiên bản cũ sau khi xuất bản bản mới. |
 | AC-C1.6 | Preview theo seed không tạo attempt. |
 | AC-C1.7 | Quyền riêng tư, chia sẻ, nhân bản và nguồn gốc. |
 | AC-C1.9 | Chuyển `NET_ADMIN` đúng cách; từ chối capability khác; bài không khai báo không nhận capability. |
+| AC-L3.3, AC-L3.4 | Điều chỉnh điểm có lịch sử đầy đủ; chỉ lượt `GRADED` được điều chỉnh; `VOIDED` đặt điểm về 0 và phát sự kiện `adjusted = true`. |
+| BR-M2.18 | Mỗi loại phiên gửi đúng `priority`, `quotaAccountRef` và `ttlMinutes` sang M1. |
+| CR-DOC-03 mục 4.6 | Kết quả của `from.run` được lưu cùng câu trả lời và không bị lộ qua phản hồi học viên. |
+| AC-C1.7 | API danh mục M3 chỉ trả bài chia sẻ; API editor giới hạn bài riêng tư theo chủ sở hữu. |
 | AC-C2.1, AC-C2.2 | Biến thể ổn định khi resume, thay đổi theo lượt mới, phân biệt học viên khi miền cho phép; không trả seed/biến thể trái scope. |
 | AC-C2.3 | Đo p95 thao tác kiểm tra một bước không vượt 3 giây theo cách đo của yêu cầu. |
 | AC-C2.4 | Thay công cụ trong container không làm đổi kết quả check. |
@@ -348,16 +389,16 @@ nhật. Các kiểm tra tiêu chí chính:
 
 | Tín hiệu | Nội dung |
 |---|---|
-| Metric HTTP | Tốc độ yêu cầu, tỉ lệ lỗi 4xx/5xx và độ trễ theo operation; không gắn nhãn UUID, user ID, lab ID hay attempt ID. |
-| Metric chấm | Thời lượng lệnh check, số lần check theo kết quả, thời lượng chấm cuối và độ trễ từ submit đến `GRADED`; đối chiếu SLO p95 ≤ 3 giây cho check. |
-| Metric bài lab | Tổng lượt kiểm thử xuất bản theo trạng thái; seed thất bại theo mã lỗi ít chiều; số cảnh báo bộ nhớ và số lần `invalidCommand`. |
-| Metric lượt làm bài | Gauge số lượt theo trạng thái và ngữ cảnh; số lần resume/restore thất bại; chấm ngầm thành công/thất bại. |
-| Metric sự kiện | `crucible_outbox_lag_seconds{service="content"}`, sự kiện vào dead-letter và số lượng consumer lỗi theo metric vận hành CR-DOC-04 mục 7.2. |
+| Chỉ số HTTP | Tốc độ yêu cầu, tỉ lệ lỗi 4xx/5xx và độ trễ theo operation; không gắn nhãn UUID, user ID, lab ID hay attempt ID. |
+| Chỉ số chấm | Thời lượng lệnh check, số lần check theo kết quả, thời lượng chấm cuối và độ trễ từ submit đến `GRADED`; đối chiếu SLO p95 ≤ 3 giây cho check. |
+| Chỉ số bài lab | Tổng lượt kiểm thử xuất bản theo trạng thái; seed thất bại theo mã lỗi ít chiều; số cảnh báo bộ nhớ và số lần `invalidCommand`. |
+| Chỉ số lượt làm bài | Số lượt đo tức thời theo trạng thái và ngữ cảnh; số lần resume/restore thất bại; chấm ngầm thành công/thất bại. |
+| Chỉ số sự kiện | `crucible_outbox_lag_seconds{service="content"}`, sự kiện vào hàng đợi thư lỗi và số lượng bộ nhận lỗi theo chỉ số vận hành CR-DOC-04 mục 7.2. |
 | Log | JSON có `trace_id`/`traceparent`, operation, mã đối tượng cần chẩn đoán, trạng thái và mã lỗi; không ghi token, khóa HMAC, seed, lời giải, câu trả lời hoặc nội dung terminal. |
-| Dashboard | Tốc độ/lỗi/độ trễ API M2; hàng đợi chấm; kết quả publish tests; độ trễ và lỗi outbox/consumer; phân bố trạng thái attempt. |
+| Bảng điều khiển | Tốc độ/lỗi/độ trễ API M2; hàng đợi chấm; kết quả kiểm thử xuất bản; độ trễ và lỗi outbox/bộ nhận; phân bố trạng thái attempt. |
 
-Metric triển khai qua Spring Actuator/Prometheus. Tên và nhãn metric M2 phải được chốt trong cấu hình quan sát, giữ cardinality
-thấp và không thay thế các metric vận hành dùng chung trong CR-DOC-04 mục 7.2.
+Các chỉ số được triển khai qua Spring Actuator/Prometheus. Tên và nhãn metric M2 phải được chốt trong cấu hình quan sát, giữ số tổ
+hợp nhãn thấp và không thay thế các metric vận hành dùng chung trong CR-DOC-04 mục 7.2.
 
 ## 11. Cấu hình
 
@@ -392,3 +433,4 @@ API settings.
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
 | 0.1 | 09/12/2026 | Thiết kế ban đầu theo CR-DOC-01, CR-DOC-02, CR-DOC-03, CR-DOC-06 và mẫu module |
+| 0.2 | 10/12/2026 | Bổ sung lịch sử điều chỉnh điểm, thống nhất hai bước kiểm thử/xuất bản, quy tắc tạo phiên M1, quyền riêng tư danh mục và dữ liệu câu trả lời theo nhận xét code owner |
