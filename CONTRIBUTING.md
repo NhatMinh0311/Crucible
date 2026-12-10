@@ -313,7 +313,7 @@ container Docker trên máy (CR-DOC-03 mục 2.3, `specs/001-runtime-docker`). T
 1. Build image bộ công cụ kiểm tra và image nền bài lab (lặp lại khi `images/` thay đổi):
 
    ```bash
-   docker build -t ghcr.io/crucible-project/crucible/tools:1.0.0 images/crucible-tools
+   docker build -t ghcr.io/crucible-project/crucible/tools:1.1.0 images/crucible-tools
    docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
    ```
 

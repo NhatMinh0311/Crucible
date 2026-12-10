@@ -22,6 +22,13 @@ ADD --checksum=sha256:8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b
 ADD --checksum=sha256:4db6c9b5e7f61f6a8cfa7f83e8c24e54259334bbb46743f6207ffb67bc0d1c3a \
     https://github.com/stunnel/static-curl/releases/download/${CURL_VERSION}/curl-linux-aarch64-musl-${CURL_VERSION}.tar.xz /fetch/curl.tar.xz
 
+# crucible-relay: bộ chuyển tiếp TCP của phiên network: mirror (CR-MOD-M1 mục 3.2), liên kết tĩnh, chỉ thư viện chuẩn.
+FROM golang:1.26.5-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2 AS relay
+ARG TARGETARCH
+WORKDIR /src
+COPY relay/ .
+RUN CGO_ENABLED=0 GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/crucible-relay .
+
 FROM fetch-${TARGETARCH} AS assemble
 RUN mkdir -p /opt/crucible/bin \
  && cp /bin/busybox /opt/crucible/bin/busybox \
@@ -32,6 +39,7 @@ RUN mkdir -p /opt/crucible/bin \
 
 FROM scratch
 COPY --from=assemble /opt/crucible/bin /opt/crucible/bin
+COPY --from=relay /out/crucible-relay /opt/crucible/bin/crucible-relay
 ENV PATH=/opt/crucible/bin
 LABEL org.opencontainers.image.title="crucible-tools" \
       org.opencontainers.image.description="Bộ công cụ chỉ đọc cho lệnh kiểm tra của Crucible" \

@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 
 const (
 	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
+	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.1.0"
 	m2         = "service-account-content-service"
 )
 
