@@ -129,8 +129,8 @@ func (s *Server) ExecInSession(ctx context.Context, req api.ExecInSessionRequest
 		return nil, err
 	}
 	return api.ExecInSession200JSONResponse{
-		ExitCode: res.ExitCode, TimedOut: res.TimedOut, Stdout: res.Stdout, Stderr: res.Stderr,
-		DurationMs: int(res.Duration.Milliseconds()),
+		ExitCode: res.ExitCode, TimedOut: res.TimedOut, InvalidCommand: res.InvalidCommand, Stdout: res.Stdout,
+		Stderr: res.Stderr, DurationMs: int(res.Duration.Milliseconds()),
 	}, nil
 }
 

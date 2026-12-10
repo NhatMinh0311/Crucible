@@ -384,3 +384,73 @@ func TestRuntimeAndSandboxOverhead(t *testing.T) {
 		}
 	})
 }
+
+func TestExecCleanup(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, func(s *driver.Spec) {
+		s.Files = []driver.File{{Path: "/tmp/crucible-check.sh", Content: docker.CheckWrapper, Mode: 0o644}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(pattern string) string {
+		return strings.TrimSpace(check(t, d, h, "ps -o args | grep -c '"+pattern+"'").Stdout)
+	}
+
+	t.Run("BR-M1.30 lệnh không tồn tại hoặc không chạy được là invalidCommand", func(t *testing.T) {
+		res := check(t, d, h, "khong-co-lenh-nay")
+		if res.ExitCode != 127 || !res.InvalidCommand {
+			t.Errorf("mong đợi 127, invalidCommand: %+v", res)
+		}
+		res = check(t, d, h, "touch /tmp/khong-chay; /tmp/khong-chay")
+		if res.ExitCode != 126 || !res.InvalidCommand {
+			t.Errorf("mong đợi 126, invalidCommand: %+v", res)
+		}
+		if res = check(t, d, h, "exit 1"); res.InvalidCommand {
+			t.Errorf("mã 1 không phải invalidCommand: %+v", res)
+		}
+	})
+
+	t.Run("BR-M1.30 lệnh kiểm tra không để lại tiến trình", func(t *testing.T) {
+		start := time.Now()
+		res := check(t, d, h, "sleep 300 & echo ok")
+		if res.Stdout != "ok\n" || res.ExitCode != 0 || time.Since(start) > 5*time.Second {
+			t.Fatalf("mong đợi ok, mã 0 ngay: %+v sau %s", res, time.Since(start))
+		}
+		if n := count("^sleep 30[0]"); n != "0" {
+			t.Errorf("còn %s tiến trình sleep của lệnh kiểm tra", n)
+		}
+	})
+
+	t.Run("BR-M1.30 lệnh kiểm tra quá hạn vẫn được dọn", func(t *testing.T) {
+		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeCheck, Script: "sleep 299 & sleep 20", Timeout: time.Second})
+		if err != nil || !res.TimedOut {
+			t.Fatalf("mong đợi quá hạn: %+v %v", res, err)
+		}
+		if n := count("^sleep 29[9]"); n != "0" {
+			t.Errorf("còn %s tiến trình sleep sau khi quá hạn", n)
+		}
+	})
+
+	t.Run("BR-M1.30 lớp bọc không phải trưởng nhóm thì tự tách nhóm rồi dọn", func(t *testing.T) {
+		// Tiến trình exec của Docker thường đã là trưởng nhóm; ở đây một shell cha gọi lớp bọc để đi qua nhánh setsid.
+		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
+			Script: `T=/opt/crucible/bin; W=$(cat /tmp/crucible-check.sh)
+PATH=$T $T/sh -c "$W" crucible-check 5 'sleep 3171 & echo ok; exit 3' "$W"; echo "ma=$?"
+$T/ps -o args | $T/grep -c '^[s]leep 3171'`})
+		if err != nil || res.Stdout != "ok\nma=3\n0\n" {
+			t.Errorf("mong đợi ok, mã 3, không còn tiến trình nền: %+v %v", res, err)
+		}
+	})
+
+	t.Run("BR-M1.30 script khôi phục giữ tiến trình nền", func(t *testing.T) {
+		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore,
+			Script: "sleep 301 >/dev/null 2>&1 &", Timeout: 10 * time.Second})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("restore: %+v %v", res, err)
+		}
+		if n := count("^sleep 30[1]"); n != "1" {
+			t.Errorf("tiến trình nền của restore phải còn, đếm được %s", n)
+		}
+	})
+}

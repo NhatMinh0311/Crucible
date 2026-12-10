@@ -276,21 +276,18 @@ func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).
 func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (driver.ExecResult, error) {
 	if e.Purpose == driver.PurposeCheck {
-		// Môi trường biến rỗng ngoài PATH, LANG; trình thông dịch và công cụ lấy từ volume chỉ đọc (ADR-0011).
-		cmd := append([]string{toolsDir + "/env", "-i", "PATH=" + toolsDir, "LANG=C.UTF-8"},
-			wrapTimeout(e.Timeout, toolsDir+"/sh", "-c", e.Script)...)
-		return d.run(ctx, handle, cmd, nil, "/", e.Timeout, nil)
+		return d.run(ctx, handle, checkCommand(timeoutSeconds(e.Timeout), e.Script), nil, "/", e.Timeout, nil)
 	}
 	return d.run(ctx, handle, wrapTimeout(e.Timeout, "/bin/sh", "-c", e.Script), nil, "/root", e.Timeout, nil)
 }
 
 // wrapTimeout bọc lệnh bằng timeout của BusyBox để tiến trình bị dừng hẳn khi quá hạn.
 func wrapTimeout(timeout time.Duration, cmd ...string) []string {
-	secs := int(timeout.Round(time.Second) / time.Second)
-	if secs < 1 {
-		secs = 1
-	}
-	return append([]string{toolsDir + "/timeout", "-s", "KILL", strconv.Itoa(secs)}, cmd...)
+	return append([]string{toolsDir + "/timeout", "-s", "KILL", strconv.Itoa(timeoutSeconds(timeout))}, cmd...)
+}
+
+func timeoutSeconds(timeout time.Duration) int {
+	return max(1, int(timeout.Round(time.Second)/time.Second))
 }
 
 // run chạy lệnh exec không TTY và chờ kết thúc. stdin khác nil thì được ghi vào lệnh rồi đóng chiều ghi, để lệnh
@@ -346,6 +343,7 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 	if insp.ExitCode == 137 && res.Duration >= timeout {
 		res.ExitCode, res.TimedOut = -1, true
 	}
+	res.InvalidCommand = !res.TimedOut && (res.ExitCode == 126 || res.ExitCode == 127)
 	return res, nil
 }
 

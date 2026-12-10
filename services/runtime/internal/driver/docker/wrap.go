@@ -2,6 +2,7 @@ package docker
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -29,4 +30,35 @@ func setupFailure(reason, logTail string) string {
 		logTail = "không có đầu ra"
 	}
 	return fmt.Sprintf("%s; nhật ký %s:\n%s", reason, setupLog, logTail)
+}
+
+// checkWrapper là script chạy bằng /opt/crucible/bin/sh để dọn tiến trình của lệnh kiểm tra (BR-M1.30). Tham số:
+// $1 thời hạn (giây), $2 lệnh kiểm tra, $3 chính script này.
+//
+//  1. Lớp bọc phải là trưởng nhóm tiến trình. Nếu chưa phải thì tự chạy lại qua setsid; setsid không tạo tiến trình
+//     con khi bên gọi chưa là trưởng nhóm, nên exec vẫn chờ đúng tiến trình này.
+//  2. Lệnh chạy trong sh con có thời hạn; tiến trình nền của lệnh (kể cả qua nohup) thuộc cùng nhóm.
+//  3. Khi lệnh kết thúc hoặc quá hạn, gửi KILL tới mọi tiến trình khác cùng nhóm (đọc trường pgrp trong /proc/<pid>/stat,
+//     sau dấu ")" cuối để tên chương trình có dấu cách không làm lệch trường), lặp hai lượt để bắt tiến trình vừa fork.
+//     PID của exec do Docker trả là PID ở máy, không dùng được bên trong sandbox gVisor, nên việc dọn làm ngay trong
+//     môi trường. Tiến trình tự tách nhóm bằng setsid hoặc daemon không bị dọn (S4).
+//  4. Thoát với mã của lệnh.
+const checkWrapper = `pg() { s=$(cat /proc/$1/stat 2>/dev/null) || return 1; s=${s##*) }; set -- $s; echo "$3"; }
+if [ "$(pg $$)" != "$$" ]; then exec setsid sh -c "$3" crucible-check "$1" "$2" "$3"; fi
+timeout -s KILL "$1" sh -c "$2"
+rc=$?
+for round in 1 2; do
+  for d in /proc/[0-9]*; do
+    p=${d#/proc/}
+    [ "$p" = "$$" ] && continue
+    [ "$(pg "$p")" = "$$" ] && kill -KILL "$p" 2>/dev/null
+  done
+done
+exit $rc`
+
+// checkCommand chạy lệnh kiểm tra bằng bộ công cụ chỉ đọc, môi trường biến sạch (ADR-0011, AC-C2.4), trong lớp bọc
+// checkWrapper.
+func checkCommand(timeoutSecs int, script string) []string {
+	return []string{toolsDir + "/env", "-i", "PATH=" + toolsDir, "LANG=C.UTF-8",
+		toolsDir + "/sh", "-c", checkWrapper, "crucible-check", strconv.Itoa(timeoutSecs), script, checkWrapper}
 }
