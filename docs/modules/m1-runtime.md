@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.5 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.6 |
+| Ngày ban hành | 11/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
 
@@ -61,8 +61,10 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | `network` | Cách dựng |
 |---|---|
 | `none` | `NetworkMode: none`; container chỉ có giao diện loopback |
-| `mirror` | Mạng Docker `internal` riêng của phiên `crucible-net-<sessionId>` (không có đường ra ngoài); container máy chủ gói nội bộ `crucible-mirror` được nối vào mạng này với tên `mirror`. Mạng bị xóa khi phiên kết thúc |
+| `mirror` | Mạng Docker `internal` riêng của phiên `crucible-net-<sessionId>` mang nhãn của phiên (không có đường ra ngoài); container máy chủ gói nội bộ `crucible-mirror` được nối vào mạng này với bí danh `mirror`. Môi trường nhận thêm tệp `/etc/apt/apt.conf.d/01crucible-mirror` đặt `Acquire::http::Proxy "http://mirror:3142"`, nên `apt-get` trong `setup` và terminal dùng máy chủ gói mà bài lab không cần khai báo. Mạng bị xóa khi hủy phiên hoặc dựng thất bại; thiếu máy chủ gói làm phiên `FAILED` với lý do `PROVISION_FAILED` |
 
+Máy chủ gói (image `images/crucible-mirror`, apt-cacher-ng) chỉ phục vụ kho Ubuntu, Debian khai báo trong cấu hình của nó,
+từ chối địa chỉ khác và `CONNECT`; container của nó không mang nhãn `crucible.dev/managed-by` nên không bị đối soát xóa.
 Mỗi phiên một mạng riêng nên hai phiên không thấy nhau. Dải địa chỉ của các mạng phiên lấy từ `default-address-pools`
 của Docker trên máy phiên, mỗi mạng một khối `/28` (CR-DOC-04 mục 3.3).
 
@@ -110,7 +112,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.26 | `environment.capabilities` chỉ chứa giá trị có trong `SESSION_ALLOWED_CAPABILITIES`, nếu không từ chối tạo phiên với 422 `ENVIRONMENT_NOT_ALLOWED`. Capability được thêm vào `CapAdd` của container phiên; phiên không khai báo không có capability bổ sung (ADR-0016) | AC-C1.9 |
 | BR-M1.27 | Tham số hệ thống của M1 (CR-DOC-01 mục 5.6) đọc từ bảng `settings` qua bộ nhớ đệm làm mới mỗi 30 giây; chỉ `ADMIN` sửa, giá trị ngoài khoảng hợp lệ trả 422 `SETTING_OUT_OF_RANGE`; mỗi lần sửa ghi `settings_history` trong cùng transaction | AC-P1.1–AC-P1.4 |
 | BR-M1.28 | Đổi số chỗ của đặt trước chưa hủy và chưa qua `endsAt`: phần tăng được kiểm tra theo BR-M1.7 và BR-M1.20 như đặt trước mới, bị từ chối thì số chỗ giữ nguyên; giảm không xuống dưới số chỗ đang dùng; giảm trước `startsAt` hoàn lại chỗ × giờ của phần giảm | AC-L2.13 |
-| BR-M1.29 | `environment.setup` (đã nối script lỗi cài sẵn) chạy một lần khi dựng môi trường, bằng `/bin/sh -e` của image, với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` trong môi trường. Dịch vụ nền do script khởi động thừa hưởng ba bộ mô tả tệp này nên không giữ luồng của lệnh exec. Script thoát với mã khác 0 làm phiên chuyển `FAILED` với lý do `PROVISION_FAILED`; script không thoát trong `PROVISION_TIMEOUT` làm phiên chuyển `FAILED` với lý do `PROVISION_TIMEOUT`; nội dung tệp nhật ký được đọc tối đa 4 KiB và ghi vào bản ghi phiên | CR-DOC-03 mục 4.7 |
+| BR-M1.29 | `environment.setup` (đã nối script lỗi cài sẵn) chạy một lần khi dựng môi trường, bằng `/bin/sh -e` của image, với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` trong môi trường. Dịch vụ nền do script khởi động thừa hưởng ba bộ mô tả tệp này nên không giữ luồng của lệnh exec. Script thoát với mã khác 0 hoặc không thoát trong `SETUP_TIMEOUT` làm phiên chuyển `FAILED` với lý do `PROVISION_FAILED`; `failureDetail` gồm mã thoát (hoặc quá hạn) và tối đa 4 KiB cuối của tệp nhật ký | CR-DOC-03 mục 4.7 |
 | BR-M1.30 | Lệnh exec trả mã thoát 126 hoặc 127 được trả về với `invalidCommand = true`. Sau khi lệnh exec với `purpose = CHECK` trả về hoặc hết thời hạn, M1 kết thúc cả nhóm tiến trình của lệnh trong môi trường; `setup` và lệnh với `purpose = RESTORE` tạo trạng thái nên tiến trình nền của chúng được giữ. Hủy `context` của bên gọi không tự dừng tiến trình trong container | CR-DOC-03 mục 7 |
 | BR-M1.31 | Container phiên được tạo với tiến trình khởi tạo của Docker (`HostConfig.Init`) làm PID 1, để tiến trình mồ côi luôn được thu dọn mà không phụ thuộc `ENTRYPOINT` của image bài lab. Với `runc`, tiến trình đã kết thúc chưa được thu dọn chiếm một suất của `PidsLimit` cho tới khi hủy phiên; với `runsc`, suất được tính theo tác vụ của sandbox nên không bị chiếm, tiến trình khởi tạo vẫn cần để chuyển tiếp tín hiệu và giữ danh sách tiến trình của môi trường gọn (thử nghiệm S4) | CR-DOC-03 mục 4.7, mục 7 |
 | BR-M1.32 | Đổi khung giờ của đặt trước chỉ được trước `startsAt` − `reservation.leadMinutes` của khung hiện tại, sau mốc này trả `RESERVATION_STARTED`. Khung giờ mới được kiểm tra theo BR-M1.7 không tính chính đặt trước đó; chỗ × giờ của khung cũ được hoàn lại và khung mới được tính theo BR-M1.20. Đổi số chỗ cùng lúc thì áp dụng cùng một thao tác, có khóa dòng đặt trước và tài khoản gốc; bị từ chối thì mọi trường giữ nguyên | CR-DOC-01 mục 5.6 |
@@ -160,8 +162,8 @@ sequenceDiagram
     end
     A->>D: Tạo container (runsc, giới hạn, nhãn, bộ công cụ chỉ đọc)
     A->>D: Khởi động container
-    A->>C: exec: /opt/crucible/bin/tar -x --no-same-owner -C / (luồng tar các tệp của biến thể)
-    A->>C: exec: chạy setup (thời hạn SETUP_TIMEOUT)
+    A->>C: exec: /opt/crucible/bin/tar -x -o -C / (luồng tar các tệp của biến thể qua stdin)
+    A->>C: exec: /bin/sh -e chạy setup, đầu ra vào /var/log/crucible/setup.log (thời hạn SETUP_TIMEOUT, BR-M1.29)
     alt Thành công
         A->>A: READY, readyAt, expiresAt, sự kiện vào outbox trong cùng transaction
     else Lỗi hoặc quá hạn
@@ -172,7 +174,12 @@ sequenceDiagram
 
 Tệp của biến thể được ghi qua exec bằng `tar` của bộ công cụ, không dùng `CopyToContainer`, `CopyFromContainer` của
 Docker: gVisor giữ lớp ghi của hệ thống tệp gốc bên trong sandbox, tệp sao chép từ máy vào không hiện ra bên trong và
-tệp tạo bên trong không đọc được từ máy (S1). `tar` giải nén với `--no-same-owner` để tệp thuộc người dùng chạy lệnh.
+tệp tạo bên trong không đọc được từ máy (S1). `tar` của BusyBox giải nén với `-o` (tương đương `--no-same-owner`) để tệp
+thuộc người dùng chạy lệnh.
+
+Lệnh `CHECK` chạy trong một lớp bọc của bộ công cụ (BR-M1.30): lớp bọc làm trưởng nhóm tiến trình (tự `setsid` khi chưa
+phải), chạy lệnh có thời hạn, rồi gửi `KILL` tới mọi tiến trình khác cùng nhóm, đọc mã nhóm trong `/proc/<pid>/stat`.
+Việc dọn làm bên trong môi trường vì PID của exec do Docker trả là PID ở máy, không dùng được trong sandbox gVisor.
 
 Image của bài lab được kéo sẵn lên máy phiên khi bài lab được xuất bản và khi đặt trước được tạo (mục 8), nên thời gian
 dựng thường chỉ gồm khởi động sandbox và chạy setup (S2).
@@ -199,7 +206,7 @@ Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được x�
 
 | Mục | Thiết kế |
 |---|---|
-| Kết nối | `runtime-api` tiêu thụ vé (`UPDATE ... SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING ...`), mở exec có TTY chạy `script -qc "bash -l" /dev/null` tới container phiên qua Docker Engine API: PTY của exec dưới gVisor không có tên `/dev/pts/N`, `script` tạo PTY bên trong sandbox để `tty`, `gpg`, `screen` hoạt động (S1) |
+| Kết nối | `runtime-api` tiêu thụ vé (`UPDATE ... SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING ...`), mở exec có TTY chạy `script -qc "bash -l" /dev/null` (image không có `script` thì `bash -l`, không có `bash` thì `sh -l`) tới container phiên qua Docker Engine API: PTY của exec dưới gVisor không có tên `/dev/pts/N`, `script` tạo PTY bên trong sandbox để `tty`, `gpg`, `screen` hoạt động (S1) |
 | Một kết nối tương tác | Giữ trong bộ nhớ theo mã phiên (một bản `runtime-api`); kết nối mới đóng kết nối cũ với mã 4009 (BR-M1.14) |
 | Xem trực tiếp | Đầu ra của kết nối tương tác được phát cho các kết nối xem trong cùng tiến trình. Khi mới kết nối, người xem nhận 64 KB đầu ra gần nhất. Không dùng `tmux` trong môi trường vì học viên có thể thoát hoặc dừng tiến trình đó |
 | Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối |
@@ -375,7 +382,7 @@ Mọi tác vụ chạy trong `runtime-api`.
 | AC-C1.9, BR-M1.26 | Đơn vị: dựng cấu hình container theo capability; tích hợp: capability ngoài danh sách bị từ chối; môi trường chuẩn: `ip addr add`, `ip route add` chạy được khi khai báo, kiểm thử cách ly I12 |
 | BR-M1.15 | Tích hợp: `runtime-api` không khởi động khi Docker không có runtime `runsc` mà cấu hình yêu cầu |
 | AC-P1.1–AC-P1.4, BR-M1.27 | Tích hợp: sửa tham số bằng vai trò khác `ADMIN` bị từ chối; giá trị ngoài khoảng bị từ chối; sau khi giảm `queue.timeoutMinutes`, phiên chờ mới bị hủy theo giá trị mới trong vòng 60 giây; lịch sử ghi đủ giá trị cũ và mới |
-| BR-M1.29 | Tích hợp: `setup` khởi động dịch vụ nền không chuyển hướng vẫn làm lệnh dựng trả về đúng hạn và dịch vụ còn chạy; `setup` có lệnh thất bại ở giữa làm phiên `FAILED` với lý do `PROVISION_FAILED`; `setup` kết thúc bằng dịch vụ ở tiền cảnh làm phiên `FAILED` với lý do `PROVISION_TIMEOUT` |
+| BR-M1.29 | Tích hợp: `setup` khởi động dịch vụ nền không chuyển hướng vẫn làm lệnh dựng trả về đúng hạn và dịch vụ còn chạy; `setup` có lệnh thất bại ở giữa làm phiên `FAILED` với lý do `PROVISION_FAILED`; `setup` kết thúc bằng dịch vụ ở tiền cảnh làm phiên `FAILED` với lý do `PROVISION_FAILED`, chi tiết nêu quá hạn; chi tiết lỗi không vượt 4 KiB cuối của nhật ký |
 | BR-M1.30 | Tích hợp: lệnh gọi chương trình không có trong bộ công cụ trả `invalidCommand = true` và mã thoát 127; lệnh kiểm tra để lại tiến trình nền không còn tiến trình nào sau khi trả về; lệnh khôi phục khởi động dịch vụ bằng `&` thì dịch vụ còn chạy sau khi trả về; đầu ra in trước khi thoát không bị cắt |
 | BR-M1.31 | Tích hợp: `/proc/1/comm` trong môi trường là tiến trình khởi tạo của Docker, không phải `ENTRYPOINT` của image; sau khi lệnh exec để lại tiến trình nền kết thúc, môi trường không còn tiến trình chưa được thu dọn |
 | BR-M1.32 | Đơn vị và tích hợp: dời khung giờ sang khoảng chồng lấn một phần với chính nó không bị từ chối vì chính đặt trước đó; khung mới vượt sức chứa hoặc ngân sách bị từ chối và khung cũ giữ nguyên; dời sang tháng khác chuyển chỗ × giờ sang tháng mới; đổi sau `startsAt` − `reservation.leadMinutes` trả `RESERVATION_STARTED` |
@@ -389,11 +396,11 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 |---|---|---|
 | `RUNTIME_DRIVER` | Trình điều khiển môi trường; hiện chỉ có `docker` | `docker` |
 | `DOCKER_HOST` | Docker Engine của máy phiên; môi trường chuẩn dùng `ssh://crucible@cr-lab`. Moby client không hỗ trợ `ssh://`; với lược đồ này `runtime-api` tự kết nối bằng `ssh -T -- <đích> docker system dial-stdio` (S1) | Socket cục bộ |
-| `SESSION_RUNTIME` | Runtime của container phiên (BR-M1.15) | `runc` |
+| `SESSION_RUNTIME` | Runtime của container phiên (BR-M1.15) | `runc` (môi trường chuẩn: `runsc`) |
 | `LAB_RESERVED_MEMORY` | Bộ nhớ của máy phiên không dùng cho phiên (mục 5.1) | `2GiB` |
 | `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `64MiB`) |
 | `LAB_LOST_AFTER` | Thời gian Docker Engine không phản hồi trước khi coi máy phiên mất kết nối (BR-M1.11); cộng chu kỳ theo dõi 10 giây không vượt 60 giây của AC-R4.1 | `45s` |
-| `MIRROR_CONTAINER` | Tên container máy chủ gói nội bộ trên máy phiên; rỗng thì phiên `mirror` dùng mạng `bridge` (máy phát triển) | Rỗng |
+| `MIRROR_CONTAINER` | Tên container máy chủ gói nội bộ trên máy phiên; rỗng thì phiên `mirror` dùng mạng `bridge` (máy phát triển) | Rỗng (môi trường chuẩn: `crucible-mirror`) |
 | `DB_URL` | Kết nối CSDL `runtime` | `postgres://runtime:runtime-dev@localhost:5432/runtime` |
 | `AMQP_URL` | Kết nối RabbitMQ | `amqp://crucible:rabbitmq-dev@localhost:5672/` |
 | `OIDC_ISSUER`, `OIDC_AUDIENCE` | Xác thực token | `http://localhost:8180/realms/crucible`, `runtime-api` |
@@ -419,3 +426,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.3 | 28/10/2026 | BR-M1.31 tiến trình khởi tạo của container do M1 đặt |
 | 1.4 | 12/11/2026 | BR-M1.32 đổi khung giờ của đặt trước (runtime-api 1.2.0) |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: BR-M1.29 chạy `setup` với `sh -e`; BR-M1.30 chỉ dọn nhóm tiến trình của lệnh kiểm tra; BR-M1.31 cách tính suất dưới `runsc` |
+| 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; tệp cấu hình apt và máy chủ gói của phiên `mirror`; lớp bọc dọn nhóm tiến trình; lệnh shell khi image thiếu `script`, `bash` |
