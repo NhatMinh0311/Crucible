@@ -25,6 +25,9 @@ type Config struct {
 	ProvisionTimeout    time.Duration
 	AllowedCapabilities []string
 	ToolsImage          string
+	SessionRuntime      string
+	SandboxOverhead     int64
+	MirrorContainer     string
 	AllowedOrigins      []string
 	ImagePrefixes       []string
 }
@@ -44,6 +47,8 @@ func Load() (Config, error) {
 			"/protocol/openid-connect/certs"),
 		TerminalPublicURL: env("TERMINAL_PUBLIC_URL", "ws://localhost:8081/v1/terminal"),
 		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.0.0"),
+		SessionRuntime:    env("SESSION_RUNTIME", "runc"),
+		MirrorContainer:   env("MIRROR_CONTAINER", ""),
 	}
 	var err error
 	if c.Port, err = strconv.Atoi(env("PORT", "8081")); err != nil {
@@ -54,6 +59,9 @@ func Load() (Config, error) {
 	}
 	if c.ProvisionTimeout, err = time.ParseDuration(env("PROVISION_TIMEOUT", "5m")); err != nil {
 		return c, fmt.Errorf("PROVISION_TIMEOUT: %w", err)
+	}
+	if c.SandboxOverhead, err = ParseBytes(env("SANDBOX_OVERHEAD_MEMORY", "0")); err != nil {
+		return c, fmt.Errorf("SANDBOX_OVERHEAD_MEMORY: %w", err)
 	}
 	// Mặc định không cấp capability; chỉ cấp khi phiên chạy trong gVisor (BR-M1.26, ADR-0016).
 	for _, v := range strings.Split(env("SESSION_ALLOWED_CAPABILITIES", ""), ",") {
@@ -77,6 +85,26 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("RUNTIME_DRIVER phải là docker, nhận %q", c.Driver)
 	}
 	return c, nil
+}
+
+// ParseBytes đọc dung lượng dạng số byte hoặc có hậu tố KiB, MiB, GiB (ví dụ 64MiB).
+func ParseBytes(v string) (int64, error) {
+	units := []struct {
+		suffix string
+		mult   int64
+	}{{"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"B", 1}}
+	mult := int64(1)
+	for _, u := range units {
+		if strings.HasSuffix(v, u.suffix) {
+			v, mult = strings.TrimSuffix(v, u.suffix), u.mult
+			break
+		}
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("dung lượng không hợp lệ %q (ví dụ 64MiB)", v)
+	}
+	return n * mult, nil
 }
 
 func env(key, def string) string {

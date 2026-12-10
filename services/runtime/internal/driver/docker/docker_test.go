@@ -23,12 +23,29 @@ const (
 	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
 )
 
+// sessionRuntime là runtime của container phiên trong kiểm thử: runc (mặc định) hoặc runsc khi máy có gVisor.
+func sessionRuntime() string {
+	if r := os.Getenv("TEST_SESSION_RUNTIME"); r != "" {
+		return r
+	}
+	return "runc"
+}
+
 func newDriver(t *testing.T) *docker.Driver {
+	t.Helper()
+	return newDriverWith(t, docker.Options{})
+}
+
+func newDriverWith(t *testing.T, opts docker.Options) *docker.Driver {
 	t.Helper()
 	if os.Getenv("SKIP_DOCKER_TESTS") != "" {
 		t.Skip("SKIP_DOCKER_TESTS được đặt")
 	}
-	d, err := docker.New(context.Background(), toolsImage, slog.Default())
+	opts.ToolsImage = toolsImage
+	if opts.Runtime == "" {
+		opts.Runtime = sessionRuntime()
+	}
+	d, err := docker.New(context.Background(), opts, slog.Default())
 	if err != nil {
 		t.Skipf("không có Docker Engine: %v", err)
 	}

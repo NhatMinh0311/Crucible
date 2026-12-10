@@ -75,7 +75,7 @@ func setup(t *testing.T) *env {
 		t.Skip("SKIP_DOCKER_TESTS được đặt")
 	}
 	ctx := context.Background()
-	drv, err := docker.New(ctx, toolsImage, slog.Default())
+	drv, err := docker.New(ctx, docker.Options{ToolsImage: toolsImage}, slog.Default())
 	if err != nil {
 		t.Skipf("không có Docker Engine: %v", err)
 	}

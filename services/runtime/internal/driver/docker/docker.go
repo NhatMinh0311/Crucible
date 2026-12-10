@@ -37,9 +37,22 @@ const (
 	pidsLimit      = 512
 )
 
+// Options là cấu hình của trình điều khiển (CR-MOD-M1 mục 12).
+type Options struct {
+	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào /opt/crucible/bin.
+	ToolsImage string
+	// Runtime là runtime của container phiên (SESSION_RUNTIME); rỗng nghĩa là runc.
+	Runtime string
+	// SandboxOverhead là số byte cộng vào giới hạn bộ nhớ của container cho sandbox (SANDBOX_OVERHEAD_MEMORY).
+	SandboxOverhead int64
+	// MirrorContainer là tên container máy chủ gói nội bộ; rỗng thì phiên mirror dùng mạng bridge.
+	MirrorContainer string
+}
+
 // Driver hiện thực driver.Driver bằng Docker Engine API.
 type Driver struct {
 	cli        *client.Client
+	opts       Options
 	toolsImage string
 	log        *slog.Logger
 
@@ -48,7 +61,10 @@ type Driver struct {
 }
 
 // New kết nối Docker Engine theo biến môi trường DOCKER_HOST (mặc định socket cục bộ).
-func New(ctx context.Context, toolsImage string, log *slog.Logger) (*Driver, error) {
+func New(ctx context.Context, opts Options, log *slog.Logger) (*Driver, error) {
+	if opts.Runtime == "" {
+		opts.Runtime = "runc"
+	}
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("tạo Docker client: %w", err)
@@ -56,7 +72,7 @@ func New(ctx context.Context, toolsImage string, log *slog.Logger) (*Driver, err
 	if _, err := cli.Ping(ctx, client.PingOptions{}); err != nil {
 		return nil, fmt.Errorf("không kết nối được Docker Engine (Docker đã chạy chưa?): %w", err)
 	}
-	return &Driver{cli: cli, toolsImage: toolsImage, log: log}, nil
+	return &Driver{cli: cli, opts: opts, toolsImage: opts.ToolsImage, log: log}, nil
 }
 
 // Close đóng kết nối tới Docker Engine.
