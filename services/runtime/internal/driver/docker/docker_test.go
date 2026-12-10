@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -18,7 +19,20 @@ import (
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/docker"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
+
+// TestMain không chạy cùng lúc với gói kiểm thử khác tạo container phiên (testenv.LockSessionContainers).
+func TestMain(m *testing.M) {
+	unlock, err := testenv.LockSessionContainers()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	unlock()
+	os.Exit(code)
+}
 
 // Image phải được build trước theo images/README.md.
 const (

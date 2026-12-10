@@ -33,6 +33,18 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
 
+// TestMain không chạy cùng lúc với gói kiểm thử khác tạo container phiên (testenv.LockSessionContainers).
+func TestMain(m *testing.M) {
+	unlock, err := testenv.LockSessionContainers()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	unlock()
+	os.Exit(code)
+}
+
 const (
 	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
 	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
