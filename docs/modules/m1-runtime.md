@@ -187,9 +187,13 @@ Docker: gVisor giữ lớp ghi của hệ thống tệp gốc bên trong sandbox
 tệp tạo bên trong không đọc được từ máy (S1). `tar` của BusyBox giải nén với `-o` (tương đương `--no-same-owner`) để tệp
 thuộc người dùng chạy lệnh.
 
-Lệnh `CHECK` chạy trong một lớp bọc của bộ công cụ (BR-M1.30): lớp bọc làm trưởng nhóm tiến trình (tự `setsid` khi chưa
-phải), chạy lệnh có thời hạn, rồi gửi `KILL` tới mọi tiến trình khác cùng nhóm, đọc mã nhóm trong `/proc/<pid>/stat`.
-Việc dọn làm bên trong môi trường vì PID của exec do Docker trả là PID ở máy, không dùng được trong sandbox gVisor.
+Mọi lệnh exec (`setup`, `CHECK`, `RESTORE`) chạy trong một lớp bọc bằng `sh` của bộ công cụ. Lớp bọc chạy script ở nền,
+đọc trạng thái của nó trong `/proc` mỗi 50 ms và gửi `KILL` khi hết thời hạn; không dùng `timeout` của BusyBox vì tiến
+trình canh giờ của nó tự tách nhóm và sống thêm tới hết thời hạn với dòng lệnh chứa nguyên script, làm `pgrep -f` của
+bài lab khớp nhầm (kiểm chứng trên `cr-lab`). Với `CHECK` (BR-M1.30), lớp bọc làm trưởng nhóm tiến trình (tự `setsid` khi
+chưa phải) và sau khi script kết thúc thì gửi `KILL` tới mọi tiến trình khác cùng nhóm, đọc mã nhóm trong
+`/proc/<pid>/stat`. Việc dọn làm bên trong môi trường vì PID của exec do Docker trả là PID ở máy, không dùng được trong
+sandbox gVisor.
 
 Image của bài lab được kéo sẵn lên máy phiên khi bài lab được xuất bản và khi đặt trước được tạo (mục 8), nên thời gian
 dựng thường chỉ gồm khởi động sandbox và chạy setup (S2).
@@ -437,4 +441,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.3 | 28/10/2026 | BR-M1.31 tiến trình khởi tạo của container do M1 đặt |
 | 1.4 | 12/11/2026 | BR-M1.32 đổi khung giờ của đặt trước (runtime-api 1.2.0) |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: BR-M1.29 chạy `setup` với `sh -e`; BR-M1.30 chỉ dọn nhóm tiến trình của lệnh kiểm tra; BR-M1.31 cách tính suất dưới `runsc` |
-| 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc dọn nhóm tiến trình; lệnh shell khi image thiếu `script`, `bash` |
+| 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc exec tự canh thời hạn thay cho `timeout` của BusyBox và dọn nhóm tiến trình của `CHECK`; lệnh shell khi image thiếu `script`, `bash` |

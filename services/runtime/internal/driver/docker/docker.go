@@ -266,7 +266,7 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		}
 	}
 	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, setupCommand(spec.Setup)...), nil, "/root", spec.SetupTimeout, nil)
+		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout), spec.Setup), nil, "/root", spec.SetupTimeout, nil)
 		if err != nil {
 			return handle, err
 		}
@@ -292,14 +292,9 @@ func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).
 func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (driver.ExecResult, error) {
 	if e.Purpose == driver.PurposeCheck {
-		return d.run(ctx, handle, checkCommand(timeoutSeconds(e.Timeout), e.Script), nil, "/", e.Timeout, nil)
+		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout), e.Script), nil, "/", e.Timeout, nil)
 	}
-	return d.run(ctx, handle, wrapTimeout(e.Timeout, "/bin/sh", "-c", e.Script), nil, "/root", e.Timeout, nil)
-}
-
-// wrapTimeout bọc lệnh bằng timeout của BusyBox để tiến trình bị dừng hẳn khi quá hạn.
-func wrapTimeout(timeout time.Duration, cmd ...string) []string {
-	return append([]string{toolsDir + "/timeout", "-s", "KILL", strconv.Itoa(timeoutSeconds(timeout))}, cmd...)
+	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout), e.Script), nil, "/root", e.Timeout, nil)
 }
 
 func timeoutSeconds(timeout time.Duration) int {

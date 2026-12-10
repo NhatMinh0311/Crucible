@@ -190,15 +190,16 @@ func TestProvisionAndExec(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer st.Close()
-		if err := st.Resize(context.Background(), 120, 40); err != nil {
-			t.Errorf("đổi kích thước: %v", err)
-		}
 		// FR-008: shell có PTY tạo trong môi trường (dưới gVisor qua script -qc), đổi kích thước được truyền tới PTY đó.
 		// script chạy lệnh qua sh -c nên script là ông của shell. Gõ lệnh sau khi có dấu nhắc như người dùng: phần gõ
 		// trước khi script và bash khởi động xong có thể bị bỏ.
 		out := watchTerminal(st)
 		if !out.waitFor("root@lab", 15*time.Second) {
 			t.Fatalf("không thấy dấu nhắc: %q", out.String())
+		}
+		// Đổi kích thước khi shell đã chạy, như khi người dùng đổi cỡ cửa sổ; kích thước ban đầu truyền lúc tạo exec.
+		if err := st.Resize(context.Background(), 120, 40); err != nil {
+			t.Errorf("đổi kích thước: %v", err)
 		}
 		_, _ = io.WriteString(st, "echo xin-$((40+2)); tty; echo to-tien-$(cat /proc/$(cut -d' ' -f4 /proc/$PPID/stat)/comm); stty size\n")
 		out.waitFor("40 120", 10*time.Second)
@@ -236,8 +237,9 @@ func TestSetup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dựng môi trường: %v", err)
 		}
-		res := check(t, d, h, `stat -c '%u:%g %a' /etc/app/config.ini; cat /etc/app/config.ini; ps -o args | grep -c '^busybox [h]ttpd -p 8081'`)
-		if want := "0:0 600\n[app]\nport=8080\n1\n"; res.Stdout != want {
+		res := check(t, d, h, `stat -c '%u:%g %a' /etc/app/config.ini; cat /etc/app/config.ini; ps -o args | grep -c '^busybox [h]ttpd -p 8081'; ps -o args | grep -c "^[t]imeout\|/[t]imeout"`)
+		// Dòng cuối: không còn tiến trình canh giờ của setup (dòng lệnh của nó chứa nguyên script).
+		if want := "0:0 600\n[app]\nport=8080\n1\n0\n"; res.Stdout != want {
 			t.Errorf("mong đợi %q, nhận %q (stderr %q)", want, res.Stdout, res.Stderr)
 		}
 		time.Sleep(3 * time.Second)
@@ -431,7 +433,7 @@ func TestRuntimeAndSandboxOverhead(t *testing.T) {
 func TestExecCleanup(t *testing.T) {
 	d := newDriver(t)
 	h, err := provision(t, d, func(s *driver.Spec) {
-		s.Files = []driver.File{{Path: "/tmp/crucible-check.sh", Content: docker.CheckWrapper, Mode: 0o644}}
+		s.Files = []driver.File{{Path: "/tmp/crucible-check.sh", Content: docker.ExecWrapper, Mode: 0o644}}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -479,10 +481,24 @@ func TestExecCleanup(t *testing.T) {
 		// Tiến trình exec của Docker thường đã là trưởng nhóm; ở đây một shell cha gọi lớp bọc để đi qua nhánh setsid.
 		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
 			Script: `T=/opt/crucible/bin; W=$(cat /tmp/crucible-check.sh)
-PATH=$T $T/sh -c "$W" crucible-check 5 'sleep 3171 & echo ok; exit 3' "$W"; echo "ma=$?"
+PATH=$T $T/sh -c "$W" crucible-exec check 5 'sleep 3171 & echo ok; exit 3' "$W"; echo "ma=$?"
 $T/ps -o args | $T/grep -c '^[s]leep 3171'`})
 		if err != nil || res.Stdout != "ok\nma=3\n0\n" {
 			t.Errorf("mong đợi ok, mã 3, không còn tiến trình nền: %+v %v", res, err)
+		}
+	})
+
+	t.Run("BR-M1.30 không tiến trình nào sót lại mang nội dung script", func(t *testing.T) {
+		// Tiến trình canh giờ của timeout trong BusyBox tự tách nhóm và sống thêm tới hết thời hạn với dòng lệnh chứa
+		// nguyên script, làm pgrep -f trong lời giải khớp nhầm (bài investigate-web-log, T021 trên cr-lab).
+		for _, p := range []string{driver.PurposeCheck, driver.PurposeRestore} {
+			if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: p, Script: "echo dau-vet-xyz", Timeout: 10 * time.Second}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Mẫu [d] để dòng lệnh của chính lệnh đếm và grep không khớp.
+		if n := strings.TrimSpace(check(t, d, h, `ps -o args | grep -c '[d]au-vet-xyz'`).Stdout); n != "0" {
+			t.Errorf("còn %s tiến trình mang nội dung script: %s", n, check(t, d, h, `ps -o pid,pgid,args`).Stdout)
 		}
 	})
 
