@@ -404,16 +404,18 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | Giao việc | Giao công cụ viết toàn bộ mã M1 còn lại, thành viên đọc và học theo sau; chọn làm #13 trước | TV-QĐ |
 | Điểm làm rõ | Chọn đưa image `crucible-mirror` vào #13 (chạy trên `cr-lab` ở #15); chọn chạy kiểm thử `runsc` trong CI cộng thủ công trên `cr-lab` | TV-QĐ |
 | Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` trước khi viết mã | TV-QĐ |
+| Kiểm chứng trên máy phiên | Yêu cầu bật máy ảo `cr-lab` để kiểm chứng ngay thay vì chờ #15; chọn bộ chuyển tiếp chạy gVisor cho mỗi phiên `mirror` khi máy chủ gói không nối động được vào mạng phiên; giao công cụ tự quyết các vấn đề kỹ thuật còn lại | TV-QĐ |
 | Đặc tả | Soạn spec, plan, tasks; phát hiện BR-M1.29 dùng lý do `PROVISION_TIMEOUT` không có trong hợp đồng và `invalidCommand` chưa được hiện thực | AI-TH |
 | Mã | Kết nối SSH qua `docker system dial-stdio`; `SESSION_RUNTIME`, chi phí sandbox; ghi tệp qua exec `tar`; lớp bọc `setup` và lớp bọc dọn nhóm tiến trình; `invalidCommand`; terminal qua `script -qc`; mạng `internal` của phiên `mirror`; image `crucible-mirror` | AI-TH |
 | Kiểm thử | Ca theo FR-001, BR-M1.15, BR-M1.29, BR-M1.30, FR-008, FR-009, I4, I5; kiểm thử SSH bằng lệnh `ssh` giả; khóa tệp giữa gói kiểm thử trình điều khiển và e2e; bước CI cài gVisor | AI-TH |
+| Kiểm chứng trên `cr-lab` | Chạy kiểm thử trình điều khiển qua SSH thật với `runsc`, kiểm thử xuất bản 4 bài mẫu × 5 seed, I5, I6, I11, I13 với máy chủ gói thật; tìm và sửa: DNS nhúng không chạy dưới gVisor, mạng không nối được vào sandbox đang chạy, `nc` chuyển tiếp chậm (viết `crucible-relay`, image bộ công cụ 1.1.0), `timeout` của BusyBox để lại tiến trình mang nguyên script (viết lớp bọc exec tự canh thời hạn) | AI-TH |
 
 | Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
 |---|---|---|---|
-| 51 | Giao viết mã M1, bắt đầu #13; trả lời hai điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T020 trên nhánh `feat/m1-gvisor`, mỗi việc một commit, kiểm thử viết trước. Tìm ra nguyên nhân ca D10 chập chờn: `runtime-api` trong e2e đối soát và xóa container của kiểm thử trình điều khiển chạy song song | Chờ kiểm chứng với `runsc` (CI, `cr-lab`) và review pull request |
+| 51 | Giao viết mã M1, bắt đầu #13; trả lời hai điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T020 trên nhánh `feat/m1-gvisor`, mỗi việc một commit, kiểm thử viết trước. Tìm ra nguyên nhân ca D10 chập chờn: `runtime-api` trong e2e đối soát và xóa container của kiểm thử trình điều khiển chạy song song | Bật `cr-lab` để kiểm chứng ngay; chọn bộ chuyển tiếp gVisor cho phiên `mirror`; giao tự quyết phần kỹ thuật còn lại. Kiểm chứng trên `cr-lab` đạt toàn bộ sau năm lần sửa; chờ CI và review pull request |
 
-Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả), công cụ khoảng 90% (đặc tả,
-mã, kiểm thử, tài liệu).
+Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả, yêu cầu kiểm chứng trên máy
+phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc tả, mã, kiểm thử, kiểm chứng, tài liệu).
 
 ## Lịch sử thay đổi
 

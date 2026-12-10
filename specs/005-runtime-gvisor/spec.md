@@ -136,7 +136,7 @@ Bài lab cài gói (`apt-get install`) qua máy chủ gói nội bộ; môi trư
    (I4).
 3. **Cho** phiên `mirror`, **khi** tải một địa chỉ ngoài danh sách kho qua máy chủ gói hoặc mở `CONNECT` tới cổng 443,
    **thì** bị từ chối (I11); kết nối thẳng ra Internet và tới cổng của `cr-lab` qua gateway thất bại (I5, I13).
-4. **Cho** phiên `mirror` kết thúc, **khi** xóa phiên, **thì** mạng của phiên bị xóa và máy chủ gói rời khỏi mạng đó.
+4. **Cho** phiên `mirror` kết thúc, **khi** xóa phiên, **thì** bộ chuyển tiếp và mạng của phiên bị xóa, máy chủ gói vẫn chạy.
 5. **Cho** `MIRROR_CONTAINER` rỗng (máy phát triển), **khi** dựng phiên `mirror`, **thì** container dùng mạng `bridge`
    như đặc tả 001.
 
@@ -152,7 +152,7 @@ Bài lab cài gói (`apt-get install`) qua máy chủ gói nội bộ; môi trư
 | FR-006 | Lệnh exec có mã thoát 126 hoặc 127 trả `invalidCommand = true` | BR-M1.30 |
 | FR-007 | Sau khi lệnh `CHECK` trả về hoặc hết thời hạn, mọi tiến trình thuộc nhóm tiến trình của lệnh trong môi trường bị kết thúc; lệnh `RESTORE` và `setup` không bị dọn | BR-M1.30 |
 | FR-008 | Terminal tương tác chạy shell đăng nhập qua `script -qc` để có PTY trong sandbox; image không có `bash` thì dùng `sh` | CR-MOD-M1 mục 6; S1, S4 |
-| FR-009 | Phiên `network: mirror` khi `MIRROR_CONTAINER` khác rỗng: tạo mạng Docker `internal` `crucible-net-<sessionId>` mang nhãn của Crucible, nối container máy chủ gói với bí danh `mirror`, xóa mạng khi hủy phiên hoặc dựng thất bại | CR-MOD-M1 mục 3.2 |
+| FR-009 | Phiên `network: mirror` khi `MIRROR_CONTAINER` khác rỗng: tạo mạng Docker `internal` `crucible-net-<sessionId>` mang nhãn của Crucible, tới máy chủ gói qua bộ chuyển tiếp riêng của phiên (chạy cùng runtime, nối mạng của máy chủ gói trước khi khởi động), tên `mirror` trỏ tới bộ chuyển tiếp; xóa bộ chuyển tiếp và mạng khi hủy phiên hoặc dựng thất bại | CR-MOD-M1 mục 3.2 |
 | FR-010 | Image `crucible-mirror` chỉ phục vụ các kho gói khai báo trong cấu hình của nó và không chuyển tiếp `CONNECT` | CR-DOC-04 mục 3; CR-DOC-05 T3, I11 |
 | FR-011 | Mạng của phiên dùng dải địa chỉ từ `default-address-pools` của Docker trên máy phiên, mỗi mạng một khối `/28` | CR-MOD-M1 mục 3.2 |
 
@@ -195,3 +195,9 @@ Bài lab cài gói (`apt-get install`) qua máy chủ gói nội bộ; môi trư
   lên `cr-lab` và chạy thường trực thuộc #15.
 - Hỏi: kiểm thử trình điều khiển với `runsc` chạy ở đâu? → Trả lời: CI cài gVisor (chế độ systrap) trên runner và chạy
   cùng bộ ca với `runc`; phần SSH, mạng `mirror` và I5, I11, I13 chạy thủ công trên `cr-lab`, kết quả ghi vào PR.
+
+### Phiên 11/12/2026 (sau kiểm chứng trên `cr-lab`)
+
+- Hỏi: gVisor không nhận mạng nối vào sandbox đang chạy, nên máy chủ gói không nối động vào mạng từng phiên được; chọn
+  hướng nào? → Trả lời: mỗi phiên `mirror` có bộ chuyển tiếp chạy gVisor riêng, nối hai mạng trước khi khởi động (không
+  chuyển máy chủ gói sang `runc`, không tách phần `mirror` khỏi #13).
