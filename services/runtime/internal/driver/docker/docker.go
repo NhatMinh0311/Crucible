@@ -48,6 +48,8 @@ type Options struct {
 	SandboxOverhead int64
 	// MirrorContainer là tên container máy chủ gói nội bộ; rỗng thì phiên mirror dùng mạng bridge.
 	MirrorContainer string
+	// MirrorNetwork là mạng nội bộ chứa máy chủ gói, nơi bộ chuyển tiếp của từng phiên nối vào.
+	MirrorNetwork string
 }
 
 // Driver hiện thực driver.Driver bằng Docker Engine API.
@@ -196,14 +198,17 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		return "", err
 	}
 	networkMode, files := "none", spec.Files
+	var extraHosts []string
 	if spec.Network == "mirror" {
 		if d.opts.MirrorContainer == "" {
 			// Máy phát triển không có máy chủ gói nội bộ; bài cần cài gói ra Internet qua bridge (đặc tả 001 mục 4).
 			networkMode = "bridge"
 		} else {
-			if networkMode, err = d.createSessionNetwork(ctx, spec.SessionID); err != nil {
+			name, fwdIP, err := d.setupMirror(ctx, spec.SessionID)
+			if err != nil {
 				return "", err
 			}
+			networkMode, extraHosts = name, []string{"mirror:" + fwdIP.String()}
 			files = append(append([]driver.File{}, spec.Files...), mirrorAptConf)
 		}
 	}
@@ -231,13 +236,14 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			CapAdd:        spec.Capabilities,
 			SecurityOpt:   []string{"no-new-privileges"},
 			NetworkMode:   container.NetworkMode(networkMode),
+			ExtraHosts:    extraHosts,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 			Mounts:        []mount.Mount{{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true}},
 		},
 	})
 	if err != nil {
 		if spec.Network == "mirror" && d.opts.MirrorContainer != "" {
-			d.removeSessionNetwork(context.WithoutCancel(ctx), spec.SessionID)
+			d.cleanupMirror(context.WithoutCancel(ctx), spec.SessionID)
 		}
 		return "", fmt.Errorf("tạo container: %w", err)
 	}
@@ -400,7 +406,7 @@ func (s *stream) Resize(ctx context.Context, cols, rows uint) error {
 	return err
 }
 
-// Destroy xóa container và mạng riêng của phiên (nếu có); container không còn thì bỏ qua.
+// Destroy xóa container, bộ chuyển tiếp và mạng riêng của phiên (nếu có); container không còn thì bỏ qua.
 func (d *Driver) Destroy(ctx context.Context, handle string) error {
 	var sessionID uuid.UUID
 	if d.opts.MirrorContainer != "" {
@@ -413,7 +419,7 @@ func (d *Driver) Destroy(ctx context.Context, handle string) error {
 		return fmt.Errorf("xóa container: %w", err)
 	}
 	if sessionID != uuid.Nil {
-		d.removeSessionNetwork(ctx, sessionID)
+		d.cleanupMirror(ctx, sessionID)
 	}
 	return nil
 }
@@ -458,7 +464,8 @@ func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 					break loop
 				case m := <-res.Messages:
 					id, err := uuid.Parse(m.Actor.Attributes[LabelSession])
-					if err != nil {
+					if err != nil || m.Actor.Attributes[LabelRole] != "" {
+						// Container phụ (bộ chuyển tiếp) dừng không phải môi trường của phiên dừng.
 						continue
 					}
 					exit := driver.Exit{SessionID: id, OOM: m.Action == events.ActionOOM}
@@ -491,7 +498,8 @@ func (d *Driver) List(ctx context.Context) ([]driver.Instance, error) {
 	var out []driver.Instance
 	for _, c := range res.Items {
 		id, err := uuid.Parse(c.Labels[LabelSession])
-		if err != nil {
+		if err != nil || c.Labels[LabelRole] != "" {
+			// Container phụ được xóa cùng phiên qua Destroy, không phải môi trường của phiên.
 			continue
 		}
 		out = append(out, driver.Instance{SessionID: id, Handle: c.ID, Running: c.State == container.StateRunning})

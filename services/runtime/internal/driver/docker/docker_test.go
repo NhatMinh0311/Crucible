@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 // Image phải được build trước theo images/README.md.
 const (
 	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
+	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.1.0"
 )
 
 // sessionRuntime là runtime của container phiên trong kiểm thử: runc (mặc định) hoặc runsc khi máy có gVisor.
@@ -107,10 +108,22 @@ func TestProvisionAndExec(t *testing.T) {
 
 	t.Run("D3 tệp, setup, giới hạn tài nguyên, không mạng", func(t *testing.T) {
 		res := check(t, d, h, `cat /root/setup.txt; stat -c %a /srv/lab/conf/app.conf; grep -c ^tester: /etc/passwd;
-			cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max; ls /sys/class/net | grep -vc ^lo$`)
-		want := "setup-ok\n640\n1\n268435456\n512\n0\n"
+			ls /sys/class/net | grep -vc ^lo$`)
+		want := "setup-ok\n640\n1\n0\n"
 		if res.Stdout != want {
 			t.Fatalf("mong đợi %q, nhận %q (stderr %q, exit %d)", want, res.Stdout, res.Stderr, res.ExitCode)
+		}
+		// Giới hạn áp từ ngoài môi trường. Với runc, cgroup của container thấy được từ bên trong; sandbox gVisor không
+		// có các tệp này nên đọc cấu hình container (hiệu lực của giới hạn bộ nhớ được kiểm ở TestOutOfMemory).
+		if sessionRuntime() == "runc" {
+			res = check(t, d, h, `cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max`)
+			if res.Stdout != "268435456\n512\n" {
+				t.Errorf("cgroup của container: %q", res.Stdout)
+			}
+		} else if _, err := exec.LookPath("docker"); err == nil {
+			if got := inspect(t, h, "{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}"); got != "268435456 512" {
+				t.Errorf("Memory, PidsLimit của container: %q", got)
+			}
 		}
 	})
 
@@ -181,18 +194,14 @@ func TestProvisionAndExec(t *testing.T) {
 			t.Errorf("đổi kích thước: %v", err)
 		}
 		// FR-008: shell có PTY tạo trong môi trường (dưới gVisor qua script -qc), đổi kích thước được truyền tới PTY đó.
-		// script chạy lệnh qua sh -c nên script là ông của shell.
-		_, _ = io.WriteString(st, "echo xin-$((40+2)); tty; echo to-tien-$(cat /proc/$(cut -d' ' -f4 /proc/$PPID/stat)/comm); stty size\n")
-		var out bytes.Buffer
-		buf := make([]byte, 4096)
-		deadline := time.Now().Add(10 * time.Second)
-		for !strings.Contains(out.String(), "40 120") && time.Now().Before(deadline) {
-			n, err := st.Read(buf)
-			out.Write(buf[:n])
-			if err != nil {
-				break
-			}
+		// script chạy lệnh qua sh -c nên script là ông của shell. Gõ lệnh sau khi có dấu nhắc như người dùng: phần gõ
+		// trước khi script và bash khởi động xong có thể bị bỏ.
+		out := watchTerminal(st)
+		if !out.waitFor("root@lab", 15*time.Second) {
+			t.Fatalf("không thấy dấu nhắc: %q", out.String())
 		}
+		_, _ = io.WriteString(st, "echo xin-$((40+2)); tty; echo to-tien-$(cat /proc/$(cut -d' ' -f4 /proc/$PPID/stat)/comm); stty size\n")
+		out.waitFor("40 120", 10*time.Second)
 		if !strings.Contains(out.String(), "xin-42") || !strings.Contains(out.String(), "40 120") ||
 			!strings.Contains(out.String(), "/dev/pts/") || !strings.Contains(out.String(), "to-tien-script") {
 			t.Errorf("không thấy kết quả lệnh trong terminal: %q", out.String())
@@ -307,6 +316,9 @@ func TestSSHDialStdio(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("không có Docker CLI")
 	}
+	if strings.HasPrefix(os.Getenv("DOCKER_HOST"), "ssh://") {
+		t.Skip("cả gói đang chạy qua kết nối ssh:// thật")
+	}
 	dir := t.TempDir()
 	fake := "#!/bin/sh\n# Bỏ qua tham số của ssh, chỉ chạy lệnh từ xa tại máy.\nexec env -u DOCKER_HOST docker system dial-stdio\n"
 	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(fake), 0o755); err != nil {
@@ -329,25 +341,53 @@ func TestSSHDialStdio(t *testing.T) {
 		t.Fatalf("terminal qua ssh: %v", err)
 	}
 	defer st.Close()
+	out := watchTerminal(st)
+	if !out.waitFor("root@lab", 15*time.Second) {
+		t.Fatalf("terminal qua ssh không có dấu nhắc: %q", out.String())
+	}
 	_, _ = io.WriteString(st, "echo ssh-$((40+2))\n")
-	if out := readUntil(st, "ssh-42", 10*time.Second); !strings.Contains(out, "ssh-42") {
-		t.Errorf("terminal qua ssh không có kết quả lệnh: %q", out)
+	if !out.waitFor("ssh-42", 10*time.Second) {
+		t.Errorf("terminal qua ssh không có kết quả lệnh: %q", out.String())
 	}
 }
 
-// readUntil đọc luồng terminal tới khi gặp chuỗi cần tìm hoặc hết thời gian.
-func readUntil(r io.Reader, want string, timeout time.Duration) string {
-	var out bytes.Buffer
-	buf := make([]byte, 4096)
-	deadline := time.Now().Add(timeout)
-	for !strings.Contains(out.String(), want) && time.Now().Before(deadline) {
-		n, err := r.Read(buf)
-		out.Write(buf[:n])
-		if err != nil {
-			break
+// terminalOutput gom đầu ra của terminal ở một goroutine riêng, để việc chờ có thời hạn không bị Read chặn mãi.
+type terminalOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func watchTerminal(r io.Reader) *terminalOutput {
+	o := &terminalOutput{}
+	go func() {
+		b := make([]byte, 4096)
+		for {
+			n, err := r.Read(b)
+			o.mu.Lock()
+			o.buf.Write(b[:n])
+			o.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return o
+}
+
+func (o *terminalOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
+// waitFor chờ tới khi đầu ra chứa chuỗi cần tìm hoặc hết thời gian.
+func (o *terminalOutput) waitFor(want string, timeout time.Duration) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if strings.Contains(o.String(), want) {
+			return true
 		}
 	}
-	return out.String()
+	return false
 }
 
 // inspect đọc một trường cấu hình của container bằng Docker CLI, độc lập với mã của trình điều khiển.
@@ -458,17 +498,27 @@ $T/ps -o args | $T/grep -c '^[s]leep 3171'`})
 	})
 }
 
-// fakeMirror chạy một container giả làm máy chủ gói: busybox httpd ở cổng 3142 trả "mirror-ok".
-func fakeMirror(t *testing.T) string {
+// fakeMirror chạy một container giả làm máy chủ gói (busybox httpd ở cổng 3142 trả "mirror-ok") trong một mạng nội bộ
+// riêng của kiểm thử, nối trước khi khởi động như máy chủ gói thật trên máy phiên. Trả tên container và tên mạng.
+func fakeMirror(t *testing.T) (string, string) {
 	t.Helper()
-	name := "crucible-test-mirror-" + uuid.NewString()[:8]
-	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--runtime", sessionRuntime(), labImage,
-		"sh", "-c", "echo mirror-ok > /tmp/index.html; exec busybox httpd -f -p 3142 -h /tmp").CombinedOutput()
-	if err != nil {
-		t.Fatalf("chạy máy chủ gói giả: %v: %s", err, out)
+	suffix := uuid.NewString()[:8]
+	name, network := "crucible-test-mirror-"+suffix, "crucible-test-mirror-net-"+suffix
+	for _, args := range [][]string{
+		{"network", "create", "--internal", network},
+		{"create", "--name", name, "--runtime", sessionRuntime(), "--network", network, labImage,
+			"sh", "-c", "echo mirror-ok > /tmp/index.html; exec busybox httpd -f -p 3142 -h /tmp"},
+		{"start", name},
+	} {
+		if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+			t.Fatalf("docker %v: %v: %s", args, err, out)
+		}
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
-	return name
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+		_ = exec.Command("docker", "network", "rm", network).Run()
+	})
+	return name, network
 }
 
 func networkExists(name string) bool {
@@ -479,8 +529,11 @@ func TestMirrorNetwork(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("không có Docker CLI")
 	}
-	mirror := fakeMirror(t)
-	d := newDriverWith(t, docker.Options{MirrorContainer: mirror})
+	mirror, mirrorNet := fakeMirror(t)
+	d := newDriverWith(t, docker.Options{MirrorContainer: mirror, MirrorNetwork: mirrorNet})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	exits := d.Watch(ctx)
 	idA, idB := uuid.New(), uuid.New()
 	hA, err := provision(t, d, func(s *driver.Spec) { s.SessionID, s.Network = idA, "mirror" })
 	if err != nil {
@@ -518,12 +571,48 @@ func TestMirrorNetwork(t *testing.T) {
 		}
 	})
 
-	t.Run("FR-009 hủy phiên xóa mạng, máy chủ gói vẫn chạy", func(t *testing.T) {
+	t.Run("FR-009 bộ chuyển tiếp bị siết quyền, không phải môi trường của phiên", func(t *testing.T) {
+		fwd := "crucible-mirror-fwd-" + idA.String()
+		if got := inspect(t, fwd, "{{.HostConfig.Runtime}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}"); got != sessionRuntime()+" 65534:65534 true [ALL]" {
+			t.Errorf("cấu hình bộ chuyển tiếp: %q", got)
+		}
+		list, err := d.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, in := range list {
+			if in.SessionID == idA && in.Handle != hA {
+				t.Errorf("List trả container phụ của phiên: %+v", in)
+			}
+		}
+		// Bộ chuyển tiếp của phiên B dừng: Watch không được báo môi trường của phiên B dừng.
+		if out, err := exec.Command("docker", "rm", "-f", "crucible-mirror-fwd-"+idB.String()).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case e := <-exits:
+				if e.SessionID == idB {
+					t.Fatalf("Watch báo phiên B dừng khi chỉ bộ chuyển tiếp dừng: %+v", e)
+				}
+				continue
+			case <-timer.C:
+			}
+			break
+		}
+	})
+
+	t.Run("FR-009 hủy phiên xóa bộ chuyển tiếp và mạng, máy chủ gói vẫn chạy", func(t *testing.T) {
 		if err := d.Destroy(context.Background(), hA); err != nil {
 			t.Fatal(err)
 		}
 		if networkExists("crucible-net-" + idA.String()) {
 			t.Error("mạng của phiên vẫn còn sau khi hủy")
+		}
+		if exec.Command("docker", "inspect", "crucible-mirror-fwd-"+idA.String()).Run() == nil {
+			t.Error("bộ chuyển tiếp vẫn còn sau khi hủy")
 		}
 		if got := inspect(t, mirror, "{{.State.Running}}"); got != "true" {
 			t.Errorf("máy chủ gói phải còn chạy: %s", got)
@@ -531,7 +620,7 @@ func TestMirrorNetwork(t *testing.T) {
 	})
 
 	t.Run("FR-009 thiếu máy chủ gói thì dựng thất bại và không để lại mạng", func(t *testing.T) {
-		dm := newDriverWith(t, docker.Options{MirrorContainer: "crucible-khong-co-mirror"})
+		dm := newDriverWith(t, docker.Options{MirrorContainer: "crucible-khong-co-mirror", MirrorNetwork: mirrorNet})
 		id := uuid.New()
 		_, err := provision(t, dm, func(s *driver.Spec) { s.SessionID, s.Network = id, "mirror" })
 		var pe *driver.ProvisionError
@@ -540,6 +629,11 @@ func TestMirrorNetwork(t *testing.T) {
 		}
 		if networkExists("crucible-net-" + id.String()) {
 			t.Error("mạng của phiên dựng thất bại vẫn còn")
+		}
+		_, err = provision(t, newDriverWith(t, docker.Options{MirrorContainer: mirror, MirrorNetwork: "crucible-khong-co-mang"}),
+			func(s *driver.Spec) { s.Network = "mirror" })
+		if !errors.As(err, &pe) || !strings.Contains(pe.Detail, "crucible-khong-co-mang") {
+			t.Errorf("mong đợi ProvisionError nêu mạng của máy chủ gói: %v", err)
 		}
 	})
 

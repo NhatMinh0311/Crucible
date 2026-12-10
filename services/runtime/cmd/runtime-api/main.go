@@ -64,7 +64,7 @@ func run(log *slog.Logger) error {
 	defer st.Close()
 	drv, err := docker.New(ctx, docker.Options{
 		ToolsImage: cfg.ToolsImage, Runtime: cfg.SessionRuntime, SandboxOverhead: cfg.SandboxOverhead,
-		MirrorContainer: cfg.MirrorContainer,
+		MirrorContainer: cfg.MirrorContainer, MirrorNetwork: cfg.MirrorNetwork,
 	}, log)
 	if err != nil {
 		return err

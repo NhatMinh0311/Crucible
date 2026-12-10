@@ -61,10 +61,19 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | `network` | Cách dựng |
 |---|---|
 | `none` | `NetworkMode: none`; container chỉ có giao diện loopback |
-| `mirror` | Mạng Docker `internal` riêng của phiên `crucible-net-<sessionId>` mang nhãn của phiên (không có đường ra ngoài); container máy chủ gói nội bộ `crucible-mirror` được nối vào mạng này với bí danh `mirror`. Môi trường nhận thêm tệp `/etc/apt/apt.conf.d/01crucible-mirror` đặt `Acquire::http::Proxy "http://mirror:3142"`, nên `apt-get` trong `setup` và terminal dùng máy chủ gói mà bài lab không cần khai báo. Mạng bị xóa khi hủy phiên hoặc dựng thất bại; thiếu máy chủ gói làm phiên `FAILED` với lý do `PROVISION_FAILED` |
+| `mirror` | Mạng Docker `internal` riêng của phiên `crucible-net-<sessionId>` mang nhãn của phiên (không có đường ra ngoài), chỉ gồm container phiên và bộ chuyển tiếp `crucible-mirror-fwd-<sessionId>`. Bộ chuyển tiếp chạy `crucible-relay` của bộ công cụ bằng cùng runtime với phiên, không quyền root, không capability, hệ thống tệp chỉ đọc, bộ nhớ 32 MiB cộng chi phí sandbox; nó được nối thêm mạng `MIRROR_NETWORK` của máy chủ gói **trước khi khởi động** và chỉ chuyển cổng 3142 tới máy chủ gói. Tên `mirror` được ghi vào `/etc/hosts` của phiên (trỏ tới bộ chuyển tiếp); môi trường nhận thêm tệp `/etc/apt/apt.conf.d/01crucible-mirror` đặt `Acquire::http::Proxy "http://mirror:3142"`, nên `apt-get` trong `setup` và terminal dùng máy chủ gói mà bài lab không cần khai báo. Bộ chuyển tiếp và mạng bị xóa khi hủy phiên hoặc dựng thất bại; thiếu máy chủ gói hoặc mạng của nó làm phiên `FAILED` với lý do `PROVISION_FAILED` |
 
-Máy chủ gói (image `images/crucible-mirror`, apt-cacher-ng) chỉ phục vụ kho Ubuntu, Debian khai báo trong cấu hình của nó,
-từ chối địa chỉ khác và `CONNECT`; container của nó không mang nhãn `crucible.dev/managed-by` nên không bị đối soát xóa.
+Ba hạn chế của gVisor quyết định cách dựng này (kiểm chứng trên `cr-lab`, #13): mạng nối vào sandbox đang chạy không
+xuất hiện bên trong, nên máy chủ gói không thể nối động vào mạng của từng phiên; DNS nhúng của Docker (`127.0.0.11`) không
+hoạt động, nên tên `mirror` đi qua `/etc/hosts`; `nc` của BusyBox chuyển dữ liệu chậm khi máy chủ gói gửi từng phần lúc
+đang tải từ kho gốc, nên bộ chuyển tiếp dùng `crucible-relay`.
+
+Máy chủ gói (image `images/crucible-mirror`, apt-cacher-ng) chạy thường trực trong gVisor, nối mạng `bridge` để tải từ kho
+gốc và mạng `internal` `MIRROR_NETWORK` cho các bộ chuyển tiếp; cả hai mạng được nối trước khi khởi động, `/etc/resolv.conf`
+gắn chỉ đọc từ resolver của máy phiên. Nó chỉ phục vụ kho Ubuntu, Debian khai báo trong cấu hình, chỉ kết nối IPv4, từ chối
+địa chỉ khác và `CONNECT`; container của nó không mang nhãn `crucible.dev/managed-by` nên không bị đối soát xóa. Bộ chuyển
+tiếp mang nhãn `crucible.dev/role=mirror-forwarder`: không được liệt kê là môi trường của phiên và việc nó dừng không làm
+phiên kết thúc.
 Mỗi phiên một mạng riêng nên hai phiên không thấy nhau. Dải địa chỉ của các mạng phiên lấy từ `default-address-pools`
 của Docker trên máy phiên, mỗi mạng một khối `/28` (CR-DOC-04 mục 3.3).
 
@@ -123,6 +132,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 
 - Chi phí một phiên = bộ nhớ của mức tài nguyên + chi phí gVisor (CR-DOC-04 mục 10). Bộ nhớ là tài nguyên giới hạn;
   CPU không được dùng để tính chỗ.
+- Phiên `network: mirror` cộng thêm chi phí của bộ chuyển tiếp: 32 MiB + chi phí gVisor (mục 3.2).
 - Bộ nhớ dành cho phiên = tổng bộ nhớ của máy phiên (`docker info`) − `LAB_RESERVED_MEMORY` (hệ điều hành, Docker, máy
   chủ gói nội bộ).
 - Chỗ trống = (bộ nhớ dành cho phiên − tổng chi phí của các phiên `PROVISIONING`, `READY`, `EXPIRING`) / chi phí phiên.
@@ -401,6 +411,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `64MiB`) |
 | `LAB_LOST_AFTER` | Thời gian Docker Engine không phản hồi trước khi coi máy phiên mất kết nối (BR-M1.11); cộng chu kỳ theo dõi 10 giây không vượt 60 giây của AC-R4.1 | `45s` |
 | `MIRROR_CONTAINER` | Tên container máy chủ gói nội bộ trên máy phiên; rỗng thì phiên `mirror` dùng mạng `bridge` (máy phát triển) | Rỗng (môi trường chuẩn: `crucible-mirror`) |
+| `MIRROR_NETWORK` | Mạng `internal` chứa máy chủ gói, nơi bộ chuyển tiếp của từng phiên nối vào (mục 3.2) | `crucible-mirror-net` |
 | `DB_URL` | Kết nối CSDL `runtime` | `postgres://runtime:runtime-dev@localhost:5432/runtime` |
 | `AMQP_URL` | Kết nối RabbitMQ | `amqp://crucible:rabbitmq-dev@localhost:5672/` |
 | `OIDC_ISSUER`, `OIDC_AUDIENCE` | Xác thực token | `http://localhost:8180/realms/crucible`, `runtime-api` |
@@ -410,7 +421,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
 | `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/crucible-project/crucible-labs/` |
-| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.0.0` |
+| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.1.0` |
 | `PORT` | Cổng HTTP | `8081` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |
 | `TERMINAL_PUBLIC_URL` | Địa chỉ WebSocket trả trong vé terminal | `ws://localhost:8081/v1/terminal` |
@@ -426,4 +437,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.3 | 28/10/2026 | BR-M1.31 tiến trình khởi tạo của container do M1 đặt |
 | 1.4 | 12/11/2026 | BR-M1.32 đổi khung giờ của đặt trước (runtime-api 1.2.0) |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: BR-M1.29 chạy `setup` với `sh -e`; BR-M1.30 chỉ dọn nhóm tiến trình của lệnh kiểm tra; BR-M1.31 cách tính suất dưới `runsc` |
-| 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; tệp cấu hình apt và máy chủ gói của phiên `mirror`; lớp bọc dọn nhóm tiến trình; lệnh shell khi image thiếu `script`, `bash` |
+| 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc dọn nhóm tiến trình; lệnh shell khi image thiếu `script`, `bash` |
