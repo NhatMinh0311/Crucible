@@ -236,29 +236,41 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		return handle, fmt.Errorf("khởi động container: %w", err)
 	}
 	if len(spec.Files) > 0 {
+		// gVisor giữ lớp ghi của hệ thống tệp gốc trong sandbox nên CopyToContainer không thấy được (S1); ghi bằng exec tar.
 		archive, err := tarFiles(spec.Files)
 		if err != nil {
 			return handle, &driver.ProvisionError{Detail: err.Error()}
 		}
-		if _, err := d.cli.CopyToContainer(ctx, handle, client.CopyToContainerOptions{
-			DestinationPath: "/", Content: archive,
-		}); err != nil {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("ghi tệp: %v", err)}
-		}
-	}
-	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, "/bin/sh", "-c", spec.Setup), nil, "/root", spec.SetupTimeout, nil)
+		res, err := d.run(ctx, handle, untarCommand(), nil, "/", time.Minute, archive)
 		if err != nil {
 			return handle, err
 		}
-		if res.TimedOut {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("setup quá %s", spec.SetupTimeout)}
+		if res.TimedOut || res.ExitCode != 0 {
+			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("ghi tệp thoát với mã %d: %s", res.ExitCode, lastLine(res.Stderr, res.Stdout))}
 		}
-		if res.ExitCode != 0 {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("setup thoát với mã %d: %s", res.ExitCode, lastLine(res.Stderr, res.Stdout))}
+	}
+	if strings.TrimSpace(spec.Setup) != "" {
+		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, setupCommand(spec.Setup)...), nil, "/root", spec.SetupTimeout, nil)
+		if err != nil {
+			return handle, err
+		}
+		switch {
+		case res.TimedOut:
+			return handle, &driver.ProvisionError{Detail: setupFailure(fmt.Sprintf("setup quá %s", spec.SetupTimeout), d.setupLogTail(ctx, handle))}
+		case res.ExitCode != 0:
+			return handle, &driver.ProvisionError{Detail: setupFailure(fmt.Sprintf("setup thoát với mã %d", res.ExitCode), d.setupLogTail(ctx, handle))}
 		}
 	}
 	return handle, nil
+}
+
+// setupLogTail đọc tối đa driver.MaxOutput byte cuối của nhật ký setup bằng công cụ chỉ đọc (BR-M1.29).
+func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
+	res, err := d.run(ctx, handle, []string{toolsDir + "/tail", "-c", strconv.Itoa(driver.MaxOutput), setupLog}, nil, "/", 10*time.Second, nil)
+	if err != nil || res.ExitCode != 0 {
+		return ""
+	}
+	return res.Stdout
 }
 
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).

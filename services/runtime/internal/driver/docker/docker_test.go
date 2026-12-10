@@ -197,6 +197,48 @@ func TestProvisionAndExec(t *testing.T) {
 	})
 }
 
+func TestSetup(t *testing.T) {
+	d := newDriver(t)
+	var pe *driver.ProvisionError
+
+	t.Run("BR-M1.29 tệp thuộc root, setup ghi nhật ký, dịch vụ nền không giữ exec", func(t *testing.T) {
+		h, err := provision(t, d, func(s *driver.Spec) {
+			s.Files = []driver.File{{Path: "/etc/app/config.ini", Content: "[app]\nport=8080\n", Mode: 0o600}}
+			// Tiến trình nền thừa hưởng stdout của setup; nó in sau khi setup đã xong.
+			s.Setup = "echo truoc; (sleep 2; echo nen-xong) & busybox httpd -p 8081 -h /tmp"
+		})
+		if err != nil {
+			t.Fatalf("dựng môi trường: %v", err)
+		}
+		res := check(t, d, h, `stat -c '%u:%g %a' /etc/app/config.ini; cat /etc/app/config.ini; ps -o args | grep -c '^busybox [h]ttpd -p 8081'`)
+		if want := "0:0 600\n[app]\nport=8080\n1\n"; res.Stdout != want {
+			t.Errorf("mong đợi %q, nhận %q (stderr %q)", want, res.Stdout, res.Stderr)
+		}
+		time.Sleep(3 * time.Second)
+		res = check(t, d, h, `cat /var/log/crucible/setup.log`)
+		if res.Stdout != "truoc\nnen-xong\n" {
+			t.Errorf("nhật ký setup phải có đầu ra của cả tiến trình nền: %q", res.Stdout)
+		}
+	})
+
+	t.Run("BR-M1.29 setup dừng ở lệnh lỗi đầu tiên (sh -e), chi tiết lấy từ nhật ký", func(t *testing.T) {
+		_, err := provision(t, d, func(s *driver.Spec) { s.Setup = "echo buoc-1; false; echo xong" })
+		if !errors.As(err, &pe) || !strings.Contains(pe.Detail, "mã 1") || !strings.Contains(pe.Detail, "buoc-1") ||
+			strings.Contains(pe.Detail, "xong") {
+			t.Errorf("mong đợi lỗi mã 1 có buoc-1, không có xong: %v", err)
+		}
+	})
+
+	t.Run("BR-M1.29 chi tiết lỗi tối đa 4 KiB cuối của nhật ký", func(t *testing.T) {
+		_, err := provision(t, d, func(s *driver.Spec) {
+			s.Setup = "head -c 10000 /dev/zero | tr '\\0' a; echo; echo dong-cuoi; exit 4"
+		})
+		if !errors.As(err, &pe) || !strings.Contains(pe.Detail, "dong-cuoi") || len(pe.Detail) > 4096+200 {
+			t.Errorf("mong đợi phần cuối nhật ký có dong-cuoi, không quá 4 KiB: dài %d, lỗi khác nil: %v", len(pe.Detail), err != nil)
+		}
+	})
+}
+
 func TestProvisionFailures(t *testing.T) {
 	d := newDriver(t)
 	var pe *driver.ProvisionError
