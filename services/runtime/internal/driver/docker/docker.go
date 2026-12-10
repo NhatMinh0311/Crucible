@@ -219,7 +219,7 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		}
 	}
 	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, "/bin/sh", "-c", spec.Setup), nil, "/root", spec.SetupTimeout)
+		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, "/bin/sh", "-c", spec.Setup), nil, "/root", spec.SetupTimeout, nil)
 		if err != nil {
 			return handle, err
 		}
@@ -239,9 +239,9 @@ func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (dr
 		// Môi trường biến rỗng ngoài PATH, LANG; trình thông dịch và công cụ lấy từ volume chỉ đọc (ADR-0011).
 		cmd := append([]string{toolsDir + "/env", "-i", "PATH=" + toolsDir, "LANG=C.UTF-8"},
 			wrapTimeout(e.Timeout, toolsDir+"/sh", "-c", e.Script)...)
-		return d.run(ctx, handle, cmd, nil, "/", e.Timeout)
+		return d.run(ctx, handle, cmd, nil, "/", e.Timeout, nil)
 	}
-	return d.run(ctx, handle, wrapTimeout(e.Timeout, "/bin/sh", "-c", e.Script), nil, "/root", e.Timeout)
+	return d.run(ctx, handle, wrapTimeout(e.Timeout, "/bin/sh", "-c", e.Script), nil, "/root", e.Timeout, nil)
 }
 
 // wrapTimeout bọc lệnh bằng timeout của BusyBox để tiến trình bị dừng hẳn khi quá hạn.
@@ -253,10 +253,12 @@ func wrapTimeout(timeout time.Duration, cmd ...string) []string {
 	return append([]string{toolsDir + "/timeout", "-s", "KILL", strconv.Itoa(secs)}, cmd...)
 }
 
-func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, workdir string, timeout time.Duration) (driver.ExecResult, error) {
+// run chạy lệnh exec không TTY và chờ kết thúc. stdin khác nil thì được ghi vào lệnh rồi đóng chiều ghi, để lệnh
+// nhận EOF (dùng cho luồng tar khi ghi tệp).
+func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, workdir string, timeout time.Duration, stdin io.Reader) (driver.ExecResult, error) {
 	start := time.Now()
 	created, err := d.cli.ExecCreate(ctx, handle, client.ExecCreateOptions{
-		User: "root", Cmd: cmd, Env: env, WorkingDir: workdir, AttachStdout: true, AttachStderr: true,
+		User: "root", Cmd: cmd, Env: env, WorkingDir: workdir, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return driver.ExecResult{}, fmt.Errorf("tạo exec: %w", err)
@@ -266,6 +268,16 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 		return driver.ExecResult{}, fmt.Errorf("gắn exec: %w", err)
 	}
 	defer attached.Close()
+	if stdin != nil {
+		go func() {
+			if _, err := io.Copy(attached.Conn, stdin); err != nil {
+				d.log.WarnContext(ctx, "ghi stdin của exec", "err", err)
+			}
+			if err := attached.CloseWrite(); err != nil {
+				d.log.WarnContext(ctx, "đóng stdin của exec", "err", err)
+			}
+		}()
+	}
 
 	// Lệnh bị timeout của BusyBox dừng đúng hạn; giới hạn phía Go chỉ để không chờ vô hạn khi có sự cố.
 	runCtx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
