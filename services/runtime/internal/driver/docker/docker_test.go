@@ -171,7 +171,7 @@ func TestProvisionAndExec(t *testing.T) {
 		}
 	})
 
-	t.Run("terminal tương tác", func(t *testing.T) {
+	t.Run("FR-008 terminal tương tác có PTY", func(t *testing.T) {
 		st, err := d.Attach(context.Background(), h, 80, 24)
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +180,9 @@ func TestProvisionAndExec(t *testing.T) {
 		if err := st.Resize(context.Background(), 120, 40); err != nil {
 			t.Errorf("đổi kích thước: %v", err)
 		}
-		_, _ = io.WriteString(st, "echo xin-$((40+2)); stty size\n")
+		// FR-008: shell có PTY tạo trong môi trường (dưới gVisor qua script -qc), đổi kích thước được truyền tới PTY đó.
+		// script chạy lệnh qua sh -c nên script là ông của shell.
+		_, _ = io.WriteString(st, "echo xin-$((40+2)); tty; echo to-tien-$(cat /proc/$(cut -d' ' -f4 /proc/$PPID/stat)/comm); stty size\n")
 		var out bytes.Buffer
 		buf := make([]byte, 4096)
 		deadline := time.Now().Add(10 * time.Second)
@@ -191,7 +193,8 @@ func TestProvisionAndExec(t *testing.T) {
 				break
 			}
 		}
-		if !strings.Contains(out.String(), "xin-42") || !strings.Contains(out.String(), "40 120") {
+		if !strings.Contains(out.String(), "xin-42") || !strings.Contains(out.String(), "40 120") ||
+			!strings.Contains(out.String(), "/dev/pts/") || !strings.Contains(out.String(), "to-tien-script") {
 			t.Errorf("không thấy kết quả lệnh trong terminal: %q", out.String())
 		}
 	})

@@ -347,14 +347,22 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 	return res, nil
 }
 
-// Attach mở shell đăng nhập có TTY: bash nếu có, nếu không thì sh.
+// shellCommand mở shell đăng nhập: bash nếu có, nếu không thì sh. Dưới gVisor, shell cần PTY tạo bên trong sandbox
+// nên bash chạy qua script -qc khi image có script (gói bsdutils của Ubuntu, Debian) (S1, S4; CR-MOD-M1 mục 6).
+const shellCommand = `if [ -x /bin/bash ]; then
+  if command -v script >/dev/null 2>&1; then exec script -qc "bash -l" /dev/null; fi
+  exec /bin/bash -l
+fi
+exec /bin/sh -l`
+
+// Attach mở shell đăng nhập có TTY (shellCommand).
 func (d *Driver) Attach(ctx context.Context, handle string, cols, rows uint) (driver.Stream, error) {
 	created, err := d.cli.ExecCreate(ctx, handle, client.ExecCreateOptions{
 		User: "root", TTY: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
 		ConsoleSize: client.ConsoleSize{Height: rows, Width: cols},
 		Env:         []string{"TERM=xterm-256color"},
 		WorkingDir:  "/root",
-		Cmd:         []string{"/bin/sh", "-c", "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi"},
+		Cmd:         []string{"/bin/sh", "-c", shellCommand},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tạo shell: %w", err)
