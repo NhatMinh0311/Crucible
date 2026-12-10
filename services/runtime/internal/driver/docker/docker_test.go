@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -236,4 +238,54 @@ func TestOutOfMemory(t *testing.T) {
 			t.Fatal("D8 không nhận được sự kiện hết bộ nhớ")
 		}
 	}
+}
+
+// TestSSHDialStdio đi trọn đường kết nối ssh:// (FR-001): lệnh ssh được thay bằng script chạy `docker system
+// dial-stdio` tại máy, nên mọi thao tác của trình điều khiển (kể cả exec có stdin và terminal) đi qua kết nối dạng
+// tiến trình như trên môi trường chuẩn.
+func TestSSHDialStdio(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("không có Docker CLI")
+	}
+	dir := t.TempDir()
+	fake := "#!/bin/sh\n# Bỏ qua tham số của ssh, chỉ chạy lệnh từ xa tại máy.\nexec env -u DOCKER_HOST docker system dial-stdio\n"
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DOCKER_HOST", "ssh://crucible@cr-lab.invalid")
+	d := newDriver(t)
+	h, err := provision(t, d, func(s *driver.Spec) {
+		s.Files = []driver.File{{Path: "/srv/ssh.txt", Content: "qua-ssh\n", Mode: 0o644}}
+	})
+	if err != nil {
+		t.Fatalf("dựng môi trường qua ssh: %v", err)
+	}
+	if res := check(t, d, h, "cat /srv/ssh.txt"); res.Stdout != "qua-ssh\n" {
+		t.Fatalf("exec qua ssh: %+v", res)
+	}
+	st, err := d.Attach(context.Background(), h, 80, 24)
+	if err != nil {
+		t.Fatalf("terminal qua ssh: %v", err)
+	}
+	defer st.Close()
+	_, _ = io.WriteString(st, "echo ssh-$((40+2))\n")
+	if out := readUntil(st, "ssh-42", 10*time.Second); !strings.Contains(out, "ssh-42") {
+		t.Errorf("terminal qua ssh không có kết quả lệnh: %q", out)
+	}
+}
+
+// readUntil đọc luồng terminal tới khi gặp chuỗi cần tìm hoặc hết thời gian.
+func readUntil(r io.Reader, want string, timeout time.Duration) string {
+	var out bytes.Buffer
+	buf := make([]byte, 4096)
+	deadline := time.Now().Add(timeout)
+	for !strings.Contains(out.String(), want) && time.Now().Before(deadline) {
+		n, err := r.Read(buf)
+		out.Write(buf[:n])
+		if err != nil {
+			break
+		}
+	}
+	return out.String()
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -65,14 +66,31 @@ func New(ctx context.Context, opts Options, log *slog.Logger) (*Driver, error) {
 	if opts.Runtime == "" {
 		opts.Runtime = "runc"
 	}
-	cli, err := client.New(client.FromEnv)
+	cli, err := newClient()
 	if err != nil {
 		return nil, fmt.Errorf("tạo Docker client: %w", err)
 	}
-	if _, err := cli.Ping(ctx, client.PingOptions{}); err != nil {
+	// Kết nối SSH hỏng có thể không trả lời; giới hạn thời gian để chương trình báo lỗi thay vì treo khi khởi động.
+	pingCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := cli.Ping(pingCtx, client.PingOptions{}); err != nil {
 		return nil, fmt.Errorf("không kết nối được Docker Engine (Docker đã chạy chưa?): %w", err)
 	}
 	return &Driver{cli: cli, opts: opts, toolsImage: opts.ToolsImage, log: log}, nil
+}
+
+// newClient tạo client theo DOCKER_HOST; lược đồ ssh:// được kết nối qua tiến trình ssh của hệ thống (S1).
+func newClient() (*client.Client, error) {
+	host := os.Getenv(client.EnvOverrideHost)
+	if !strings.HasPrefix(host, "ssh://") {
+		return client.New(client.FromEnv)
+	}
+	target, err := parseSSHHost(host)
+	if err != nil {
+		return nil, err
+	}
+	// Tên máy trong địa chỉ HTTP không được dùng để kết nối; mọi kết nối đi qua target.dial.
+	return client.New(client.WithHost("http://docker.invalid"), client.WithDialContext(target.dial), client.WithAPIVersionFromEnv())
 }
 
 // Close đóng kết nối tới Docker Engine.
