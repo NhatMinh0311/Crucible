@@ -48,7 +48,7 @@
 
 - [x] T019 Job `runtime` của `.github/workflows/ci.yml` cài gVisor và chạy kiểm thử trình điều khiển với `TEST_SESSION_RUNTIME=runsc` — Kiểm chứng: CI đạt trên pull request
 - [x] T020 Cập nhật `docs/modules/m1-runtime.md`: sửa BR-M1.29 (quá hạn là `PROVISION_FAILED`), mục 3.2 (tệp cấu hình apt), 5.3 (lớp bọc `setup`), 6 (lệnh shell), 12 (biến mới nếu thiếu); lịch sử thay đổi — Kiểm chứng: đọc lại, khớp mã
-- [ ] T021 Kiểm chứng thủ công trên `cr-lab` theo plan mục 8, ghi kết quả vào mục Kết quả — Kiểm chứng: SC-001, SC-002, SC-004
+- [ ] T021 (chuyển sang #15) Kiểm chứng thủ công trên `cr-lab` theo plan mục 8, ghi kết quả vào mục Kết quả — Kiểm chứng: SC-001, SC-002, SC-004
 - [x] T022 Chạy kiểm tra cục bộ theo CONTRIBUTING mục 2.4 (`gofmt`, `go vet`, `staticcheck`, `go test -race`) và ghi CR-DOC-08 — Kiểm chứng: đạt
 
 ## Phụ thuộc và thứ tự
@@ -75,7 +75,9 @@ Sai khác so với kế hoạch:
 - Kiểm thử SSH đi trọn đường bằng lệnh `ssh` giả chạy `docker system dial-stdio` tại máy, thay cho kết nối giả bằng `cat`
   trong kế hoạch (vẫn giữ kiểm thử đơn vị với `cat`).
 - Kịch bản US4.2 (image không có `bash`) chưa có kiểm thử tự động: image bài lab duy nhất có `bash`.
-- CR-DOC-03 mục 4.7 ghi `setup` bị hủy khi hết `PROVISION_TIMEOUT`; mã dùng `SETUP_TIMEOUT` như đặc tả 001. Câu này
-  thuộc tài liệu hợp đồng nên chưa sửa trong nhánh này.
+- CR-DOC-03 mục 4.7 ghi `setup` bị hủy khi hết `PROVISION_TIMEOUT`; mã dùng `SETUP_TIMEOUT` như đặc tả 001. Sửa câu
+  chữ trong cùng pull request (CR-DOC-03 1.6), không đổi API hay sự kiện.
+- T021 chuyển sang #15: kiểm chứng trên `cr-lab` cần khóa SSH, `known_hosts` và `crucible-mirror` do script dựng máy
+  cài đặt; pull request này dựa vào lượt kiểm thử `runsc` trong CI.
 
-Còn lại: T021 (kiểm chứng trên `cr-lab`) và lượt kiểm thử với `runsc` trong CI.
+Còn lại: lượt kiểm thử với `runsc` trong CI; T021 thực hiện cùng #15.
