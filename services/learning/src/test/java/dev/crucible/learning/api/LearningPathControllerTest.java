@@ -172,13 +172,34 @@ class LearningPathControllerTest {
                 Attempt.StateEnum.IN_PROGRESS, BigDecimal.ZERO, BigDecimal.valueOf(100), List.of(), OffsetDateTime.now()
         ).sessionId(sessionId);
 
-        when(attemptsApi.createAttempt(any(), any())).thenReturn(ResponseEntity.status(201).body(m2Attempt));
+        UUID clientIdemKey = UUID.randomUUID();
+        when(attemptsApi.createAttempt(org.mockito.ArgumentMatchers.eq(clientIdemKey), any()))
+                .thenReturn(ResponseEntity.status(201).body(m2Attempt));
         when(learningAttemptRepository.save(any(LearningAttemptEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1.getId()))
+        mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1.getId())
+                        .header("Idempotency-Key", clientIdemKey.toString()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.attemptId").value(attemptId.toString()))
                 .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
                 .andExpect(jsonPath("$.state").value("ACTIVE"));
+    }
+
+    @Test
+    @DisplayName("BR_M3_01: Quản trị viên (ADMIN) gọi POST /v1/learning-path-items/{itemId}/attempts nhận 403 FORBIDDEN")
+    void startAttempt_admin_returns403_BR_M3_01() throws Exception {
+        LearningPathEntity path = new LearningPathEntity(classId, "Lộ trình", null);
+        LearningPathItemEntity item1 = new LearningPathItemEntity(path, UUID.randomUUID(), 1, BigDecimal.ZERO, null);
+
+        when(userContext.requireUserId()).thenReturn(userId);
+        when(userContext.hasRole("ADMIN")).thenReturn(true);
+        when(learningPathItemRepository.findById(item1.getId())).thenReturn(Optional.of(item1));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(sampleClazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, userId)).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1.getId()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 }

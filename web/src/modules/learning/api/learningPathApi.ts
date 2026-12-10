@@ -25,9 +25,15 @@ export async function saveClassLearningPath(classId: string, body: SaveLearningP
   return data
 }
 
-export async function startLearningPathAttempt(itemId: string): Promise<LearningAttemptResponse> {
+export async function startLearningPathAttempt(
+  itemId: string,
+  idempotencyKey?: string,
+): Promise<LearningAttemptResponse> {
   const { data, error } = await learningApi.POST('/v1/learning-path-items/{itemId}/attempts', {
-    params: { path: { itemId } },
+    params: {
+      path: { itemId },
+      header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    },
   })
   if (error || !data) throw error
   return data

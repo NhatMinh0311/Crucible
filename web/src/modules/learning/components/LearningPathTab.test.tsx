@@ -110,6 +110,10 @@ describe('LearningPathTab (SCR-11, SCR-22, AC-L1.1)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })
+    expect(learningPathApi.startLearningPathAttempt).toHaveBeenCalledWith(
+      samplePath.items[0]!.id,
+      expect.stringMatching(/^[0-9a-f-]{36}$/i),
+    )
     expect(screen.getByText(/đạt đủ ngưỡng điểm của bài tiên quyết/)).toBeTruthy()
   })
 

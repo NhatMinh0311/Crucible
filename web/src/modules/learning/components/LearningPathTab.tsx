@@ -123,8 +123,12 @@ export function LearningPathTab({
     setErrorProblem(null)
     setStartedAttempt(null)
     setStartingItemId(itemId)
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : undefined
     try {
-      const attempt = await startLearningPathAttempt(itemId)
+      const attempt = await startLearningPathAttempt(itemId, idempotencyKey)
       setStartedAttempt(attempt)
       await loadRoadmap()
     } catch (err: unknown) {
@@ -232,14 +236,16 @@ export function LearningPathTab({
                   <span>
                     {t('learning:roadmap.minScore')}: {item.minScore}
                   </span>
-                  {canViewProgress && (
-                    <span className="text-primary font-semibold">
-                      {t('learning:roadmap.classProgress', {
-                        completed: item.completedStudentCount,
-                        total: item.totalStudentCount,
-                      })}
-                    </span>
-                  )}
+                  {canViewProgress &&
+                    item.completedStudentCount !== undefined &&
+                    item.totalStudentCount !== undefined && (
+                      <span className="text-primary font-semibold">
+                        {t('learning:roadmap.classProgress', {
+                          completed: item.completedStudentCount,
+                          total: item.totalStudentCount,
+                        })}
+                      </span>
+                    )}
                 </div>
               </div>
 

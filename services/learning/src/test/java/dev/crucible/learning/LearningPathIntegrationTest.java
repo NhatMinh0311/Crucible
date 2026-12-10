@@ -388,32 +388,62 @@ class LearningPathIntegrationTest {
         );
         assertThat(contentEventHandlerService.handleEvent(graded1bEvent)).isTrue();
 
-        // 7. Trợ giảng và sinh viên xem lộ trình: đúng tiến độ 1/1 và Bài 2 đã mở khóa
+        // 7. Sinh viên xem lộ trình: thấy điểm/trạng thái của mình và Bài 2 mở khóa, KHÔNG thấy completedStudentCount/totalStudentCount (#7)
         mockMvc.perform(get("/v1/classes/{classId}/learning-paths", classId)
                         .with(tokenOf(studentId, "sv1@sis.hust.edu.vn", "Sinh Viên Một", "vi", "STUDENT")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].completed").value(true))
                 .andExpect(jsonPath("$.items[0].bestScore").value(80.0))
                 .andExpect(jsonPath("$.items[0].attemptCount").value(2))
-                .andExpect(jsonPath("$.items[0].completedStudentCount").value(1))
-                .andExpect(jsonPath("$.items[0].totalStudentCount").value(1))
+                .andExpect(jsonPath("$.items[0].completedStudentCount").doesNotExist())
+                .andExpect(jsonPath("$.items[0].totalStudentCount").doesNotExist())
                 .andExpect(jsonPath("$.items[1].unlocked").value(true));
 
-        // 8. Sinh viên bắt đầu Bài 2 thành công -> 201 CREATED
+        // Trợ giảng xem lộ trình: thấy đúng tiến độ lớp 1/1
+        mockMvc.perform(get("/v1/classes/{classId}/learning-paths", classId)
+                        .with(tokenOf(taId, "ta@sis.hust.edu.vn", "Trợ Giảng", "vi", "INSTRUCTOR")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].completedStudentCount").value(1))
+                .andExpect(jsonPath("$.items[0].totalStudentCount").value(1));
+
+        // 8. Sinh viên bắt đầu Bài 2 thành công (chuyển tiếp Idempotency-Key #4) -> 201 CREATED
         UUID attempt2Id = UUID.randomUUID();
-        when(attemptsApi.createAttempt(any(), any())).thenReturn(ResponseEntity.status(201).body(
+        UUID clientIdemKey = UUID.randomUUID();
+        when(attemptsApi.createAttempt(org.mockito.ArgumentMatchers.eq(clientIdemKey), any())).thenReturn(ResponseEntity.status(201).body(
                 new Attempt(attempt2Id, lab2Id, lab2VerId, studentId,
                         new AttemptContext(AttemptContext.TypeEnum.PRACTICE, "track:" + item2Id),
                         Attempt.StateEnum.IN_PROGRESS, BigDecimal.ZERO, BigDecimal.valueOf(100),
                         List.of(), OffsetDateTime.now())
         ));
         mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item2Id)
+                        .header("Idempotency-Key", clientIdemKey.toString())
                         .with(tokenOf(studentId, "sv1@sis.hust.edu.vn", "Sinh Viên Một", "vi", "STUDENT")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.attemptId").value(attempt2Id.toString()));
 
-        // 9. Giảng viên cập nhật và đảo thứ tự lộ trình + thêm Bài 3: không lỗi FK PostgreSQL và giữ nguyên tiến độ Bài 1
+        // Kiểm tra step-checked lặp cùng stepId trên PostgreSQL JSONB không tăng stepsPassed sai (#1)
+        for (long seq = 1; seq <= 3; seq++) {
+            EventEnvelope<Map<String, Object>> repeatedStep = new EventEnvelope<>(
+                    "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                    OffsetDateTime.now(), attempt2Id.toString(), seq, null, "application/json",
+                    Map.of("attemptId", attempt2Id.toString(), "stepId", "createUser", "passed", true, "score", 25, "trigger", "PERIODIC")
+            );
+            assertThat(contentEventHandlerService.handleEvent(repeatedStep)).isTrue();
+        }
+        assertThat(learningAttemptRepository.findById(attempt2Id).orElseThrow().getStepsPassed()).isEqualTo(1);
+        EventEnvelope<Map<String, Object>> failedAgainStep = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                OffsetDateTime.now(), attempt2Id.toString(), 4L, null, "application/json",
+                Map.of("attemptId", attempt2Id.toString(), "stepId", "createUser", "passed", false, "score", 0, "trigger", "PERIODIC")
+        );
+        assertThat(contentEventHandlerService.handleEvent(failedAgainStep)).isTrue();
+        assertThat(learningAttemptRepository.findById(attempt2Id).orElseThrow().getStepsPassed()).isZero();
+
+        // 9. Giảng viên cập nhật và đảo thứ tự lộ trình + thêm Bài 3 (đã có trong published_labs): giữ nguyên tiến độ Bài 1
         UUID lab3Id = UUID.randomUUID();
+        publishedLabRepository.save(new dev.crucible.learning.domain.PublishedLabEntity(
+                UUID.randomUUID(), lab3Id, 1, "lab-3", "Bài 3: Systemd", BigDecimal.valueOf(100), 3, "ubuntu-nginx:1.1.0", "small", java.time.Instant.now()
+        ));
         String updatePathBody = String.format("""
                 {
                   "title": "Lộ trình Linux (Cập nhật)",
@@ -445,6 +475,42 @@ class LearningPathIntegrationTest {
         UUID classId = createClassWithStudentAndTa(instructorId, studentId, taId, "IT3070-LP2");
 
         UUID lab1Id = UUID.randomUUID();
+        publishedLabRepository.save(new dev.crucible.learning.domain.PublishedLabEntity(
+                UUID.randomUUID(), lab1Id, 1, "auth-lab-1", "Bài kiểm thử phân quyền",
+                BigDecimal.valueOf(100), 3, "ubuntu-nginx:1.1.0", "small", java.time.Instant.now()
+        ));
+
+        // Từ chối 422 khi labId không tồn tại trên M2 (404) (#3)
+        UUID missingLabId = UUID.randomUUID();
+        when(labsApi.getLabSummary(missingLabId)).thenThrow(new RestClientResponseException(
+                "Not Found", 404, "Not Found", HttpHeaders.EMPTY,
+                "{\"code\":\"NOT_FOUND\"}".getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8
+        ));
+        mockMvc.perform(put("/v1/classes/{classId}/learning-paths", classId)
+                        .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "vi", "INSTRUCTOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {
+                                  "title": "Lộ trình sai lab",
+                                  "items": [ { "labId": "%s", "minScore": 50 } ]
+                                }
+                                """, missingLabId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        // Từ chối 422 khi minScore > maxScore của bài lab (#8)
+        mockMvc.perform(put("/v1/classes/{classId}/learning-paths", classId)
+                        .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "vi", "INSTRUCTOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {
+                                  "title": "Lộ trình vượt điểm",
+                                  "items": [ { "labId": "%s", "minScore": 150 } ]
+                                }
+                                """, lab1Id)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
         MvcResult saveRes = mockMvc.perform(put("/v1/classes/{classId}/learning-paths", classId)
                         .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "vi", "INSTRUCTOR"))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -517,13 +583,17 @@ class LearningPathIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        // Giảng viên và trợ giảng không tạo lượt luyện tập của lớp -> 403 FORBIDDEN
+        // Giảng viên, trợ giảng và quản trị viên không tạo lượt luyện tập của lớp -> 403 FORBIDDEN (#2)
         mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1Id)
                         .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "vi", "INSTRUCTOR")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1Id)
                         .with(tokenOf(taId, "ta@sis.hust.edu.vn", "Trợ Giảng", "vi", "INSTRUCTOR")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/v1/learning-path-items/{itemId}/attempts", item1Id)
+                        .with(tokenOf(UUID.randomUUID(), "admin@sis.hust.edu.vn", "Quản Trị", "vi", "ADMIN")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 

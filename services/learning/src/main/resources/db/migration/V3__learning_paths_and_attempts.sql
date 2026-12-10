@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS learning_attempts (
     final_score NUMERIC(10, 2),
     steps_passed INT NOT NULL DEFAULT 0,
     steps_total INT NOT NULL DEFAULT 0,
+    step_results JSONB NOT NULL DEFAULT '{}'::jsonb,
     last_step_checked_at TIMESTAMPTZ,
     auto_compensated_seconds INT NOT NULL DEFAULT 0,
     extra_time_minutes INT NOT NULL DEFAULT 0,

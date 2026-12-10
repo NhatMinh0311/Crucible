@@ -1,9 +1,13 @@
 package dev.crucible.learning.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -75,6 +79,10 @@ public class LearningAttemptEntity {
 
     @Column(name = "steps_total", nullable = false)
     private int stepsTotal = 0;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "step_results", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Boolean> stepResults = new LinkedHashMap<>();
 
     @Column(name = "last_step_checked_at")
     private Instant lastStepCheckedAt;
@@ -290,6 +298,14 @@ public class LearningAttemptEntity {
 
     public void setStepsTotal(int stepsTotal) {
         this.stepsTotal = stepsTotal;
+    }
+
+    public Map<String, Boolean> getStepResults() {
+        return stepResults;
+    }
+
+    public void setStepResults(Map<String, Boolean> stepResults) {
+        this.stepResults = stepResults != null ? new LinkedHashMap<>(stepResults) : new LinkedHashMap<>();
     }
 
     public Instant getLastStepCheckedAt() {

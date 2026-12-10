@@ -330,6 +330,8 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
 
   /v1/learning-path-items/{itemId}/attempts:
     parameters:
@@ -338,7 +340,9 @@ paths:
       tags: [learning-paths]
       operationId: startLearningPathAttempt
       summary: Kiểm tra điều kiện tiên quyết và tạo lượt làm bài luyện tập qua M2
-      description: Quyền sinh viên của lớp đã đạt ngưỡng điểm bài tiên quyết (BR-M3.01, AC-L1.1). Người ngoài lớp nhận 404 NOT_FOUND; giảng viên/trợ giảng nhận 403 FORBIDDEN; chưa đạt tiên quyết nhận 403 PREREQUISITE_NOT_MET.
+      description: Quyền sinh viên của lớp đã đạt ngưỡng điểm bài tiên quyết (BR-M3.01, AC-L1.1). Người ngoài lớp nhận 404 NOT_FOUND; giảng viên, trợ giảng và quản trị viên nhận 403 FORBIDDEN; chưa đạt tiên quyết nhận 403 PREREQUISITE_NOT_MET.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '201':
           description: Lượt làm bài luyện tập vừa tạo
@@ -399,6 +403,14 @@ components:
       name: itemId
       in: path
       required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Khóa lặp lại an toàn (UUID) do trình duyệt sinh cho mỗi lần bấm bắt đầu bài và được chuyển tiếp sang M2 (CR-DOC-03 mục 3.3).
       schema:
         type: string
         format: uuid
@@ -750,8 +762,6 @@ components:
         - unlocked
         - completed
         - attemptCount
-        - completedStudentCount
-        - totalStudentCount
       properties:
         id:
           type: string

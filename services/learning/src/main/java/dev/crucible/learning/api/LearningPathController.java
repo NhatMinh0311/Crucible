@@ -40,10 +40,12 @@ public class LearningPathController implements LearningPathsApi {
     }
 
     @Override
-    public ResponseEntity<LearningAttemptResponse> startLearningPathAttempt(UUID itemId) {
+    public ResponseEntity<LearningAttemptResponse> startLearningPathAttempt(UUID itemId, UUID idempotencyKey) {
         UUID userId = userContext.requireUserId();
         boolean isAdmin = userContext.hasRole("ADMIN");
-        LearningAttemptResponse created = learningPathService.startLearningPathAttempt(itemId, userId, isAdmin);
+        LearningAttemptResponse created = learningPathService.startLearningPathAttempt(
+                itemId, userId, isAdmin, idempotencyKey
+        );
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 

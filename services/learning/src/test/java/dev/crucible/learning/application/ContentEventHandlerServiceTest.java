@@ -134,28 +134,71 @@ class ContentEventHandlerServiceTest {
     }
 
     @Test
-    @DisplayName("Sự kiện content.attempt.step-checked không vượt quá stepsTotal và bỏ qua nếu lượt đã GRADED")
-    void handleAttemptStepChecked_capsStepsTotalAndIgnoresGraded() {
+    @DisplayName("Nhận xét PR #57 #1: content.attempt.step-checked theo dõi theo stepId — chấm ngầm lặp không đếm trùng và trượt lại thì giảm stepsPassed")
+    void handleAttemptStepChecked_tracksByStepId_preventsDuplicateCountAndHandlesRegression() {
         UUID attemptId = UUID.randomUUID();
         LearningAttemptEntity attempt = new LearningAttemptEntity(
                 attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 AttemptContextType.PRACTICE, "track:1", UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1
         );
-        attempt.setStepsTotal(2);
-        attempt.setStepsPassed(2);
+        attempt.setStepsTotal(4);
 
-        EventEnvelope<Map<String, Object>> event = new EventEnvelope<>(
-                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
-                OffsetDateTime.now(), attemptId.toString(), 3L, null, "application/json",
-                Map.of("attemptId", attemptId.toString(), "passed", true, "score", 100)
-        );
-        when(inboxGuard.accept(event)).thenReturn(true);
+        when(inboxGuard.accept(any())).thenReturn(true);
         when(learningAttemptRepository.findById(attemptId)).thenReturn(Optional.of(attempt));
 
-        assertThat(handlerService.handleEvent(event)).isTrue();
+        // 3 lần chấm ngầm PERIODIC liên tiếp cùng stepId = createUser, passed = true -> stepsPassed luôn là 1
+        for (long seq = 1; seq <= 3; seq++) {
+            EventEnvelope<Map<String, Object>> periodic = new EventEnvelope<>(
+                    "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                    OffsetDateTime.now(), attemptId.toString(), seq, null, "application/json",
+                    Map.of("attemptId", attemptId.toString(), "stepId", "createUser", "passed", true, "score", 25, "trigger", "PERIODIC")
+            );
+            assertThat(handlerService.handleEvent(periodic)).isTrue();
+            assertThat(attempt.getStepsPassed()).isEqualTo(1);
+        }
+
+        // Bước thứ 2 đạt -> stepsPassed = 2
+        EventEnvelope<Map<String, Object>> step2Pass = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                OffsetDateTime.now(), attemptId.toString(), 4L, null, "application/json",
+                Map.of("attemptId", attemptId.toString(), "stepId", "configNginx", "passed", true, "score", 50, "trigger", "LEARNER")
+        );
+        assertThat(handlerService.handleEvent(step2Pass)).isTrue();
         assertThat(attempt.getStepsPassed()).isEqualTo(2);
 
+        // Học viên làm hỏng bước createUser -> passed = false -> stepsPassed giảm còn 1
+        EventEnvelope<Map<String, Object>> step1Fail = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                OffsetDateTime.now(), attemptId.toString(), 5L, null, "application/json",
+                Map.of("attemptId", attemptId.toString(), "stepId", "createUser", "passed", false, "score", 25, "trigger", "PERIODIC")
+        );
+        assertThat(handlerService.handleEvent(step1Fail)).isTrue();
+        assertThat(attempt.getStepsPassed()).isEqualTo(1);
+
+        // Lượt đã GRADED -> bỏ qua
         attempt.setState(LearningAttemptState.GRADED);
+        EventEnvelope<Map<String, Object>> afterGraded = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
+                OffsetDateTime.now(), attemptId.toString(), 6L, null, "application/json",
+                Map.of("attemptId", attemptId.toString(), "stepId", "createUser", "passed", true, "score", 100)
+        );
+        assertThat(handlerService.handleEvent(afterGraded)).isFalse();
+        assertThat(attempt.getStepsPassed()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Nhận xét PR #57 #6: Sự kiện content.attempt.* cho attemptId chưa có trong learning_attempts trả false an toàn")
+    void handleAttemptEvent_unknownAttemptId_returnsFalse() {
+        UUID missingAttemptId = UUID.randomUUID();
+        EventEnvelope<Map<String, Object>> event = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                OffsetDateTime.now(), missingAttemptId.toString(), 1L, null, "application/json",
+                Map.of("attemptId", missingAttemptId.toString(), "score", 100, "maxScore", 100)
+        );
+        when(inboxGuard.accept(event)).thenReturn(true);
+        when(learningAttemptRepository.findById(missingAttemptId)).thenReturn(Optional.empty());
+
         assertThat(handlerService.handleEvent(event)).isFalse();
+        verify(learningAttemptRepository, never()).save(any());
     }
 }

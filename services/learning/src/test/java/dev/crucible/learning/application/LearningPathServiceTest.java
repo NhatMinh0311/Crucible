@@ -62,8 +62,11 @@ class LearningPathServiceTest {
 
     private HttpServer mockContentServer;
     private final AtomicReference<String> lastCreateAttemptBody = new AtomicReference<>();
+    private final AtomicReference<String> lastIdempotencyKeyHeader = new AtomicReference<>();
     private final AtomicInteger mockAttemptStatus = new AtomicInteger(201);
     private final AtomicReference<String> mockAttemptResponseBody = new AtomicReference<>();
+    private final AtomicInteger mockLabSummaryStatus = new AtomicInteger(404);
+    private final AtomicReference<String> mockLabSummaryBody = new AtomicReference<>("{\"code\":\"NOT_FOUND\"}");
 
     private LearningPathService learningPathService;
 
@@ -106,9 +109,19 @@ class LearningPathServiceTest {
 
         mockContentServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mockContentServer.createContext("/v1/attempts", exchange -> {
+            lastIdempotencyKeyHeader.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
             lastCreateAttemptBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             int status = mockAttemptStatus.get();
             byte[] respBytes = mockAttemptResponseBody.get().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", status >= 400 ? "application/problem+json" : "application/json");
+            exchange.sendResponseHeaders(status, respBytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(respBytes);
+            }
+        });
+        mockContentServer.createContext("/v1/labs", exchange -> {
+            int status = mockLabSummaryStatus.get();
+            byte[] respBytes = mockLabSummaryBody.get().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", status >= 400 ? "application/problem+json" : "application/json");
             exchange.sendResponseHeaders(status, respBytes.length);
             try (OutputStream os = exchange.getResponseBody()) {
@@ -428,5 +441,157 @@ class LearningPathServiceTest {
                     assertThat(pe.getCode()).isEqualTo("INTERNAL");
                     assertThat(pe.getDetail()).doesNotContain("127.0.0.1");
                 });
+    }
+
+    @Test
+    @DisplayName("Nhận xét PR #57 #2 (BR_M3_01): Quản trị viên (ADMIN) không được tạo lượt luyện tập -> 403 FORBIDDEN")
+    void startLearningPathAttempt_admin_throws403Forbidden_BR_M3_01() {
+        UUID adminId = UUID.randomUUID();
+        LearningPathEntity path = new LearningPathEntity(classId, "Lộ trình", null);
+        LearningPathItemEntity item1 = new LearningPathItemEntity(path, lab1Id, 1, BigDecimal.ZERO, null);
+
+        when(learningPathItemRepository.findById(item1.getId())).thenReturn(Optional.of(item1));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(clazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, adminId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> learningPathService.startLearningPathAttempt(item1.getId(), adminId, true))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(pe.getCode()).isEqualTo("FORBIDDEN");
+                });
+    }
+
+    @Test
+    @DisplayName("Nhận xét PR #57 #3 & #8: Từ chối 422 VALIDATION_FAILED khi labId không tồn tại trên M2 (404) hoặc minScore > maxScore")
+    void saveClassLearningPath_missingLabOrMinScoreExceedsMax_throws422() {
+        ClassMemberEntity instructorMember = new ClassMemberEntity(
+                clazz, instructorId, ClassRole.INSTRUCTOR, null, "GV", "gv@hust.edu.vn");
+        when(classRepository.findById(classId)).thenReturn(Optional.of(clazz));
+        when(classMemberRepository.findByClazzIdAndUserId(classId, instructorId)).thenReturn(Optional.of(instructorMember));
+
+        // 1) labId không có trong published_labs và M2 trả 404 -> 422 VALIDATION_FAILED
+        UUID missingLabId = UUID.randomUUID();
+        when(publishedLabRepository.findFirstByLabIdOrderByVersionDesc(missingLabId)).thenReturn(Optional.empty());
+        mockLabSummaryStatus.set(404);
+
+        assertThatThrownBy(() -> learningPathService.saveClassLearningPath(
+                classId,
+                new SaveLearningPathRequest("Lộ trình sai lab", List.of(
+                        new SaveLearningPathItemInput(missingLabId, BigDecimal.valueOf(50))
+                )),
+                instructorId, false
+        ))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+                    assertThat(pe.getCode()).isEqualTo("VALIDATION_FAILED");
+                });
+
+        // 2) minScore (120) > maxScore (100) của bài lab -> 422 VALIDATION_FAILED
+        PublishedLabEntity lab1Meta = new PublishedLabEntity(
+                UUID.randomUUID(), lab1Id, 1, "linux-1", "Bài 1", BigDecimal.valueOf(100), 4, "img", "small", Instant.now()
+        );
+        when(publishedLabRepository.findFirstByLabIdOrderByVersionDesc(lab1Id)).thenReturn(Optional.of(lab1Meta));
+
+        assertThatThrownBy(() -> learningPathService.saveClassLearningPath(
+                classId,
+                new SaveLearningPathRequest("Lộ trình vượt điểm tối đa", List.of(
+                        new SaveLearningPathItemInput(lab1Id, BigDecimal.valueOf(120))
+                )),
+                instructorId, false
+        ))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+                    assertThat(pe.getCode()).isEqualTo("VALIDATION_FAILED");
+                });
+    }
+
+    @Test
+    @DisplayName("Nhận xét PR #57 #4, #5, #9: Chuyển tiếp Idempotency-Key; M2 trả 409 thiếu code hoặc thiếu attemptId đều trả 500 INTERNAL")
+    void startLearningPathAttempt_idempotencyKeyAndStrictM2Responses() {
+        LearningPathEntity path = new LearningPathEntity(classId, "Lộ trình", null);
+        LearningPathItemEntity item1 = new LearningPathItemEntity(path, lab1Id, 1, BigDecimal.ZERO, null);
+        ClassMemberEntity studentMember = new ClassMemberEntity(
+                clazz, studentId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+
+        when(learningPathItemRepository.findById(item1.getId())).thenReturn(Optional.of(item1));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(clazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, studentId)).thenReturn(Optional.of(studentMember));
+        when(learningAttemptRepository.findMaxAttemptNumber(AttemptContextType.PRACTICE, item1.getId(), studentId))
+                .thenReturn(0);
+        when(learningAttemptRepository.save(any(LearningAttemptEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // #4: Idempotency-Key truyền vào được gửi y nguyên sang M2
+        UUID clientKey = UUID.randomUUID();
+        learningPathService.startLearningPathAttempt(item1.getId(), studentId, false, clientKey);
+        assertThat(lastIdempotencyKeyHeader.get()).isEqualTo(clientKey.toString());
+
+        // #5: M2 trả 409 không có trường code -> không đoán SESSION_LIMIT mà trả 500 INTERNAL
+        mockAttemptStatus.set(409);
+        mockAttemptResponseBody.set("{\"title\":\"Conflict\",\"status\":409}");
+        assertThatThrownBy(() -> learningPathService.startLearningPathAttempt(item1.getId(), studentId, false, clientKey))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+                    assertThat(pe.getCode()).isEqualTo("INTERNAL");
+                });
+
+        // #9: Phản hồi 201 từ M2 thiếu id -> 500 INTERNAL thay vì sinh UUID giả
+        mockAttemptStatus.set(201);
+        mockAttemptResponseBody.set(String.format("""
+                {
+                  "labId": "%s",
+                  "versionId": "%s",
+                  "userId": "%s",
+                  "context": { "type": "PRACTICE", "ref": "track:test" },
+                  "state": "IN_PROGRESS",
+                  "score": 0,
+                  "maxScore": 100,
+                  "steps": [],
+                  "createdAt": "2026-11-22T00:00:00Z"
+                }
+                """, lab1Id, UUID.randomUUID(), studentId));
+        assertThatThrownBy(() -> learningPathService.startLearningPathAttempt(item1.getId(), studentId, false, clientKey))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+                    assertThat(pe.getCode()).isEqualTo("INTERNAL");
+                });
+    }
+
+    @Test
+    @DisplayName("Nhận xét PR #57 #7: Sinh viên xem lộ trình không nhận completedStudentCount/totalStudentCount; trợ giảng thì có")
+    void getClassLearningPath_hidesClassProgressFromStudentOnly() {
+        LearningPathEntity path = new LearningPathEntity(classId, "Lộ trình", null);
+        LearningPathItemEntity item1 = new LearningPathItemEntity(path, lab1Id, 1, BigDecimal.valueOf(70), null);
+        path.addItem(item1);
+
+        ClassMemberEntity studentMember = new ClassMemberEntity(clazz, studentId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+        UUID taId = UUID.randomUUID();
+        ClassMemberEntity taMember = new ClassMemberEntity(clazz, taId, ClassRole.TEACHING_ASSISTANT, null, "TA", "ta@hust.edu.vn");
+
+        when(classRepository.findById(classId)).thenReturn(Optional.of(clazz));
+        when(learningPathRepository.findByClassId(classId)).thenReturn(Optional.of(path));
+        when(learningAttemptRepository.findByContextTypeAndContextIdIn(eq(AttemptContextType.PRACTICE), any())).thenReturn(List.of());
+        when(publishedLabRepository.findByLabIdInOrderByVersionDesc(any())).thenReturn(List.of());
+
+        when(classMemberRepository.findByClazzIdAndUserId(classId, studentId)).thenReturn(Optional.of(studentMember));
+        LearningPathResponse studentResp = learningPathService.getClassLearningPath(classId, studentId, false);
+        assertThat(studentResp.getItems().getFirst().getCompletedStudentCount()).isNull();
+        assertThat(studentResp.getItems().getFirst().getTotalStudentCount()).isNull();
+
+        when(classMemberRepository.findByClazzIdAndUserId(classId, taId)).thenReturn(Optional.of(taMember));
+        when(classMemberRepository.countByClazzIdAndRole(classId, ClassRole.STUDENT)).thenReturn(12L);
+        when(classMemberRepository.findUserIdsByClazzIdAndRole(classId, ClassRole.STUDENT)).thenReturn(List.of(studentId));
+        LearningPathResponse taResp = learningPathService.getClassLearningPath(classId, taId, false);
+        assertThat(taResp.getItems().getFirst().getCompletedStudentCount()).isEqualTo(0);
+        assertThat(taResp.getItems().getFirst().getTotalStudentCount()).isEqualTo(12);
     }
 }

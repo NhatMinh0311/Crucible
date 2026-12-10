@@ -102,24 +102,32 @@ public class ContentEventHandlerService {
         if (attemptId == null) {
             return false;
         }
-        return learningAttemptRepository.findById(attemptId).map(attempt -> {
-            if (attempt.getState() == LearningAttemptState.GRADED) {
-                return false;
+        var attemptOpt = learningAttemptRepository.findById(attemptId);
+        if (attemptOpt.isEmpty()) {
+            log.warn("Received content.attempt.step-checked event for unknown attemptId={}; event was accepted by inbox and skipped", attemptId);
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        if (attempt.getState() == LearningAttemptState.GRADED) {
+            return false;
+        }
+        BigDecimal score = toBigDecimal(data.get("score"), attempt.getRawScore());
+        String stepId = toString(data.get("stepId"), null);
+        Boolean passed = data.get("passed") instanceof Boolean b ? b : null;
+        attempt.setRawScore(score);
+        if (stepId != null && passed != null) {
+            Map<String, Boolean> stepResults = new java.util.LinkedHashMap<>(attempt.getStepResults());
+            stepResults.put(stepId, passed);
+            attempt.setStepResults(stepResults);
+            int passedCount = (int) stepResults.values().stream().filter(Boolean.TRUE::equals).count();
+            if (attempt.getStepsTotal() > 0) {
+                passedCount = Math.min(attempt.getStepsTotal(), passedCount);
             }
-            BigDecimal score = toBigDecimal(data.get("score"), attempt.getRawScore());
-            Boolean passed = data.get("passed") instanceof Boolean b ? b : null;
-            attempt.setRawScore(score);
-            if (Boolean.TRUE.equals(passed)) {
-                int nextPassed = attempt.getStepsPassed() + 1;
-                if (attempt.getStepsTotal() > 0) {
-                    nextPassed = Math.min(attempt.getStepsTotal(), nextPassed);
-                }
-                attempt.setStepsPassed(nextPassed);
-            }
-            attempt.setLastStepCheckedAt(checkedAt);
-            learningAttemptRepository.save(attempt);
-            return true;
-        }).orElse(false);
+            attempt.setStepsPassed(passedCount);
+        }
+        attempt.setLastStepCheckedAt(checkedAt);
+        learningAttemptRepository.save(attempt);
+        return true;
     }
 
     private boolean handleAttemptResumed(Map<String, Object> data) {
@@ -128,14 +136,18 @@ public class ContentEventHandlerService {
         if (attemptId == null || sessionId == null) {
             return false;
         }
-        return learningAttemptRepository.findById(attemptId).map(attempt -> {
-            attempt.setSessionId(sessionId);
-            if (attempt.getState() == LearningAttemptState.LOST) {
-                attempt.setState(LearningAttemptState.ACTIVE);
-            }
-            learningAttemptRepository.save(attempt);
-            return true;
-        }).orElse(false);
+        var attemptOpt = learningAttemptRepository.findById(attemptId);
+        if (attemptOpt.isEmpty()) {
+            log.warn("Received content.attempt.resumed event for unknown attemptId={}; event was accepted by inbox and skipped", attemptId);
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        attempt.setSessionId(sessionId);
+        if (attempt.getState() == LearningAttemptState.LOST) {
+            attempt.setState(LearningAttemptState.ACTIVE);
+        }
+        learningAttemptRepository.save(attempt);
+        return true;
     }
 
     private boolean handleAttemptGraded(Map<String, Object> data, Instant fallbackTime) {
@@ -143,25 +155,29 @@ public class ContentEventHandlerService {
         if (attemptId == null) {
             return false;
         }
-        return learningAttemptRepository.findById(attemptId).map(attempt -> {
-            BigDecimal score = toBigDecimal(data.get("score"), BigDecimal.ZERO);
-            BigDecimal maxScore = toBigDecimal(data.get("maxScore"), BigDecimal.valueOf(100));
-            Instant gradedAt = parseInstant(data.get("gradedAt"), fallbackTime);
+        var attemptOpt = learningAttemptRepository.findById(attemptId);
+        if (attemptOpt.isEmpty()) {
+            log.warn("Received content.attempt.graded event for unknown attemptId={}; event was accepted by inbox and skipped", attemptId);
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        BigDecimal score = toBigDecimal(data.get("score"), BigDecimal.ZERO);
+        BigDecimal maxScore = toBigDecimal(data.get("maxScore"), BigDecimal.valueOf(100));
+        Instant gradedAt = parseInstant(data.get("gradedAt"), fallbackTime);
 
-            boolean adjusted = Boolean.TRUE.equals(data.get("adjusted"));
-            attempt.setRawScore(score);
-            attempt.setMaxScore(maxScore);
-            if (attempt.getContextType() == AttemptContextType.PRACTICE || adjusted || attempt.getFinalScore() == null) {
-                attempt.setFinalScore(score);
-            }
-            attempt.setGradedAt(gradedAt);
-            if (attempt.getSubmittedAt() == null) {
-                attempt.setSubmittedAt(gradedAt);
-            }
-            attempt.setState(LearningAttemptState.GRADED);
-            learningAttemptRepository.save(attempt);
-            return true;
-        }).orElse(false);
+        boolean adjusted = Boolean.TRUE.equals(data.get("adjusted"));
+        attempt.setRawScore(score);
+        attempt.setMaxScore(maxScore);
+        if (attempt.getContextType() == AttemptContextType.PRACTICE || adjusted || attempt.getFinalScore() == null) {
+            attempt.setFinalScore(score);
+        }
+        attempt.setGradedAt(gradedAt);
+        if (attempt.getSubmittedAt() == null) {
+            attempt.setSubmittedAt(gradedAt);
+        }
+        attempt.setState(LearningAttemptState.GRADED);
+        learningAttemptRepository.save(attempt);
+        return true;
     }
 
     private static UUID toUuid(Object val) {

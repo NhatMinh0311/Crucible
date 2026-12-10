@@ -13,10 +13,12 @@ import dev.crucible.learning.infrastructure.content.generated.model.LabSummary;
 import dev.crucible.learning.infrastructure.persistence.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
@@ -24,9 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,6 +59,7 @@ public class LearningPathService {
     private final PublishedLabRepository publishedLabRepository;
     private final AttemptsApi attemptsApi;
     private final LabsApi labsApi;
+    private final TransactionTemplate transactionTemplate;
 
     public LearningPathService(ClassRepository classRepository,
                                ClassMemberRepository classMemberRepository,
@@ -66,6 +69,20 @@ public class LearningPathService {
                                PublishedLabRepository publishedLabRepository,
                                AttemptsApi attemptsApi,
                                LabsApi labsApi) {
+        this(classRepository, classMemberRepository, learningPathRepository, learningPathItemRepository,
+                learningAttemptRepository, publishedLabRepository, attemptsApi, labsApi, null);
+    }
+
+    @Autowired
+    public LearningPathService(ClassRepository classRepository,
+                               ClassMemberRepository classMemberRepository,
+                               LearningPathRepository learningPathRepository,
+                               LearningPathItemRepository learningPathItemRepository,
+                               LearningAttemptRepository learningAttemptRepository,
+                               PublishedLabRepository publishedLabRepository,
+                               AttemptsApi attemptsApi,
+                               LabsApi labsApi,
+                               TransactionTemplate transactionTemplate) {
         this.classRepository = classRepository;
         this.classMemberRepository = classMemberRepository;
         this.learningPathRepository = learningPathRepository;
@@ -74,6 +91,7 @@ public class LearningPathService {
         this.publishedLabRepository = publishedLabRepository;
         this.attemptsApi = attemptsApi;
         this.labsApi = labsApi;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Transactional(readOnly = true)
@@ -81,8 +99,12 @@ public class LearningPathService {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> ProblemException.notFound(CLASS_NOT_FOUND_MESSAGE));
 
-        if (!isAdmin && classMemberRepository.findByClazzIdAndUserId(classId, requestingUserId).isEmpty()) {
-            throw ProblemException.notFound(CLASS_NOT_FOUND_MESSAGE);
+        boolean includeClassProgress = isAdmin;
+        if (!isAdmin) {
+            ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserId(classId, requestingUserId)
+                    .orElseThrow(() -> ProblemException.notFound(CLASS_NOT_FOUND_MESSAGE));
+            includeClassProgress = member.getRole() == ClassRole.INSTRUCTOR
+                    || member.getRole() == ClassRole.TEACHING_ASSISTANT;
         }
 
         Optional<LearningPathEntity> pathOpt = learningPathRepository.findByClassId(classId);
@@ -90,10 +112,14 @@ public class LearningPathService {
             return new LearningPathResponse(classId, clazz.getName(), List.of());
         }
 
-        return buildLearningPathResponse(pathOpt.get(), requestingUserId);
+        return buildLearningPathResponse(pathOpt.get(), requestingUserId, includeClassProgress);
     }
 
-    @Transactional
+    /**
+     * Lưu lộ trình luyện tập của lớp.
+     * Lời gọi HTTP xác minh bài lab sang M2 được thực hiện ngoài giao dịch ghi CSDL để không giữ kết nối CSDL lâu,
+     * đồng thời từ chối 422 khi bài lab không tồn tại / chưa xuất bản hoặc khi {@code minScore > maxScore}.
+     */
     public LearningPathResponse saveClassLearningPath(UUID classId,
                                                       SaveLearningPathRequest request,
                                                       UUID requestingUserId,
@@ -138,61 +164,86 @@ public class LearningPathService {
             }
         }
 
-        LearningPathEntity path = learningPathRepository.findByClassId(classId)
-                .orElseGet(() -> new LearningPathEntity(clazz.getId(), title, description));
-
-        path.setTitle(title);
-        path.setDescription(description);
-        path.setUpdatedAt(Instant.now());
-
-        Map<UUID, LearningPathItemEntity> existingByLabId = new HashMap<>();
-        for (LearningPathItemEntity existing : path.getItems()) {
-            existingByLabId.put(existing.getLabId(), existing);
-        }
-
-        // Giai đoạn 1: Gỡ khóa ngoại tiên quyết tạm thời và xóa các chặng đã bỏ khỏi lộ trình
-        if (!path.getItems().isEmpty()) {
-            for (LearningPathItemEntity existing : path.getItems()) {
-                existing.setPrerequisiteItemId(null);
-            }
-            path.getItems().removeIf(item -> !seenLabIds.contains(item.getLabId()));
-            learningPathRepository.saveAndFlush(path);
-        }
-
-        // Giai đoạn 2: Giữ nguyên id cho các bài lab còn lại để bảo toàn tiến độ sinh viên; thêm chặng mới trước khi nối khóa ngoại
-        List<LearningPathItemEntity> orderedItems = new ArrayList<>(inputs.size());
-        int order = 1;
+        // Xác minh và tải siêu dữ liệu các bài lab NGOÀI giao dịch ghi lộ trình
+        List<PublishedLabEntity> newlyFetchedLabs = new ArrayList<>();
+        Map<UUID, PublishedLabEntity> verifiedLabs = new HashMap<>();
         for (SaveLearningPathItemInput input : inputs) {
-            ensurePublishedLabMetadata(input.getLabId());
-            LearningPathItemEntity item = existingByLabId.get(input.getLabId());
-            if (item != null) {
-                item.setItemOrder(order++);
-                item.setMinScore(input.getMinScore());
-                item.setPrerequisiteItemId(null);
-            } else {
-                item = new LearningPathItemEntity(
-                        path,
-                        input.getLabId(),
-                        order++,
-                        input.getMinScore(),
-                        null
-                );
-                path.addItem(item);
+            UUID labId = input.getLabId();
+            PublishedLabEntity labMeta = publishedLabRepository.findFirstByLabIdOrderByVersionDesc(labId).orElse(null);
+            if (labMeta == null) {
+                labMeta = fetchPublishedLabFromM2(labId);
+                newlyFetchedLabs.add(labMeta);
             }
-            orderedItems.add(item);
+            if (labMeta.getMaxScore() != null && input.getMinScore().compareTo(labMeta.getMaxScore()) > 0) {
+                throw ProblemException.unprocessable(
+                        "VALIDATION_FAILED",
+                        "Ngưỡng điểm tiên quyết (" + input.getMinScore() + ") không được vượt quá điểm tối đa của bài lab ("
+                                + labMeta.getMaxScore() + ")"
+                );
+            }
+            verifiedLabs.put(labId, labMeta);
         }
-        learningPathRepository.saveAndFlush(path);
 
-        // Giai đoạn 3: Thiết lập quan hệ tiên quyết tuần tự sau khi mọi chặng đã được ghi vào CSDL
-        UUID previousItemId = null;
-        for (LearningPathItemEntity item : orderedItems) {
-            item.setPrerequisiteItemId(previousItemId);
-            previousItemId = item.getId();
-        }
-        path.getItems().sort(Comparator.comparingInt(LearningPathItemEntity::getItemOrder));
+        return executeInTransaction(() -> {
+            for (PublishedLabEntity fetched : newlyFetchedLabs) {
+                publishedLabRepository.save(fetched);
+            }
 
-        LearningPathEntity saved = learningPathRepository.saveAndFlush(path);
-        return buildLearningPathResponse(saved != null ? saved : path, requestingUserId);
+            LearningPathEntity path = learningPathRepository.findByClassId(classId)
+                    .orElseGet(() -> new LearningPathEntity(clazz.getId(), title, description));
+
+            path.setTitle(title);
+            path.setDescription(description);
+            path.setUpdatedAt(Instant.now());
+
+            Map<UUID, LearningPathItemEntity> existingByLabId = new HashMap<>();
+            for (LearningPathItemEntity existing : path.getItems()) {
+                existingByLabId.put(existing.getLabId(), existing);
+            }
+
+            // Giai đoạn 1: Gỡ khóa ngoại tiên quyết tạm thời và xóa các chặng đã bỏ khỏi lộ trình
+            if (!path.getItems().isEmpty()) {
+                for (LearningPathItemEntity existing : path.getItems()) {
+                    existing.setPrerequisiteItemId(null);
+                }
+                path.getItems().removeIf(item -> !seenLabIds.contains(item.getLabId()));
+                learningPathRepository.saveAndFlush(path);
+            }
+
+            // Giai đoạn 2: Giữ nguyên id cho các bài lab còn lại để bảo toàn tiến độ sinh viên; thêm chặng mới trước khi nối khóa ngoại
+            List<LearningPathItemEntity> orderedItems = new ArrayList<>(inputs.size());
+            int order = 1;
+            for (SaveLearningPathItemInput input : inputs) {
+                LearningPathItemEntity item = existingByLabId.get(input.getLabId());
+                if (item != null) {
+                    item.setItemOrder(order++);
+                    item.setMinScore(input.getMinScore());
+                    item.setPrerequisiteItemId(null);
+                } else {
+                    item = new LearningPathItemEntity(
+                            path,
+                            input.getLabId(),
+                            order++,
+                            input.getMinScore(),
+                            null
+                    );
+                    path.addItem(item);
+                }
+                orderedItems.add(item);
+            }
+            learningPathRepository.saveAndFlush(path);
+
+            // Giai đoạn 3: Thiết lập quan hệ tiên quyết tuần tự sau khi mọi chặng đã được ghi vào CSDL
+            UUID previousItemId = null;
+            for (LearningPathItemEntity item : orderedItems) {
+                item.setPrerequisiteItemId(previousItemId);
+                previousItemId = item.getId();
+            }
+            path.getItems().sort(Comparator.comparingInt(LearningPathItemEntity::getItemOrder));
+
+            LearningPathEntity saved = learningPathRepository.saveAndFlush(path);
+            return buildLearningPathResponse(saved != null ? saved : path, requestingUserId, true);
+        });
     }
 
     /**
@@ -200,6 +251,14 @@ public class LearningPathService {
      */
     @Transactional
     public LearningAttemptResponse startLearningPathAttempt(UUID itemId, UUID userId, boolean isAdmin) {
+        return startLearningPathAttempt(itemId, userId, isAdmin, null);
+    }
+
+    @Transactional
+    public LearningAttemptResponse startLearningPathAttempt(UUID itemId,
+                                                            UUID userId,
+                                                            boolean isAdmin,
+                                                            UUID idempotencyKey) {
         LearningPathItemEntity item = learningPathItemRepository.findById(itemId)
                 .orElseThrow(() -> ProblemException.notFound(ITEM_NOT_FOUND_MESSAGE));
 
@@ -208,12 +267,17 @@ public class LearningPathService {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> ProblemException.notFound(ITEM_NOT_FOUND_MESSAGE));
 
-        if (!isAdmin) {
-            ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, userId)
-                    .orElseThrow(() -> ProblemException.notFound(ITEM_NOT_FOUND_MESSAGE));
-            if (member.getRole() != ClassRole.STUDENT) {
+        // BR-M3.01 & CR-MOD-M3 mục 5: Chỉ sinh viên của lớp mới được tạo lượt luyện tập (từ chối 403 cả GV, TA và ADMIN)
+        Optional<ClassMemberEntity> memberOpt = classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, userId);
+        if (memberOpt.isEmpty()) {
+            if (isAdmin) {
                 throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể tạo lượt làm bài luyện tập");
             }
+            throw ProblemException.notFound(ITEM_NOT_FOUND_MESSAGE);
+        }
+        ClassMemberEntity member = memberOpt.get();
+        if (member.getRole() != ClassRole.STUDENT) {
+            throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể tạo lượt làm bài luyện tập");
         }
 
         if (item.getPrerequisiteItemId() != null) {
@@ -242,9 +306,20 @@ public class LearningPathService {
                 .hintsEnabled(true)
                 .checkFeedback(AttemptCreate.CheckFeedbackEnum.FULL);
 
-        Attempt createdAttempt = callCreateAttemptOnM2(createReq);
+        UUID effectiveIdempotencyKey = idempotencyKey != null ? idempotencyKey : UUID.randomUUID();
+        Attempt createdAttempt = callCreateAttemptOnM2(createReq, effectiveIdempotencyKey);
 
-        UUID attemptId = createdAttempt.getId() != null ? createdAttempt.getId() : UUID.randomUUID();
+        UUID attemptId = createdAttempt.getId();
+        if (attemptId == null) {
+            log.error("Content service createAttempt returned payload without attempt id for itemId={} userId={}",
+                    item.getId(), userId);
+            throw new ProblemException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "INTERNAL",
+                    "Phản hồi từ dịch vụ nội dung thiếu mã lượt làm bài"
+            );
+        }
+
         LearningAttemptEntity entity = new LearningAttemptEntity(
                 attemptId,
                 createdAttempt.getSessionId(),
@@ -264,7 +339,14 @@ public class LearningPathService {
             entity.setStepsTotal(createdAttempt.getSteps().size());
         }
 
-        LearningAttemptEntity saved = learningAttemptRepository.save(entity);
+        LearningAttemptEntity saved;
+        try {
+            saved = learningAttemptRepository.save(entity);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to persist learning_attempts row for attemptId={} sessionId={} itemId={} userId={} after M2 createAttempt succeeded: {}",
+                    attemptId, createdAttempt.getSessionId(), item.getId(), userId, ex.getMessage());
+            throw ex;
+        }
 
         LearningAttemptResponse response = new LearningAttemptResponse(
                 saved.getAttemptId(),
@@ -301,6 +383,13 @@ public class LearningPathService {
                 .toList();
     }
 
+    private <T> T executeInTransaction(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
     private boolean hasPassedItem(LearningPathItemEntity prerequisiteItem, UUID userId) {
         List<LearningAttemptEntity> attempts = learningAttemptRepository.findByContextTypeAndContextIdAndUserId(
                 AttemptContextType.PRACTICE, prerequisiteItem.getId(), userId
@@ -311,9 +400,9 @@ public class LearningPathService {
                 .anyMatch(a -> a.getFinalScore().compareTo(requiredScore) >= 0);
     }
 
-    private Attempt callCreateAttemptOnM2(AttemptCreate request) {
+    private Attempt callCreateAttemptOnM2(AttemptCreate request, UUID idempotencyKey) {
         try {
-            ResponseEntity<Attempt> resp = attemptsApi.createAttempt(UUID.randomUUID(), request);
+            ResponseEntity<Attempt> resp = attemptsApi.createAttempt(idempotencyKey, request);
             if (resp == null || resp.getBody() == null) {
                 throw new ProblemException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL", "Phản hồi rỗng từ content-service");
             }
@@ -344,14 +433,6 @@ public class LearningPathService {
                     // Phản hồi từ M2 không phải JSON hợp lệ
                 }
             }
-            if (code == null || code.isBlank()) {
-                code = switch (status) {
-                    case PAYMENT_REQUIRED -> "QUOTA_EXHAUSTED";
-                    case CONFLICT -> "SESSION_LIMIT";
-                    case NOT_IMPLEMENTED -> "NOT_IMPLEMENTED";
-                    default -> null;
-                };
-            }
             if (code != null && FORWARDED_M2_CODES.contains(code)) {
                 if (detail == null || detail.isBlank()) {
                     detail = "Không thể tạo lượt làm bài bên M2 (" + code + ")";
@@ -374,34 +455,56 @@ public class LearningPathService {
         }
     }
 
-    private void ensurePublishedLabMetadata(UUID labId) {
-        if (publishedLabRepository.findFirstByLabIdOrderByVersionDesc(labId).isPresent()) {
-            return;
-        }
+    private PublishedLabEntity fetchPublishedLabFromM2(UUID labId) {
         try {
             ResponseEntity<LabSummary> resp = labsApi.getLabSummary(labId);
-            if (resp != null && resp.getBody() != null) {
-                LabSummary summary = resp.getBody();
-                PublishedLabEntity entity = new PublishedLabEntity(
-                        summary.getVersionId() != null ? summary.getVersionId() : UUID.randomUUID(),
-                        labId,
-                        summary.getVersion() != null ? summary.getVersion() : 1,
-                        summary.getSlug() != null ? summary.getSlug() : "lab-" + labId,
-                        summary.getTitle() != null ? summary.getTitle() : "Lab " + labId,
-                        summary.getMaxScore() != null ? summary.getMaxScore() : BigDecimal.valueOf(100),
-                        summary.getStepCount() != null ? summary.getStepCount() : 1,
-                        summary.getImage() != null && !summary.getImage().isBlank() ? summary.getImage() : "ubuntu-nginx",
-                        summary.getProfile() != null ? summary.getProfile().getValue() : "small",
-                        Instant.now()
+            if (resp == null || resp.getBody() == null) {
+                log.warn("Content service getLabSummary returned empty body for labId={}", labId);
+                throw new ProblemException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "INTERNAL",
+                        "Phản hồi rỗng khi kiểm tra bài lab từ dịch vụ nội dung"
                 );
-                publishedLabRepository.save(entity);
             }
-        } catch (Exception ex) {
-            log.warn("Could not fetch lab summary for {} from content-service: {}", labId, ex.getMessage());
+            LabSummary summary = resp.getBody();
+            return new PublishedLabEntity(
+                    summary.getVersionId() != null ? summary.getVersionId() : UUID.randomUUID(),
+                    labId,
+                    summary.getVersion() != null ? summary.getVersion() : 1,
+                    summary.getSlug() != null ? summary.getSlug() : "lab-" + labId,
+                    summary.getTitle() != null ? summary.getTitle() : "Lab " + labId,
+                    summary.getMaxScore() != null ? summary.getMaxScore() : BigDecimal.valueOf(100),
+                    summary.getStepCount() != null ? summary.getStepCount() : 1,
+                    summary.getImage() != null && !summary.getImage().isBlank() ? summary.getImage() : "ubuntu-nginx",
+                    summary.getProfile() != null ? summary.getProfile().getValue() : "small",
+                    Instant.now()
+            );
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                throw ProblemException.unprocessable(
+                        "VALIDATION_FAILED",
+                        "Bài lab " + labId + " không tồn tại hoặc chưa được xuất bản"
+                );
+            }
+            log.warn("Content service getLabSummary failed for labId={} with status {}", labId, ex.getStatusCode().value());
+            throw new ProblemException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "INTERNAL",
+                    "Không thể xác minh bài lab từ dịch vụ nội dung"
+            );
+        } catch (RestClientException ex) {
+            log.warn("Could not reach content-service for getLabSummary labId={}: {}", labId, ex.getMessage());
+            throw new ProblemException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "INTERNAL",
+                    "Không thể kết nối tới dịch vụ nội dung để xác minh bài lab"
+            );
         }
     }
 
-    private LearningPathResponse buildLearningPathResponse(LearningPathEntity path, UUID requestingUserId) {
+    private LearningPathResponse buildLearningPathResponse(LearningPathEntity path,
+                                                           UUID requestingUserId,
+                                                           boolean includeClassProgress) {
         List<LearningPathItemEntity> items = path.getItems().stream()
                 .sorted(Comparator.comparingInt(LearningPathItemEntity::getItemOrder))
                 .toList();
@@ -422,8 +525,12 @@ public class LearningPathService {
             }
         }
 
-        int totalStudents = Math.toIntExact(classMemberRepository.countByClazzIdAndRole(path.getClassId(), ClassRole.STUDENT));
-        Set<UUID> studentUserIds = new HashSet<>(classMemberRepository.findUserIdsByClazzIdAndRole(path.getClassId(), ClassRole.STUDENT));
+        int totalStudents = 0;
+        Set<UUID> studentUserIds = Set.of();
+        if (includeClassProgress) {
+            totalStudents = Math.toIntExact(classMemberRepository.countByClazzIdAndRole(path.getClassId(), ClassRole.STUDENT));
+            studentUserIds = new HashSet<>(classMemberRepository.findUserIdsByClazzIdAndRole(path.getClassId(), ClassRole.STUDENT));
+        }
 
         Map<UUID, Boolean> userPassedItemMap = new HashMap<>();
         for (LearningPathItemEntity item : items) {
@@ -467,14 +574,6 @@ public class LearningPathService {
                     .orElse(null);
 
             BigDecimal reqScore = item.getMinScore() != null ? item.getMinScore() : BigDecimal.ZERO;
-            int completedStudentCount = (int) itemAttempts.stream()
-                    .filter(a -> studentUserIds.contains(a.getUserId())
-                            && a.getState() == LearningAttemptState.GRADED
-                            && a.getFinalScore() != null
-                            && a.getFinalScore().compareTo(reqScore) >= 0)
-                    .map(LearningAttemptEntity::getUserId)
-                    .distinct()
-                    .count();
 
             LearningPathItemView view = new LearningPathItemView(
                     item.getId(),
@@ -487,13 +586,25 @@ public class LearningPathService {
                     reqScore,
                     unlocked,
                     completed,
-                    userAttempts.size(),
-                    completedStudentCount,
-                    totalStudents
+                    userAttempts.size()
             );
             view.setPrerequisiteItemId(item.getPrerequisiteItemId());
             view.setBestScore(bestScore);
             view.setActiveAttemptId(activeAttemptId);
+
+            if (includeClassProgress) {
+                final Set<UUID> students = studentUserIds;
+                int completedStudentCount = (int) itemAttempts.stream()
+                        .filter(a -> students.contains(a.getUserId())
+                                && a.getState() == LearningAttemptState.GRADED
+                                && a.getFinalScore() != null
+                                && a.getFinalScore().compareTo(reqScore) >= 0)
+                        .map(LearningAttemptEntity::getUserId)
+                        .distinct()
+                        .count();
+                view.setCompletedStudentCount(completedStudentCount);
+                view.setTotalStudentCount(totalStudents);
+            }
             itemViews.add(view);
         }
 
