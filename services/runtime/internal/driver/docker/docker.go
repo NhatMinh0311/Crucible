@@ -327,7 +327,7 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 		}()
 	}
 
-	// Lệnh bị timeout của BusyBox dừng đúng hạn; giới hạn phía Go chỉ để không chờ vô hạn khi có sự cố.
+	// Lớp bọc exec tự dừng lệnh khi hết hạn; giới hạn phía Go chỉ để không chờ vô hạn khi có sự cố.
 	runCtx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
 	stdout, stderr := &capped{max: driver.MaxOutput}, &capped{max: driver.MaxOutput}
