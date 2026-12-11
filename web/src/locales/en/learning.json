@@ -53,7 +53,7 @@
     "roleAssistant": "Teaching assistant (TEACHING_ASSISTANT)",
     "roleInstructor": "Instructor (INSTRUCTOR)",
     "roadmap": "Learning path",
-    "roadmapPlaceholder": "The class learning path will be implemented in Issue #41.",
+    "roadmapPlaceholder": "No labs have been configured in this class learning path yet.",
     "importCsv": "Import CSV",
     "addInstructor": "Add instructor / assistant",
     "detail": "Class details",
@@ -102,6 +102,35 @@
       "DUPLICATE_EMAIL_IN_CLASS": "Email already belongs to another member in this class: {{value}}"
     }
   },
+  "roadmap": {
+    "title": "Learning path",
+    "editPath": "Configure path",
+    "pathTitle": "Path title",
+    "pathDescription": "Description",
+    "addStep": "Add lab step",
+    "labId": "Lab",
+    "selectLab": "Select published lab or enter UUID",
+    "minScore": "Min score to unlock next",
+    "stepOrder": "Step {{order}}",
+    "unlocked": "Unlocked",
+    "locked": "Locked (requires passing previous step)",
+    "completed": "Completed",
+    "bestScore": "Best score: {{score}} / {{maxScore}}",
+    "noScore": "No score yet",
+    "attempts": "Attempts: {{count}}",
+    "classProgress": "Class progress: {{completed}} / {{total}} students completed",
+    "startAttempt": "Start lab",
+    "continueAttempt": "Resume active attempt",
+    "attemptStarted": "Started attempt #{{number}} (Attempt ID: {{attemptId}})",
+    "removeStep": "Remove step",
+    "moveUp": "Up",
+    "moveDown": "Down",
+    "placeholders": {
+      "title": "Linux System Administration Practice Path",
+      "description": "Complete labs sequentially to unlock the next stage",
+      "labUuid": "00000000-0000-0000-0000-000000000000"
+    }
+  },
   "errors": {
     "QUOTA_CEILING_EXCEEDED": "Total quota allocated to classes exceeds instructor ceiling.",
     "CLASS_CODE_ALREADY_EXISTS": "Class code already exists. Please choose another code.",
@@ -111,6 +140,13 @@
     "CSV_HEADER_INVALID": "Invalid CSV header. Required columns: student_id, full_name, email.",
     "CSV_MALFORMED": "The CSV file is malformed (for example, unclosed quotes).",
     "CSV_HAS_ROW_ERRORS": "The CSV file contains error rows. Please fix the file or choose to skip error rows.",
-    "RESERVATION_STARTED": "Cannot reschedule exam because resource reservation has already started."
+    "RESERVATION_STARTED": "Cannot reschedule exam because resource reservation has already started.",
+    "PREREQUISITE_NOT_MET": "You must complete and reach the minimum score on the prerequisite lab before starting this lab.",
+    "QUOTA_EXHAUSTED": "Class quota account has exhausted its weekly machine minutes or concurrent session limit.",
+    "SESSION_LIMIT": "You already have another active practice session. Please resume or terminate it first.",
+    "LAB_NOT_PUBLISHED": "This lab does not have a published version yet.",
+    "ATTEMPT_STATE_CONFLICT": "The current attempt state does not allow this operation.",
+    "VARIANT_UNSATISFIABLE": "Could not generate a valid lab variant. Please contact your instructor.",
+    "ENVIRONMENT_NOT_ALLOWED": "The requested lab environment is not allowed in this installation."
   }
 }

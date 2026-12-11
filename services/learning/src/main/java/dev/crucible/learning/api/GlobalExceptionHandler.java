@@ -66,6 +66,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             return buildProblemResponse(HttpStatus.CONFLICT, "MEMBER_ALREADY_EXISTS",
                     "Thành viên với email hoặc mã số sinh viên đã có trong lớp", traceId);
         }
+        if (msg.contains("uk_learning_attempts_number")) {
+            return buildProblemResponse(HttpStatus.CONFLICT, "ATTEMPT_STATE_CONFLICT",
+                    "Yêu cầu tạo lượt làm bài bị xung đột đồng thời, vui lòng thử lại", traceId);
+        }
         log.error("Data integrity violation [traceId={}]: {}", traceId, ex.getMessage(), ex);
         return buildProblemResponse(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL", "Lỗi nội bộ", traceId);
     }
