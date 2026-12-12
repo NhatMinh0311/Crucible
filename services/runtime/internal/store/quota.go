@@ -89,3 +89,59 @@ func InsertLedger(ctx context.Context, q Querier, ref string, sessionID uuid.UUI
 		ref, sessionID, weekStart.Format(time.DateOnly), minutes, priority)
 	return err
 }
+
+// QuotaFilter lọc danh sách tài khoản hạn mức.
+type QuotaFilter struct {
+	ParentRef *string
+	RootOnly  bool
+}
+
+// ListQuotaAccounts trả tài khoản theo bộ lọc, sắp theo ref.
+func ListQuotaAccounts(ctx context.Context, q Querier, f QuotaFilter) ([]*QuotaAccount, error) {
+	rows, err := q.Query(ctx, `SELECT `+quotaColumns+` FROM quota_accounts
+		WHERE ($1::text IS NULL OR parent_ref = $1) AND (NOT $2 OR parent_ref IS NULL) ORDER BY ref LIMIT 1000`,
+		f.ParentRef, f.RootOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*QuotaAccount
+	for rows.Next() {
+		a, err := scanQuota(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ChildrenSummary trả số tài khoản con và tổng weekly_minutes của chúng, không tính tài khoản except.
+func ChildrenSummary(ctx context.Context, q Querier, parent, except string) (count, weekly int, err error) {
+	err = q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(weekly_minutes), 0) FROM quota_accounts
+		WHERE parent_ref = $1 AND ref <> $2`, parent, except).Scan(&count, &weekly)
+	return
+}
+
+// UpsertQuotaAccount tạo hoặc cập nhật tài khoản; MonthlyReservationSlotHours nil với tài khoản gốc thì giữ giá trị cũ.
+func UpsertQuotaAccount(ctx context.Context, q Querier, a *QuotaAccount) error {
+	_, err := q.Exec(ctx, `INSERT INTO quota_accounts (ref, parent_ref, weekly_minutes, max_concurrent_sessions,
+		monthly_reservation_slot_hours) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (ref) DO UPDATE SET parent_ref = EXCLUDED.parent_ref, weekly_minutes = EXCLUDED.weekly_minutes,
+			max_concurrent_sessions = EXCLUDED.max_concurrent_sessions,
+			monthly_reservation_slot_hours = CASE WHEN EXCLUDED.parent_ref IS NOT NULL THEN NULL
+				ELSE COALESCE(EXCLUDED.monthly_reservation_slot_hours, quota_accounts.monthly_reservation_slot_hours) END,
+			updated_at = now()`,
+		a.Ref, a.ParentRef, a.WeeklyMinutes, a.MaxConcurrentSessions, a.MonthlyReservationSlotHours)
+	return err
+}
+
+// UsedSlotHours trả tổng chỗ × giờ đã tính vào tháng month của tài khoản gốc; đặt trước hủy trước giờ bắt đầu được
+// hoàn lại (BR-M1.20).
+func UsedSlotHours(ctx context.Context, q Querier, rootRef string, month time.Time) (float64, error) {
+	var n float64
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(slot_hours), 0)::float8 FROM reservations
+		WHERE root_ref = $1 AND budget_month = $2::date AND (cancelled_at IS NULL OR cancelled_at >= starts_at)`,
+		rootRef, month.Format(time.DateOnly)).Scan(&n)
+	return n, err
+}
