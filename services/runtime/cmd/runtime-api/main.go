@@ -101,6 +101,9 @@ func run(log *slog.Logger) error {
 	var wg sync.WaitGroup
 	relay := &events.Relay{Pool: st.Pool, URL: cfg.AMQPURL, Exchange: cfg.EventsExchange, Log: log}
 	wg.Go(func() { relay.Run(bg) })
+	consumer := &events.Consumer{Pool: st.Pool, URL: cfg.AMQPURL, Exchange: cfg.EventsExchange, Queue: "runtime.events",
+		Handlers: reservations.Handlers(), Log: log}
+	wg.Go(func() { consumer.Run(bg) })
 	runErr := make(chan error, 1)
 	wg.Go(func() { runErr <- sessions.Run(bg) })
 
