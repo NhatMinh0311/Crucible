@@ -1,0 +1,11 @@
+DROP TABLE crucible_inbox_sequence;
+DROP TABLE crucible_inbox;
+DROP TABLE reservations;
+DROP TABLE usage_ledger;
+DROP TABLE quota_accounts;
+DROP INDEX sessions_active_quota;
+DROP INDEX sessions_pending;
+ALTER TABLE sessions
+    DROP COLUMN reserved_slot,
+    DROP COLUMN capacity_bytes,
+    DROP COLUMN admitted_at;
