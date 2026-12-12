@@ -10,6 +10,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/auth"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
@@ -18,6 +19,7 @@ import (
 type Server struct {
 	Unimplemented
 	Sessions    *session.Service
+	Quotas      *quota.Service
 	TerminalURL string
 }
 

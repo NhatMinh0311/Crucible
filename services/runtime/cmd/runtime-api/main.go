@@ -19,6 +19,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/docker"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
@@ -82,7 +83,8 @@ func run(log *slog.Logger) error {
 		OriginPatterns: cfg.AllowedOrigins, Log: log}
 	sessions.SetNotifier(term)
 
-	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, TerminalURL: cfg.TerminalPublicURL}, httpapi.Options{
+	quotas := &quota.Service{Store: st, Sessions: sessions}
+	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, Quotas: quotas, TerminalURL: cfg.TerminalPublicURL}, httpapi.Options{
 		Authenticate: auth.Middleware(auth.NewVerifier(ctx, cfg.OIDCIssuer, cfg.OIDCJWKSURL, cfg.OIDCAudience)),
 		Terminal:     term,
 		Log:          log,
