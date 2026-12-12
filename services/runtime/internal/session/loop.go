@@ -19,8 +19,12 @@ func (s *Service) Run(ctx context.Context) error {
 		return err
 	}
 	exits := s.drv.Watch(ctx)
+	s.RefreshMemory(ctx)
+	s.RunQueue(ctx)
 	timers := time.NewTicker(5 * time.Second)
 	defer timers.Stop()
+	memory := time.NewTicker(10 * time.Second)
+	defer memory.Stop()
 	sample := time.NewTicker(sampleInterval)
 	defer sample.Stop()
 	cleanup := time.NewTicker(time.Hour)
@@ -45,8 +49,13 @@ func (s *Service) Run(ctx context.Context) error {
 					s.log.Error("kết thúc phiên", "session", e.SessionID, "err", err)
 				}
 			}
+		case <-s.kick:
+			s.RunQueue(ctx)
 		case <-timers.C:
 			s.Tick(ctx)
+			s.RunQueue(ctx)
+		case <-memory.C:
+			s.RefreshMemory(ctx)
 		case <-sample.C:
 			s.sampleMemory(ctx)
 		case <-cleanup.C:
@@ -70,7 +79,10 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	keep := map[string]bool{}
 	for _, sess := range active {
 		switch sess.Phase {
-		case store.PhasePending, store.PhaseProvisioning:
+		case store.PhasePending:
+			// Phiên chờ được giữ trong hàng đợi (CR-MOD-M1 mục 5.2).
+			continue
+		case store.PhaseProvisioning:
 			// Dựng môi trường bị gián đoạn khi dịch vụ dừng.
 			_, err := s.transition(ctx, sess.ID, func(tx pgx.Tx, sess *store.Session) error {
 				reason, detail := string(api.EndReasonPROVISIONFAILED), "runtime-api khởi động lại khi đang dựng môi trường"
