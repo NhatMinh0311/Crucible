@@ -18,15 +18,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
@@ -70,6 +73,12 @@ type Options struct {
 	AllowedCapabilities []string
 	ImagePrefixes       []string
 	EventsSource        string
+	// Costs: chi phí sandbox và có máy chủ gói hay không; Profiles được điền từ bảng mức tài nguyên khi để trống.
+	Costs capacity.Costs
+	// LabReservedMemory là bộ nhớ của máy phiên không dùng cho phiên (CR-MOD-M1 mục 5.1).
+	LabReservedMemory int64
+	// Settings là nguồn tham số nghiệp vụ; mặc định settings.Defaults.
+	Settings settings.Source
 	// Now thay đồng hồ trong kiểm thử; mặc định time.Now theo UTC.
 	Now func() time.Time
 }
@@ -83,6 +92,10 @@ type Service struct {
 	opts     Options
 	notifier Notifier
 	now      func() time.Time
+	costs    capacity.Costs
+	settings settings.Source
+	kick     chan struct{}
+	memTotal atomic.Int64
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc
@@ -97,9 +110,20 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
+	costs := opts.Costs
+	if costs.Profiles == nil {
+		costs.Profiles = map[string]int64{}
+		for name, p := range profiles {
+			costs.Profiles[string(name)] = p.memory
+		}
+	}
+	src := opts.Settings
+	if src == nil {
+		src = settings.Defaults{}
+	}
 	return &Service{
 		store: st, drv: drv, log: log, opts: opts, events: events.Writer{Source: opts.EventsSource},
-		notifier: nopNotifier{}, now: now,
+		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1),
 		provisions: map[uuid.UUID]context.CancelFunc{}, busy: map[uuid.UUID]bool{}, activity: map[uuid.UUID]time.Time{},
 	}
 }
@@ -127,7 +151,8 @@ type CreateResult struct {
 	Replayed bool
 }
 
-// Create ghi phiên PENDING và bắt đầu dựng môi trường (AC-R1.1, BR-M1.1, BR-M1.26, CR-DOC-03 mục 3.3).
+// Create ghi phiên PENDING và báo vòng xếp hàng; môi trường được dựng khi phiên được cấp (AC-R1.1, BR-M1.1, BR-M1.26,
+// CR-DOC-03 mục 3.3, CR-MOD-M1 mục 5.2).
 func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
 	env := req.Environment
 	prof, ok := profiles[env.Profile]
@@ -194,7 +219,7 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 		return CreateResult{}, err
 	}
 	if !result.Replayed {
-		s.startProvision(sess)
+		s.Kick()
 	}
 	return result, nil
 }
@@ -236,10 +261,9 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 	log := s.log.With("session", id)
 	var env api.RenderedEnvironment
 	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
-		if sess.Phase != store.PhasePending {
+		if sess.Phase != store.PhaseProvisioning {
 			return errSkip
 		}
-		sess.Phase = store.PhaseProvisioning
 		return json.Unmarshal(sess.Environment, &env)
 	})
 	if err != nil {
@@ -293,6 +317,9 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			sess.Phase, sess.EndReason, sess.FailureDetail = store.PhaseFailed, &reason, &detail
 			ended := s.now()
 			sess.EndedAt = &ended
+			if err := s.finish(context.Background(), tx, sess); err != nil {
+				return err
+			}
 			_, err := s.events.Write(context.Background(), tx, events.SessionFailed, id.String(), map[string]any{
 				"sessionId": id, "endReason": reason, "detail": detail, "labels": sess.Labels,
 			})
@@ -302,6 +329,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			log.Error("ghi FAILED", "err", err)
 		}
 		cleanup()
+		s.Kick()
 		return
 	}
 
@@ -328,6 +356,9 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 }
 
 var errSkip = errors.New("bỏ qua: pha đã thay đổi")
+
+// finish chạy trong transaction chuyển phiên sang pha kết thúc, trước khi ghi phiên.
+func (s *Service) finish(context.Context, pgx.Tx, *store.Session) error { return nil }
 
 // transition khóa dòng phiên, áp fn rồi ghi lại trong cùng transaction.
 func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, *store.Session) error) (*store.Session, error) {
@@ -363,6 +394,9 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 		if reason == api.EndReasonOUTOFMEMORY {
 			sess.OOMKilled = true
 		}
+		if err := s.finish(ctx, tx, sess); err != nil {
+			return err
+		}
 		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": now, "usedMinutes": used, "labels": sess.Labels}
 		if sess.ReadyAt != nil {
 			data["resourceUsage"] = usage(sess)
@@ -391,6 +425,7 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 			s.log.Warn("xóa môi trường", "session", id, "err", err)
 		}
 	}
+	s.Kick()
 	return sess, nil
 }
 
