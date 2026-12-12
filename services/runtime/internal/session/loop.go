@@ -88,6 +88,9 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				reason, detail := string(api.EndReasonPROVISIONFAILED), "runtime-api khởi động lại khi đang dựng môi trường"
 				now := s.now()
 				sess.Phase, sess.EndReason, sess.FailureDetail, sess.EndedAt = store.PhaseFailed, &reason, &detail, &now
+				if err := s.finish(ctx, tx, sess); err != nil {
+					return err
+				}
 				_, err := s.events.Write(ctx, tx, events.SessionFailed, sess.ID.String(), map[string]any{
 					"sessionId": sess.ID, "endReason": reason, "detail": detail, "labels": sess.Labels,
 				})

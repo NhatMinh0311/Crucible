@@ -60,6 +60,10 @@ var (
 	errIdempotencyReuse = problem.New(http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", "Khóa lặp lại an toàn đã dùng cho nội dung khác hoặc đang được xử lý")
 )
 
+func errQuota(detail string) error {
+	return problem.New(http.StatusPaymentRequired, "QUOTA_EXHAUSTED", detail)
+}
+
 // Notifier gửi khung trạng thái tới terminal đang mở của phiên.
 type Notifier interface {
 	Notify(sessionID uuid.UUID, frame any)
@@ -205,6 +209,9 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 			}
 			result.Replayed = true
 			return json.Unmarshal(prev.Response, &result.Session)
+		}
+		if err := s.checkQuota(ctx, tx, sess); err != nil {
+			return err
 		}
 		if err := store.InsertSession(ctx, tx, sess); err != nil {
 			if errors.Is(err, store.ErrActiveSessionExists) {
@@ -357,8 +364,70 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 
 var errSkip = errors.New("bỏ qua: pha đã thay đổi")
 
-// finish chạy trong transaction chuyển phiên sang pha kết thúc, trước khi ghi phiên.
-func (s *Service) finish(context.Context, pgx.Tx, *store.Session) error { return nil }
+// QuotaDefaults trả giá trị quota.default* hiện hành.
+func (s *Service) QuotaDefaults(ctx context.Context) store.QuotaDefaults {
+	v := s.settings.Get(ctx)
+	return store.QuotaDefaults{WeeklyMinutes: v.QuotaDefaultWeeklyMinutes, MaxConcurrentSessions: v.QuotaDefaultMaxConcurrent,
+		MonthlyReservationSlotHours: v.QuotaDefaultReservationSlotHrs}
+}
+
+// checkQuota tạo tài khoản nếu chưa có, khóa tài khoản gốc rồi xét hạn mức của phiên PRACTICE (BR-M1.2, BR-M1.19).
+// Phiên EXAM không bị kiểm tra giờ máy; phiên LAB_CI chỉ được ghi sổ.
+func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
+	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
+		return err
+	}
+	acct, err := store.GetQuotaAccount(ctx, tx, sess.QuotaAccountRef)
+	if err != nil {
+		return err
+	}
+	root, err := store.LockQuotaAccount(ctx, tx, acct.RootRef())
+	if err != nil {
+		return err
+	}
+	if sess.Priority != string(api.PRACTICE) {
+		return nil
+	}
+	used, err := store.UsedMinutes(ctx, tx, acct.Ref, capacity.WeekStart(sess.CreatedAt))
+	if err != nil {
+		return err
+	}
+	if used >= acct.WeeklyMinutes {
+		return errQuota(fmt.Sprintf("Tài khoản %s đã dùng %d/%d phút giờ máy của tuần", acct.Ref, used, acct.WeeklyMinutes))
+	}
+	own, err := store.ActiveSessionsOf(ctx, tx, acct.Ref, false)
+	if err != nil {
+		return err
+	}
+	if own >= acct.MaxConcurrentSessions {
+		return errQuota(fmt.Sprintf("Tài khoản %s đã có %d/%d phiên đồng thời", acct.Ref, own, acct.MaxConcurrentSessions))
+	}
+	total, err := store.ActiveSessionsOf(ctx, tx, root.Ref, true)
+	if err != nil {
+		return err
+	}
+	if total >= root.MaxConcurrentSessions {
+		return errQuota(fmt.Sprintf("Các lớp của %s đã có %d/%d phiên đồng thời", root.Ref, total, root.MaxConcurrentSessions))
+	}
+	return nil
+}
+
+// finish ghi sổ giờ máy trong transaction chuyển phiên sang pha kết thúc (BR-M1.3): số phút làm tròn lên từ readyAt
+// tới endedAt, 0 nếu chưa từng sẵn sàng, tính vào tuần chứa endedAt.
+func (s *Service) finish(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
+	ended := s.now()
+	if sess.EndedAt != nil {
+		ended = *sess.EndedAt
+	}
+	used := 0
+	if sess.ReadyAt != nil {
+		used = capacity.UsedMinutes(*sess.ReadyAt, ended)
+	}
+	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
+		return err
+	}
+	return store.InsertLedger(ctx, tx, sess.QuotaAccountRef, sess.ID, capacity.WeekStart(ended), used, sess.Priority)
+}
 
 // transition khóa dòng phiên, áp fn rồi ghi lại trong cùng transaction.
 func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, *store.Session) error) (*store.Session, error) {
