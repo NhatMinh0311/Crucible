@@ -130,6 +130,21 @@ func (d *Driver) ensureImage(ctx context.Context, ref string) (string, error) {
 	return img.ID, nil
 }
 
+// MemoryTotal trả tổng bộ nhớ của máy phiên theo docker info (CR-MOD-M1 mục 5.1).
+func (d *Driver) MemoryTotal(ctx context.Context) (int64, error) {
+	info, err := d.cli.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("đọc thông tin Docker Engine: %w", err)
+	}
+	return info.Info.MemTotal, nil
+}
+
+// Pull kéo image lên máy phiên nếu chưa có (ADR-0007).
+func (d *Driver) Pull(ctx context.Context, image string) error {
+	_, err := d.ensureImage(ctx, image)
+	return err
+}
+
 // ensureTools chép bộ công cụ từ image vào một volume (một lần cho mỗi phiên bản image) để gắn chỉ đọc vào phiên.
 func (d *Driver) ensureTools(ctx context.Context) (string, error) {
 	d.toolsMu.Lock()
