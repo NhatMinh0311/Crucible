@@ -114,13 +114,36 @@ jobs:
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Kiểm thử crucible-relay của image bộ công cụ
+        working-directory: images/crucible-tools/relay
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./... && go test -race -count=1 ./...
       - name: Build image bộ công cụ và image nền bài lab
         working-directory: .
         run: |
-          docker build -t ghcr.io/crucible-project/crucible/tools:1.0.0 images/crucible-tools
+          docker build -t ghcr.io/crucible-project/crucible/tools:1.1.0 images/crucible-tools
           docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
       - name: Kiểm thử (PostgreSQL, RabbitMQ qua Testcontainers; Docker Engine của runner)
         run: go test -race -count=1 -timeout 15m ./...
+      - name: Cài gVisor cho Docker của runner (tham số runtime như infra/cloud-init/cr-lab.yaml)
+        working-directory: .
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q runsc
+          f=/etc/docker/daemon.json
+          [ -s "$f" ] || echo '{}' | sudo tee "$f" > /dev/null
+          sudo jq '.runtimes.runsc = {"path": "/usr/bin/runsc", "runtimeArgs": ["--platform=systrap", "--overlay2=root:self,size=1g"]}' "$f" \
+            | sudo tee "$f.new" > /dev/null && sudo mv "$f.new" "$f"
+          sudo systemctl restart docker
+          runsc --version
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+      - name: Kiểm thử trình điều khiển với gVisor (spec 005, SC-003)
+        env:
+          TEST_SESSION_RUNTIME: runsc
+        run: go test -race -count=1 -timeout 10m ./internal/driver/...
 
   content:
     name: content

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-05 |
-| Phiên bản | 1.2 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.3 |
+| Ngày ban hành | 11/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc, CR-DOC-03 Hợp đồng, CR-DOC-04 Vận hành, ADR-0003, ADR-0004, ADR-0011, ADR-0016 |
 
 ## 1. Phạm vi
@@ -69,7 +69,7 @@ flowchart LR
 |---|---|---|
 | T1 | Thoát container, chiếm máy phiên | gVisor: lời gọi hệ thống được xử lý bởi nhân riêng trong không gian người dùng; `runsc` là runtime mặc định của Docker trên `cr-lab` (ADR-0003); không `privileged`, không thêm capability ngoài mặc định trừ `NET_ADMIN` cho bài lab khai báo (ADR-0016; capability chỉ có hiệu lực với nhân của sandbox), `no-new-privileges`, seccomp mặc định; không gắn thư mục của máy, không dùng mạng hay không gian tiến trình của máy. Thoát được khỏi gVisor chỉ chạm tới `cr-lab`, máy không chứa dữ liệu của nền tảng |
 | T2 | Điều khiển Docker Engine từ trong môi trường | Không gắn socket Docker vào container; Docker Engine trên `cr-lab` không mở cổng TCP; khóa SSH của `runtime-api` chỉ nằm trên `cr-server`, khai báo trong `authorized_keys` của `cr-lab` với `restrict` và `command="docker system dial-stdio"` |
-| T3 | Truy cập dịch vụ nền tảng, phiên khác, chính máy phiên | Phiên `network: none` không có mạng; phiên `network: mirror` dùng mạng Docker `internal` riêng chỉ có thêm máy chủ gói nội bộ (cổng 3142); `ufw` trên `cr-lab` chặn mọi kết nối vào máy, kể cả từ mạng của phiên. Máy chủ gói không được dùng làm proxy ra Internet: chỉ phục vụ các kho gói đã khai báo (`ForceManaged: 1`), không chuyển tiếp yêu cầu `CONNECT` (`PassThroughPattern` không khớp địa chỉ nào) |
+| T3 | Truy cập dịch vụ nền tảng, phiên khác, chính máy phiên | Phiên `network: none` không có mạng; phiên `network: mirror` dùng mạng Docker `internal` riêng chỉ có thêm bộ chuyển tiếp của chính phiên đó (chạy gVisor, chỉ chuyển cổng 3142 tới máy chủ gói nội bộ); `ufw` trên `cr-lab` chặn mọi kết nối vào máy, kể cả từ mạng của phiên. Máy chủ gói không được dùng làm proxy ra Internet: chỉ phục vụ các kho gói đã khai báo (`ForceManaged: 1`), không chuyển tiếp yêu cầu `CONNECT` (`PassThroughPattern` không khớp địa chỉ nào) |
 | T4 | Chiếm tài nguyên (fork bomb, đầy bộ nhớ, đầy đĩa) | Giới hạn bộ nhớ, CPU theo mức tài nguyên và 512 tiến trình cho mỗi container (CR-DOC-04 mục 3.4); vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox của phiên đó, không ảnh hưởng phiên khác; lớp ghi của hệ thống tệp gốc giới hạn 1 GiB mỗi phiên (`--overlay2=root:self,size=1g`), ghi vượt mức nhận lỗi hết chỗ, phiên vẫn chạy; dữ liệu của container nằm trên đĩa riêng tại `/var/lib/containerd`, cảnh báo khi đĩa dùng trên 85% (S1) |
 | T4a | Dùng CPU kéo dài (đào tiền ảo, vòng lặp vô hạn) làm chậm phiên khác trên cùng máy phiên | Không có đường ra Internet nên không gửi được kết quả đào tới bên ngoài (T3, T5); giám sát CPU theo phiên: phiên luyện tập bị cảnh báo rồi kết thúc, phiên thi được báo giám thị, mọi lần phát hiện được ghi nhận (CR-MOD-M1 BR-M1.22–BR-M1.25) |
 | T5 | Tấn công từ chối dịch vụ ra ngoài Internet | Mặc định không có đường ra Internet |
@@ -150,7 +150,7 @@ kiểm chứng Q6.
 | Học viên làm giả trạng thái mà lệnh kiểm tra quan sát (ví dụ chạy một tiến trình tự viết trả về đúng nội dung) | Trạng thái quan sát được là trạng thái thực của môi trường; bản ghi phiên cho phép giảng viên phát hiện khi cần |
 | Dòng lệnh tái dựng từ luồng nhập có thể sai lệch (phím mũi tên, tự hoàn thành) | Chỉ dùng làm tín hiệu cho giảng viên |
 | Toàn bộ hệ thống trên một máy vật lý | CR-DOC-02 mục 11 |
-| Máy chủ gói nội bộ nối vào mạng của mọi phiên `mirror` | Máy chủ gói chạy trong gVisor, chỉ phục vụ kho gói đã khai báo, không chuyển tiếp gói giữa các mạng; chiếm được nó vẫn cần thoát khỏi gVisor để vượt ra ngoài |
+| Bộ chuyển tiếp của các phiên `mirror` và máy chủ gói nội bộ cùng nằm trong mạng `crucible-mirror-net` | Học viên chỉ chạm tới bộ chuyển tiếp của phiên mình; bộ chuyển tiếp chạy gVisor, không quyền root, không capability, hệ thống tệp chỉ đọc và chỉ chép byte tới một địa chỉ cố định. Máy chủ gói chạy trong gVisor, chỉ phục vụ kho gói đã khai báo, không chuyển tiếp gói giữa các mạng. Tới được bộ chuyển tiếp của phiên khác cần chiếm bộ chuyển tiếp của mình trước; thoát ra máy phiên vẫn cần thoát khỏi gVisor |
 | Quyền điều khiển Docker của `runtime-api` tương đương root trên `cr-lab` | Không có lớp chính sách độc lập như admission của Kubernetes; giảm thiểu bằng T19 và cấu hình ở tầng Docker Engine (mục 5) |
 
 ## Lịch sử thay đổi
@@ -160,3 +160,4 @@ kiểm chứng Q6.
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 27/10/2026 | Kết quả thử nghiệm S1: giới hạn lớp ghi cho T4, phạm vi của `default-runtime` |
 | 1.2 | 09/12/2026 | Kết quả thử nghiệm S4: I12 bỏ bước xóa quy tắc tường lửa vì `iptables` không chạy trong gVisor với cấu hình hiện tại |
+| 1.3 | 11/12/2026 | Hiện thực gVisor (#13): phiên `mirror` tới máy chủ gói qua bộ chuyển tiếp chạy gVisor riêng của phiên vì gVisor không nhận mạng nối vào sandbox đang chạy; cập nhật T3 và bảng rủi ro còn lại |

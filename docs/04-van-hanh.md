@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.3 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.4 |
+| Ngày ban hành | 11/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
 ## 1. Phạm vi
@@ -122,7 +122,7 @@ Mọi dịch vụ chạy trong một dự án Docker Compose `crucible` (`deploy
 | Tác vụ | `backup` (sao lưu theo lịch, mục 8) |
 
 Trên `cr-lab`, ngoài container phiên chỉ có `crucible-mirror` (apt-cacher-ng chỉ phục vụ kho gói đã khai báo, không
-chuyển tiếp `CONNECT`; CR-DOC-05 T3) và `node-exporter`.
+chuyển tiếp `CONNECT`; CR-DOC-05 T3), bộ chuyển tiếp của từng phiên `mirror` (CR-MOD-M1 mục 3.2) và `node-exporter`.
 
 ## 4. Máy của thành viên
 
@@ -322,3 +322,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.1 | 27/10/2026 | Kết quả thử nghiệm S1: đĩa riêng của `cr-lab` gắn tại `/var/lib/containerd` (60 GB), giới hạn lớp ghi 1 GiB mỗi phiên, đường dẫn `runsc`, script `destroy-vms.sh`, khóa máy của `cr-lab` |
 | 1.2 | 28/10/2026 | Cách đếm tác vụ của `PidsLimit` và tiến trình khởi tạo của container phiên |
 | 1.3 | 09/12/2026 | Kết quả thử nghiệm S4: số tiến trình tương ứng với `PidsLimit` dưới gVisor, hành vi khi chạm giới hạn |
+| 1.4 | 11/12/2026 | Mục 3: bộ chuyển tiếp của phiên `mirror` trên `cr-lab` |

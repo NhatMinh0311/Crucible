@@ -394,6 +394,29 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 49 | Hiện thực Issue #41 (Lộ trình luyện tập, điều kiện tiên quyết, bắt đầu bài qua `content-api`) trên nhánh `feat/m3-lo-trinh` và rà soát theo chuẩn review PR #56 trước khi mở PR | Soạn `specs/004-m3-lo-trinh/` (`spec.md`, `plan.md`, `tasks.md`); tạo `V3__learning_paths_and_attempts.sql`; mở rộng `openapi.yaml` thêm tag `learning-paths`; hiện thực `LearningPathService` (`BR-M3.01`, `AC-L1.1`, khóa dòng `FOR UPDATE`, bảo toàn `id` chặng khi cập nhật/đổi thứ tự, gọi `AttemptsApi.createAttempt`), `ContentEventHandlerService`, `ContentEventsListener` (`InboxGuard`), `LearningPathController`, giao diện `LearningPathTab` (kèm `ProblemAlert`, quyền xem tiến độ cho trợ giảng, sắp xếp chặng), kiểm thử `LearningPathTab.test.tsx` và kiểm thử tích hợp `LearningPathIntegrationTest` (Testcontainers PostgreSQL 18.6 & RabbitMQ 4.3) | Trưởng nhóm gửi nhận xét PR #57 gồm 3 điểm cần sửa và 6 khuyến nghị |
 | 50 | Gửi nhận xét review PR #57 (9 điểm: đếm `steps_passed` theo `stepId` JSONB, chặn `ADMIN` tạo lượt luyện tập, từ chối 422 bài lab không tồn tại/tách gọi M2 ngoài transaction, chuyển tiếp `Idempotency-Key`, không đoán mã lỗi M2 thiếu `code`, ghi `WARN` kèm `attemptId` để đối soát, ẩn tiến độ lớp với sinh viên, kiểm tra `minScore <= maxScore`, không sinh UUID giả khi thiếu `attemptId`) | Rebase `feat/m3-lo-trinh` lên `origin/main` sau PR #58; bổ sung cột `step_results JSONB` vào `V3__learning_paths_and_attempts.sql` và `LearningAttemptEntity`; cập nhật `openapi.yaml`, `ContentEventHandlerService`, `LearningPathService`, `LearningPathController`, `learningPathApi.ts`, `LearningPathTab.tsx` và bổ sung bộ kiểm thử đơn vị, tích hợp và Vitest phủ đủ 9 điểm nhận xét | Đạt toàn bộ kiểm thử cục bộ, sẵn sàng đẩy cập nhật PR #57 |
 
+### 7.4. M1: phiên chạy bằng gVisor (Issue #13)
+
+- **Yêu cầu:** `specs/005-runtime-gvisor/`; CR-MOD-M1 mục 3, 5.3, 6; BR-M1.15, BR-M1.29, BR-M1.30; thử nghiệm S1, S4.
+- **Phạm vi mã:** `services/runtime`, `images/crucible-mirror`, `.github/workflows/ci.yml`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Giao việc | Giao công cụ viết toàn bộ mã M1 còn lại, thành viên đọc và học theo sau; chọn làm #13 trước | TV-QĐ |
+| Điểm làm rõ | Chọn đưa image `crucible-mirror` vào #13 (chạy trên `cr-lab` ở #15); chọn chạy kiểm thử `runsc` trong CI cộng thủ công trên `cr-lab` | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` trước khi viết mã | TV-QĐ |
+| Kiểm chứng trên máy phiên | Yêu cầu bật máy ảo `cr-lab` để kiểm chứng ngay thay vì chờ #15; chọn bộ chuyển tiếp chạy gVisor cho mỗi phiên `mirror` khi máy chủ gói không nối động được vào mạng phiên; giao công cụ tự quyết các vấn đề kỹ thuật còn lại | TV-QĐ |
+| Đặc tả | Soạn spec, plan, tasks; phát hiện BR-M1.29 dùng lý do `PROVISION_TIMEOUT` không có trong hợp đồng và `invalidCommand` chưa được hiện thực | AI-TH |
+| Mã | Kết nối SSH qua `docker system dial-stdio`; `SESSION_RUNTIME`, chi phí sandbox; ghi tệp qua exec `tar`; lớp bọc `setup` và lớp bọc dọn nhóm tiến trình; `invalidCommand`; terminal qua `script -qc`; mạng `internal` của phiên `mirror`; image `crucible-mirror` | AI-TH |
+| Kiểm thử | Ca theo FR-001, BR-M1.15, BR-M1.29, BR-M1.30, FR-008, FR-009, I4, I5; kiểm thử SSH bằng lệnh `ssh` giả; khóa tệp giữa gói kiểm thử trình điều khiển và e2e; bước CI cài gVisor | AI-TH |
+| Kiểm chứng trên `cr-lab` | Chạy kiểm thử trình điều khiển qua SSH thật với `runsc`, kiểm thử xuất bản 4 bài mẫu × 5 seed, I5, I6, I11, I13 với máy chủ gói thật; tìm và sửa: DNS nhúng không chạy dưới gVisor, mạng không nối được vào sandbox đang chạy, `nc` chuyển tiếp chậm (viết `crucible-relay`, image bộ công cụ 1.1.0), `timeout` của BusyBox để lại tiến trình mang nguyên script (viết lớp bọc exec tự canh thời hạn) | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 51 | Giao viết mã M1, bắt đầu #13; trả lời hai điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T020 trên nhánh `feat/m1-gvisor`, mỗi việc một commit, kiểm thử viết trước. Tìm ra nguyên nhân ca D10 chập chờn: `runtime-api` trong e2e đối soát và xóa container của kiểm thử trình điều khiển chạy song song | Bật `cr-lab` để kiểm chứng ngay; chọn bộ chuyển tiếp gVisor cho phiên `mirror`; giao tự quyết phần kỹ thuật còn lại. Kiểm chứng trên `cr-lab` đạt toàn bộ sau năm lần sửa; chờ CI và review pull request |
+
+Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả, yêu cầu kiểm chứng trên máy
+phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc tả, mã, kiểm thử, kiểm chứng, tài liệu).
+
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
@@ -421,3 +444,4 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 1.20 | 26/11/2026 | Giai đoạn 5, vòng 44–46: Hiện thực và hiệu đính Quản lý lớp học, hạn mức lớp, nhập CSV theo nhận xét PR vòng 1 và vòng 2 (Issue #40) |
 | 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
 | 1.22 | 10/12/2026 | Giai đoạn 5, vòng 48–50: Hoàn tất PR #56 (Issue #40) và hiện thực, hiệu đính Lộ trình luyện tập theo nhận xét PR #57 (Issue #41) |
+| 1.23 | 11/12/2026 | Giai đoạn 5, vòng 51: M1 phiên chạy bằng gVisor (Issue #13) |
