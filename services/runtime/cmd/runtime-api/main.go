@@ -20,6 +20,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
@@ -84,7 +85,10 @@ func run(log *slog.Logger) error {
 	sessions.SetNotifier(term)
 
 	quotas := &quota.Service{Store: st, Sessions: sessions}
-	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, Quotas: quotas, TerminalURL: cfg.TerminalPublicURL}, httpapi.Options{
+	reservations := &reservation.Service{Store: st, Sessions: sessions, Driver: drv, ImagePrefixes: cfg.ImagePrefixes,
+		AllowedCapabilities: cfg.AllowedCapabilities, Log: log}
+	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, Quotas: quotas, Reservations: reservations,
+		TerminalURL: cfg.TerminalPublicURL}, httpapi.Options{
 		Authenticate: auth.Middleware(auth.NewVerifier(ctx, cfg.OIDCIssuer, cfg.OIDCJWKSURL, cfg.OIDCAudience)),
 		Terminal:     term,
 		Log:          log,

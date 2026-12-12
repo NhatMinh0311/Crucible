@@ -11,6 +11,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/auth"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
@@ -18,9 +19,11 @@ import (
 // Server hiện thực các operation đã có; operation khác trả 501 qua Unimplemented.
 type Server struct {
 	Unimplemented
-	Sessions    *session.Service
-	Quotas      *quota.Service
-	TerminalURL string
+	Sessions *session.Service
+	Quotas   *quota.Service
+	// Reservations hiện thực đặt trước và sức chứa.
+	Reservations *reservation.Service
+	TerminalURL  string
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

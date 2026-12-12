@@ -20,6 +20,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/fake"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
@@ -48,6 +49,8 @@ type harness struct {
 	drv   *fake.Driver
 	svc   *session.Service
 	clock *clock
+	// reservations cho phép kiểm thử đổi cấu hình của bản cài đặt.
+	reservations *reservation.Service
 }
 
 func testAuth(next http.Handler) http.Handler {
@@ -71,7 +74,10 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 		AllowedCapabilities: []string{"NET_ADMIN"}, Costs: capacity.Costs{Overhead: 64 << 20}, Now: clk.now,
 	})
 	quotas := &quota.Service{Store: st, Sessions: svc, Now: clk.now}
-	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: svc, Quotas: quotas}, httpapi.Options{Authenticate: testAuth})
+	reservations := &reservation.Service{Store: st, Sessions: svc, Driver: drv, ImagePrefixes: []string{"img/"},
+		AllowedCapabilities: []string{"NET_ADMIN"}, Now: clk.now}
+	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: svc, Quotas: quotas, Reservations: reservations},
+		httpapi.Options{Authenticate: testAuth})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +92,7 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 		svc.Wait()
 		st.Close()
 	})
-	return &harness{t: t, srv: srv, store: st, drv: drv, svc: svc, clock: clk}
+	return &harness{t: t, srv: srv, store: st, drv: drv, svc: svc, clock: clk, reservations: reservations}
 }
 
 func (h *harness) do(c caller, method, path string, body any, headers ...string) (int, map[string]any) {

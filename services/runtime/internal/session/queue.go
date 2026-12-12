@@ -13,6 +13,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
@@ -42,6 +43,9 @@ func (s *Service) Available() int64 {
 	}
 	return max(0, total-s.opts.LabReservedMemory)
 }
+
+// Settings trả tham số nghiệp vụ hiện hành.
+func (s *Service) Settings(ctx context.Context) settings.Values { return s.settings.Get(ctx) }
 
 // Costs trả bảng chi phí của bản cài đặt.
 func (s *Service) Costs() capacity.Costs { return s.costs }
