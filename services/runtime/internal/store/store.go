@@ -80,6 +80,11 @@ type Session struct {
 	MemoryPeakBytes     *int64
 	MemoryLimitBytes    int64
 	OOMKilled           bool
+	AdmittedAt          *time.Time
+	// CapacityBytes là chi phí bộ nhớ chốt lúc cấp phiên (specs/006 plan mục 5.1).
+	CapacityBytes int64
+	// ReservedSlot: phiên được cấp vào chỗ đặt trước (BR-M1.6).
+	ReservedSlot bool
 }
 
 // Store bọc pool kết nối PostgreSQL.
@@ -108,6 +113,10 @@ func Open(ctx context.Context, url string) (*Store, error) {
 func (s *Store) Close() { s.Pool.Close() }
 
 func migrateUp(pool *pgxpool.Pool) error {
+	return withMigrate(pool, func(m *migrate.Migrate) error { return m.Up() })
+}
+
+func withMigrate(pool *pgxpool.Pool, fn func(*migrate.Migrate) error) error {
 	src, err := iofs.New(migrations, "migrations")
 	if err != nil {
 		return fmt.Errorf("migration: %w", err)
@@ -124,7 +133,7 @@ func migrateUp(pool *pgxpool.Pool) error {
 	}
 	// Close trả kết nối mà driver migration giữ để khóa; không gọi thì pool không đóng được.
 	defer m.Close()
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+	if err := fn(m); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migration: %w", err)
 	}
 	return nil
@@ -138,7 +147,8 @@ func (s *Store) InTx(ctx context.Context, fn func(pgx.Tx) error) error {
 const sessionColumns = `id, owner_user_id, priority, profile, image, quota_account_ref, reservation_ref, record_input,
 	labels, environment, phase, end_reason, failure_detail, created_at, ready_at, expires_at, ended_at, ttl_minutes,
 	idle_minutes, max_extension_minutes, extension_minutes, last_activity_at, idle_warned_at, expiring_notified,
-	used_minutes, container_id, memory_peak_bytes, memory_limit_bytes, oom_killed`
+	used_minutes, container_id, memory_peak_bytes, memory_limit_bytes, oom_killed, admitted_at, capacity_bytes,
+	reserved_slot`
 
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
@@ -147,7 +157,7 @@ func scanSession(row pgx.Row) (*Session, error) {
 		&s.RecordInput, &labels, &s.Environment, &s.Phase, &s.EndReason, &s.FailureDetail, &s.CreatedAt, &s.ReadyAt,
 		&s.ExpiresAt, &s.EndedAt, &s.TTLMinutes, &s.IdleMinutes, &s.MaxExtensionMinutes, &s.ExtensionMinutes,
 		&s.LastActivityAt, &s.IdleWarnedAt, &s.ExpiringNotified, &s.UsedMinutes, &s.ContainerID, &s.MemoryPeakBytes,
-		&s.MemoryLimitBytes, &s.OOMKilled)
+		&s.MemoryLimitBytes, &s.OOMKilled, &s.AdmittedAt, &s.CapacityBytes, &s.ReservedSlot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -220,11 +230,12 @@ func ListActiveSessions(ctx context.Context, q Querier) ([]*Session, error) {
 func UpdateSession(ctx context.Context, q Querier, s *Session) error {
 	tag, err := q.Exec(ctx, `UPDATE sessions SET phase = $2, end_reason = $3, failure_detail = $4, ready_at = $5,
 		expires_at = $6, ended_at = $7, extension_minutes = $8, last_activity_at = $9, idle_warned_at = $10,
-		expiring_notified = $11, used_minutes = $12, container_id = $13, memory_peak_bytes = $14, oom_killed = $15
+		expiring_notified = $11, used_minutes = $12, container_id = $13, memory_peak_bytes = $14, oom_killed = $15,
+		admitted_at = $16, capacity_bytes = $17, reserved_slot = $18
 		WHERE id = $1`,
 		s.ID, s.Phase, s.EndReason, s.FailureDetail, s.ReadyAt, s.ExpiresAt, s.EndedAt, s.ExtensionMinutes,
 		s.LastActivityAt, s.IdleWarnedAt, s.ExpiringNotified, s.UsedMinutes, s.ContainerID, s.MemoryPeakBytes,
-		s.OOMKilled)
+		s.OOMKilled, s.AdmittedAt, s.CapacityBytes, s.ReservedSlot)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
