@@ -115,8 +115,10 @@ tài khoản gốc bằng `FOR UPDATE` như BR-M1.18 đã ghi.
 
 - Hàng đợi quorum `runtime.events` gắn `content.lab.published`, `learning.exam.closed`; hàng đợi `runtime.events.dlq`.
 - Xử lý thành công: ghi `crucible_inbox` và `crucible_inbox_sequence` trong cùng transaction rồi `ack`.
-- Lỗi: giữ tin, chờ theo lần giao (`x-delivery-count`) 1, 5, 30, 120, 600 giây rồi `nack` để giao lại; lần thứ 6 thì
-  `nack` không giao lại để tin sang DLQ qua `x-dead-letter-exchange`. `prefetch` 16 để tin lỗi không chặn tin khác.
+- Lỗi: giữ tin, chờ theo số lần đã thử lại 1, 5, 30, 120, 600 giây rồi phát lại tin vào hàng đợi kèm header
+  `x-crucible-retry` và xác nhận tin cũ; lần thứ 6 thì `nack` không giao lại để tin sang DLQ qua
+  `x-dead-letter-exchange`. `prefetch` 16 để tin lỗi không chặn tin khác. (Kế hoạch ban đầu dùng `x-delivery-count`, nhưng
+  hàng đợi quorum của RabbitMQ 4 không tăng giá trị này khi `nack` kèm giao lại; xem tasks.md mục Kết quả.)
 - Kéo image chạy trong goroutine riêng, tối đa 2 image cùng lúc; lỗi chỉ ghi nhật ký (sự kiện đã xử lý xong).
 
 ### 5.7. Tham số

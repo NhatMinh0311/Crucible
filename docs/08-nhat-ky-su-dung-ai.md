@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.21 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.24 |
+| Ngày ban hành | 12/12/2026 |
 
 ## 1. Mục đích
 
@@ -417,6 +417,28 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả, yêu cầu kiểm chứng trên máy
 phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc tả, mã, kiểm thử, kiểm chứng, tài liệu).
 
+### 7.5. M1: hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21)
+
+- **Yêu cầu:** `specs/006-runtime-hang-doi-han-muc/`; CR-MOD-M1 mục 5.1, 5.2, 7, 8, 10; BR-M1.2–BR-M1.8,
+  BR-M1.18–BR-M1.21, BR-M1.28, BR-M1.32; AC-R2.1–AC-R2.8, AC-L2.1, AC-L2.13.
+- **Phạm vi mã:** `services/runtime`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Thứ tự việc | Chọn làm #19 cùng #21 sau #13; nhờ thêm người review PR #60 | TV-QĐ |
+| Điểm làm rõ | Tài khoản hạn mức chưa có được tự tạo với giá trị mặc định; chỗ đặt trước tính chi phí bộ chuyển tiếp `mirror`; cấp phiên xét đặt trước sắp giữ chỗ trong thời gian dự kiến của phiên | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` cùng sáu quyết định kỹ thuật của công cụ trước khi viết mã | TV-QĐ |
+| Đặc tả | Soạn spec, plan, tasks; phát hiện các điểm tài liệu chưa trả lời (tài khoản chưa tồn tại, chi phí bộ chuyển tiếp, phiên luyện tập chồng khung giữ chỗ) và khóa dòng không chặn được đặt trước mới | AI-TH |
+| Mã | Gói `capacity` (chi phí, dòng thời gian, quyết định cấp phiên, tìm khung giờ); vòng xếp hàng; hạn mức và sổ giờ máy; tài khoản hạn mức phân cấp; đặt trước và sức chứa; nhận sự kiện với thử lại và DLQ; trình điều khiển giả | AI-TH |
+| Kiểm thử | Đơn vị cho `capacity`; tích hợp với CSDL thật và trình điều khiển giả cho hàng đợi, hạn mức, đặt trước qua HTTP; tích hợp với RabbitMQ cho bộ nhận sự kiện; kiểm thử tải SC-002, SC-004 | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 52 | Hỏi các đầu việc còn lại và tiến độ của M1; chọn làm #19, #21; trả lời ba điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T025 trên nhánh `feat/m1-hang-doi-han-muc`, mỗi nhóm việc một commit, kiểm thử viết trước. Phát hiện hàng đợi quorum của RabbitMQ 4 không tăng `x-delivery-count` khi trả tin để giao lại, chuyển sang tự đếm số lần thử lại | Chờ CI và review pull request |
+
+Ước lượng đóng góp: thành viên khoảng 10% (chọn thứ tự việc, trả lời điểm làm rõ, duyệt đặc tả), công cụ khoảng 90%
+(đặc tả, mã, kiểm thử, tài liệu).
+
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
@@ -445,3 +467,4 @@ phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc t�
 | 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
 | 1.22 | 10/12/2026 | Giai đoạn 5, vòng 48–50: Hoàn tất PR #56 (Issue #40) và hiện thực, hiệu đính Lộ trình luyện tập theo nhận xét PR #57 (Issue #41) |
 | 1.23 | 11/12/2026 | Giai đoạn 5, vòng 51: M1 phiên chạy bằng gVisor (Issue #13) |
+| 1.24 | 12/12/2026 | Giai đoạn 5, vòng 52: M1 hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21) |
