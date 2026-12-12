@@ -321,6 +321,7 @@ func (s *Store) Cleanup(ctx context.Context) error {
 		`DELETE FROM terminal_tickets WHERE expires_at < now() - interval '1 hour'`,
 		`DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'`,
 		`DELETE FROM crucible_outbox WHERE sent_at < now() - interval '7 days'`,
+		`DELETE FROM crucible_inbox WHERE processed_at < now() - interval '7 days'`,
 	} {
 		if _, err := s.Pool.Exec(ctx, q); err != nil {
 			return fmt.Errorf("dọn bảng: %w", err)

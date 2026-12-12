@@ -22,6 +22,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -418,4 +419,41 @@ func (s *Service) Prepull(images ...string) { s.prepull(images) }
 func toAPI(r *store.Reservation, inUse int) api.Reservation {
 	return api.Reservation{Id: r.ID, ReservationRef: r.Ref, QuotaAccountRef: r.QuotaAccountRef, Profile: api.Profile(r.Profile),
 		Slots: r.Slots, SlotsInUse: inUse, SlotHours: float32(r.SlotHours), StartsAt: r.StartsAt.UTC(), EndsAt: r.EndsAt.UTC()}
+}
+
+// Handlers trả bộ xử lý các sự kiện M1 nhận (CR-MOD-M1 mục 8).
+func (s *Service) Handlers() map[string]events.Handler {
+	return map[string]events.Handler{
+		// Kéo sẵn image của bài lab vừa xuất bản (R06, ADR-0007); kéo chạy nền nên sự kiện xử lý xong ngay.
+		events.LabPublished: func(_ context.Context, _ pgx.Tx, e events.Incoming) error {
+			var data struct {
+				Image string `json:"image"`
+			}
+			if err := json.Unmarshal(e.Data, &data); err != nil || data.Image == "" {
+				s.log().Warn("content.lab.published thiếu image", "event", e.ID)
+				return nil
+			}
+			if !slices.ContainsFunc(s.ImagePrefixes, func(p string) bool { return strings.HasPrefix(data.Image, p) }) {
+				s.log().Warn("không kéo image ngoài danh sách cho phép", "image", data.Image)
+				return nil
+			}
+			s.prepull([]string{data.Image})
+			return nil
+		},
+		// Kỳ thi đóng: thôi giữ chỗ, ngân sách không hoàn lại (BR-M1.20).
+		events.ExamClosed: func(ctx context.Context, tx pgx.Tx, e events.Incoming) error {
+			var data struct {
+				ReservationRef string    `json:"reservationRef"`
+				ClosedAt       time.Time `json:"closedAt"`
+			}
+			if err := json.Unmarshal(e.Data, &data); err != nil || data.ReservationRef == "" {
+				s.log().Warn("learning.exam.closed thiếu reservationRef", "event", e.ID)
+				return nil
+			}
+			if data.ClosedAt.IsZero() {
+				data.ClosedAt = e.Time
+			}
+			return s.CloseByRef(ctx, tx, data.ReservationRef, data.ClosedAt)
+		},
+	}
 }
