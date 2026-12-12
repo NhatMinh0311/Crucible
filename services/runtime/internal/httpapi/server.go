@@ -82,13 +82,17 @@ func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequest
 	return api.CreateSession202JSONResponse{Body: res.Session, Headers: api.CreateSession202ResponseHeaders{Location: &loc}}, nil
 }
 
-// GetSession đọc phiên: chủ phiên hoặc scope runtime.sessions.read.
+// GetSession đọc phiên: chủ phiên hoặc scope runtime.sessions.read; phiên đang chờ có vị trí hàng đợi (R04).
 func (s *Server) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
 	sess, _, err := s.readable(ctx, req.SessionId, auth.ScopeSessionsRead, auth.ScopeSessionsWrite)
 	if err != nil {
 		return nil, err
 	}
-	return api.GetSession200JSONResponse(session.ToAPI(sess)), nil
+	view, err := s.Sessions.View(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetSession200JSONResponse(view), nil
 }
 
 // ExtendSession gia hạn phiên: chủ phiên hoặc scope runtime.sessions.write (BR-M1.10).
