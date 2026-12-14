@@ -260,7 +260,7 @@ func TestReservations(t *testing.T) {
 		h.mustReserve(reservationBody("exam:w", "class:w", 8, start, 3*time.Hour))
 		q := "?profile=small&from=" + start.UTC().Format(time.RFC3339) + "&to=" + start.Add(time.Hour).UTC().Format(time.RFC3339)
 		code, c := h.do(learning, http.MethodGet, "/v1/capacity"+q, nil)
-		if code != http.StatusOK || num(c, "totalSlots") != 10 || num(c, "reservedSlots") != 8 || num(c, "availableSlots") != 0 {
+		if code != http.StatusOK || num(c, "totalSlots") != 10 || num(c, "reservedSlots") != 8 || num(c, "availableSlots") != 2 {
 			t.Fatalf("%d %v", code, c)
 		}
 		wq := "?profile=small&slots=5&durationMinutes=60&limit=2&from=" + start.UTC().Format(time.RFC3339)

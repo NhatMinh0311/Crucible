@@ -345,7 +345,8 @@ func (s *Service) CloseByRef(ctx context.Context, q store.Querier, ref string, c
 	return err
 }
 
-// Capacity trả sức chứa của profile trong khung [from, to) (spec 006 FR-016).
+// Capacity trả sức chứa của profile trong khung [from, to) (spec 006 FR-016): availableSlots là sức chứa trừ chỗ đặt
+// trước chồng lấn, tức phần dành cho phiên không thuộc đặt trước (M3 dùng để cảnh báo tải luyện tập, AC-L1.6).
 func (s *Service) Capacity(ctx context.Context, profile string, from, to time.Time) (total, reserved, available int, err error) {
 	cost := s.Sessions.Costs().Slot(profile)
 	if !from.Before(to) {
@@ -358,7 +359,7 @@ func (s *Service) Capacity(ctx context.Context, profile string, from, to time.Ti
 	lead := s.Sessions.Settings(ctx).ReservationLead
 	total = int(s.Sessions.Available() / cost)
 	reserved = int(math.Ceil(float64(capacity.MaxOverlap(holds, from.Add(-lead), to)) / float64(cost)))
-	available = s.reservable(ctx, holds, profile, from, to)
+	available = max(0, total-reserved)
 	return total, reserved, available, nil
 }
 

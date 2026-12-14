@@ -145,7 +145,8 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 - Sức chứa của một mức tài nguyên = bộ nhớ dành cho phiên / chi phí chỗ của mức đó; bằng 0 khi máy phiên mất kết nối
   (BR-M1.11). Chưa đọc được `docker info` lần nào thì không cấp phiên.
 - `GET /v1/capacity` trả `totalSlots` = sức chứa, `reservedSlots` = số chỗ đặt trước lớn nhất cùng lúc trong khung giữ
-  chỗ của khung hỏi, `availableSlots` = số chỗ còn đặt trước được theo BR-M1.7.
+  chỗ của khung hỏi, `availableSlots` = `totalSlots` − `reservedSlots`, tức sức chứa trừ chỗ đặt trước chồng lấn khung giờ
+  hỏi (M3 dùng để cảnh báo tải luyện tập). Số chỗ còn đặt trước được theo BR-M1.7 trả trong lỗi đặt trước dưới đây.
 - Đặt trước bị từ chối trả `capacity.requiredSlots` và `capacity.availableSlots`, trong đó số chỗ còn là phần có thể đặt
   trước theo BR-M1.7 sau khi trừ các đặt trước chồng lấn.
 - `GET /v1/capacity/windows` duyệt các mốc bắt đầu cách nhau 30 phút từ `from`, bỏ mốc làm khung giờ vượt ra ngoài

@@ -72,6 +72,9 @@ Sai khác so với kế hoạch:
 - Hàng đợi quorum của RabbitMQ 4.3 không tăng `x-delivery-count` khi tin được `nack` kèm giao lại, nên số lần thử lại
   luôn đọc là 0 và tin không bao giờ sang DLQ. Bộ nhận tự đếm bằng header `x-crucible-retry` khi phát lại tin (plan mục
   5.6, CR-MOD-M1 mục 8).
+- `getCapacity.availableSlots` ban đầu được hiện thực là số chỗ còn đặt trước được (đã nhân `maxCapacityRatio`), lệch với
+  CR-MOD-M1 mục 5.1 đã duyệt ("sức chứa trừ chỗ đặt trước chồng lấn") mà M3 dùng để cảnh báo tải luyện tập (PR #61). Đã
+  sửa theo tài liệu: `availableSlots` = `totalSlots` − `reservedSlots`.
 - Kiểm thử e2e trước đây dùng `getCapacity` làm ví dụ operation trả 501; nay dùng `listSettings` (#20).
 - FR-010 được viết lại theo cách hiện thực: scope `runtime.quota.write` không ghi tài khoản đang có tài khoản con, và tài
   khoản cha phải là tài khoản gốc.
