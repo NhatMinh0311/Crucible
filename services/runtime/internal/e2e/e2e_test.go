@@ -345,6 +345,9 @@ func TestSessionLifecycle(t *testing.T) {
 		if !strings.Contains(out, `"phase":"READY"`) {
 			t.Errorf("khung status đầu tiên: %q", out)
 		}
+		// Gõ trước khi shell hiện dấu nhắc thì dòng lệnh có thể bị mất khi shell khởi tạo terminal; chờ dấu nhắc như
+		// kiểm thử terminal của trình điều khiển.
+		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "root@") })
 		_ = c1.Write(context.Background(), websocket.MessageText, []byte(`{"type":"resize","cols":100,"rows":30}`))
 		_ = c1.Write(context.Background(), websocket.MessageBinary, []byte("echo ket-qua-$((6*7)); stty size\n"))
 		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "ket-qua-42") && strings.Contains(b, "30 100") })
