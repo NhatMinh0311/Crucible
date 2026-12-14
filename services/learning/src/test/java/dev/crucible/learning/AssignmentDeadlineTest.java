@@ -255,7 +255,8 @@ class AssignmentDeadlineTest {
 
         // Giả lập lượt đã chạm effective_deadline và chạy AutoSubmitAssignmentsTask -> gọi submitAttempt sang M2
         LearningAttemptEntity activeAttempt = learningAttemptRepository.findById(attemptId).orElseThrow();
-        activeAttempt.setEffectiveDeadline(Instant.now().minusSeconds(30));
+        Instant overdueDeadline = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        activeAttempt.setEffectiveDeadline(overdueDeadline);
         learningAttemptRepository.saveAndFlush(activeAttempt);
 
         when(attemptsApi.submitAttempt(attemptId)).thenReturn(ResponseEntity.accepted().build());
@@ -265,7 +266,7 @@ class AssignmentDeadlineTest {
         verify(attemptsApi).submitAttempt(attemptId);
         LearningAttemptEntity afterSubmit = learningAttemptRepository.findById(attemptId).orElseThrow();
         assertThat(afterSubmit.getState()).isEqualTo(LearningAttemptState.SUBMITTED);
-        assertThat(afterSubmit.getSubmittedAt()).isNotNull();
+        assertThat(afterSubmit.getSubmittedAt()).isEqualTo(overdueDeadline);
     }
 
     @Test
@@ -328,5 +329,161 @@ class AssignmentDeadlineTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].submittedStudentCount").value(1))
                 .andExpect(jsonPath("$[0].totalStudentCount").value(2));
+    }
+
+    @Test
+    @DisplayName("AC_L1_4 BR_M3_04: Nộp tự động quá effective_deadline 30 giây không bị cộng dư 1 ngày phạt cho cả ALLOW_LATE và REJECT")
+    void autoSubmit_doesNotAddExtraLateDay_AC_L1_4_BR_M3_04() throws Exception {
+        UUID instructorId = UUID.randomUUID();
+        UUID student1Id = UUID.randomUUID();
+        UUID student2Id = UUID.randomUUID();
+        UUID classId = createClassWithTwoStudents(instructorId, student1Id, student2Id, "IT3070-A3");
+        UUID labId = UUID.randomUUID();
+
+        // 1) ALLOW_LATE: maxLateDays = 2, trừ 20%/ngày; effective_deadline = dueAt + 2 ngày = now - 30s
+        Instant allowLateCutoff = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        Instant allowLateDue = allowLateCutoff.minus(2, ChronoUnit.DAYS);
+        AssignmentEntity allowLateAssignment = assignmentRepository.saveAndFlush(new AssignmentEntity(
+                classId, labId, null, "BT ALLOW_LATE", null,
+                allowLateDue, 2, LatePolicy.ALLOW_LATE, new BigDecimal("0.2000"), 2
+        ));
+        UUID allowLateAttemptId = UUID.randomUUID();
+        LearningAttemptEntity aAllow = new LearningAttemptEntity(
+                allowLateAttemptId, UUID.randomUUID(), student1Id, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + allowLateAssignment.getId(), allowLateAssignment.getId(), labId, UUID.randomUUID(), 1
+        );
+        aAllow.setEffectiveDeadline(allowLateCutoff);
+        learningAttemptRepository.saveAndFlush(aAllow);
+
+        // 2) REJECT: effective_deadline = dueAt = now - 30s
+        Instant rejectDue = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        AssignmentEntity rejectAssignment = assignmentRepository.saveAndFlush(new AssignmentEntity(
+                classId, labId, null, "BT REJECT", null,
+                rejectDue, 2, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        ));
+        UUID rejectAttemptId = UUID.randomUUID();
+        LearningAttemptEntity aReject = new LearningAttemptEntity(
+                rejectAttemptId, UUID.randomUUID(), student2Id, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + rejectAssignment.getId(), rejectAssignment.getId(), labId, UUID.randomUUID(), 1
+        );
+        aReject.setEffectiveDeadline(rejectDue);
+        learningAttemptRepository.saveAndFlush(aReject);
+
+        when(attemptsApi.submitAttempt(any())).thenReturn(ResponseEntity.accepted().build());
+        assertThat(autoSubmitAssignmentsTask.processOverdueAssignments()).isEqualTo(2);
+
+        // M2 chấm 100 điểm cho cả 2 lượt -> ALLOW_LATE đúng 2 ngày muộn (60.00đ), REJECT đúng 0 ngày muộn (100.00đ)
+        contentEventHandlerService.handleEvent(new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                OffsetDateTime.now(), allowLateAttemptId.toString(), 1L, null, "application/json",
+                Map.of("attemptId", allowLateAttemptId.toString(), "score", 100, "maxScore", 100,
+                        "gradedAt", OffsetDateTime.now().toString(), "adjusted", false)
+        ));
+        contentEventHandlerService.handleEvent(new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                OffsetDateTime.now(), rejectAttemptId.toString(), 1L, null, "application/json",
+                Map.of("attemptId", rejectAttemptId.toString(), "score", 100, "maxScore", 100,
+                        "gradedAt", OffsetDateTime.now().toString(), "adjusted", false)
+        ));
+
+        LearningAttemptEntity gradedAllow = learningAttemptRepository.findById(allowLateAttemptId).orElseThrow();
+        assertThat(gradedAllow.getLateDays()).isEqualTo(2);
+        assertThat(gradedAllow.getFinalScore()).isEqualByComparingTo("60.00");
+
+        LearningAttemptEntity gradedReject = learningAttemptRepository.findById(rejectAttemptId).orElseThrow();
+        assertThat(gradedReject.getLateDays()).isEqualTo(0);
+        assertThat(gradedReject.getFinalScore()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("BR_M3_02 BR_M3_03: Lặp lại cùng Idempotency-Key giữ nguyên lượt đã chấm; dời dueAt chung muộn hơn gia hạn riêng lấy max(extended_due_at, due_at)")
+    void idempotentRetryAndPostponedDueAt_BR_M3_02_BR_M3_03() throws Exception {
+        UUID instructorId = UUID.randomUUID();
+        UUID student1Id = UUID.randomUUID();
+        UUID student2Id = UUID.randomUUID();
+        UUID classId = createClassWithTwoStudents(instructorId, student1Id, student2Id, "IT3070-A4");
+        UUID labId = UUID.randomUUID();
+        publishedLabRepository.save(new PublishedLabEntity(
+                UUID.randomUUID(), labId, 1, "lab-idem", "Lab Idem", BigDecimal.valueOf(100), 2, "img", "small", Instant.now()
+        ));
+
+        Instant initialDue = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        AssignmentEntity assignment = assignmentRepository.saveAndFlush(new AssignmentEntity(
+                classId, labId, null, "BT Idem & Gia Hạn", null,
+                initialDue, 3, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        ));
+
+        // 1) Gửi cùng Idempotency-Key 2 lần (lượt đã được chấm sau lần 1) -> không ghi đè attempt_number/state/điểm
+        UUID sameKey = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        Attempt m2Attempt = new Attempt(attemptId, labId, UUID.randomUUID(), student1Id,
+                new AttemptContext(AttemptContext.TypeEnum.ASSIGNMENT, "assignment:" + assignment.getId()),
+                Attempt.StateEnum.IN_PROGRESS, BigDecimal.ZERO, BigDecimal.valueOf(100),
+                List.of(), OffsetDateTime.now()).sessionId(UUID.randomUUID());
+        when(attemptsApi.createAttempt(org.mockito.ArgumentMatchers.eq(sameKey), any()))
+                .thenReturn(ResponseEntity.status(201).body(m2Attempt));
+
+        mockMvc.perform(post("/v1/assignments/{id}/attempts", assignment.getId())
+                        .header("Idempotency-Key", sameKey.toString())
+                        .with(tokenOf(student1Id, "sv1@sis.hust.edu.vn", "Sinh Viên Một", "STUDENT")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attemptId").value(attemptId.toString()))
+                .andExpect(jsonPath("$.attemptNumber").value(1));
+
+        contentEventHandlerService.handleEvent(new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                OffsetDateTime.now(), attemptId.toString(), 1L, null, "application/json",
+                Map.of("attemptId", attemptId.toString(), "score", 90, "maxScore", 100,
+                        "gradedAt", OffsetDateTime.now().toString(), "adjusted", false)
+        ));
+
+        // Gửi lại cùng khóa -> vẫn trả attemptNumber = 1 và state = GRADED, CSDL giữ đúng 1 dòng với điểm 90.00
+        mockMvc.perform(post("/v1/assignments/{id}/attempts", assignment.getId())
+                        .header("Idempotency-Key", sameKey.toString())
+                        .with(tokenOf(student1Id, "sv1@sis.hust.edu.vn", "Sinh Viên Một", "STUDENT")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attemptId").value(attemptId.toString()))
+                .andExpect(jsonPath("$.attemptNumber").value(1))
+                .andExpect(jsonPath("$.state").value("GRADED"));
+
+        LearningAttemptEntity persisted = learningAttemptRepository.findById(attemptId).orElseThrow();
+        assertThat(persisted.getAttemptNumber()).isEqualTo(1);
+        assertThat(persisted.getState()).isEqualTo(LearningAttemptState.GRADED);
+        assertThat(persisted.getFinalScore()).isEqualByComparingTo("90.00");
+
+        // 2) Cấp gia hạn D+1 cho SV 1, sau đó GV dời hạn chung lên D+3 -> effectiveDueAt của SV 1 phải là D+3 (không bị sớm hơn lớp)
+        Instant extDue = initialDue.plus(1, ChronoUnit.DAYS);
+        mockMvc.perform(post("/v1/assignments/{id}/extensions", assignment.getId())
+                        .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "INSTRUCTOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {
+                                  "userId": "%s",
+                                  "extendedDueAt": "%s",
+                                  "reason": "Gia hạn ban đầu 1 ngày"
+                                }
+                                """, student1Id, extDue)))
+                .andExpect(status().isOk());
+
+        Instant postponedDue = initialDue.plus(3, ChronoUnit.DAYS);
+        mockMvc.perform(patch("/v1/assignments/{id}", assignment.getId())
+                        .with(tokenOf(instructorId, "gv@sis.hust.edu.vn", "Giảng Viên", "INSTRUCTOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {
+                                  "dueAt": "%s",
+                                  "confirmCapacityWarning": true
+                                }
+                                """, postponedDue)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved").value(true));
+
+        MvcResult listRes = mockMvc.perform(get("/v1/classes/{classId}/assignments", classId)
+                        .with(tokenOf(student1Id, "sv1@sis.hust.edu.vn", "Sinh Viên Một", "STUDENT")))
+                .andExpect(status().isOk())
+                .andReturn();
+        String effectiveDueStr = jsonMapper.readTree(listRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .get(0).get("effectiveDueAt").asString();
+        assertThat(Instant.parse(effectiveDueStr)).isEqualTo(postponedDue);
     }
 }

@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/005-m3-bai-tap/spec.md` |
-| Kế hoạch | `specs/005-m3-bai-tap/plan.md` |
+| Đặc tả | `specs/007-m3-bai-tap/spec.md` |
+| Kế hoạch | `specs/007-m3-bai-tap/plan.md` |
 | Issue | #42 |
 
 ## Giai đoạn 1: Chuẩn bị — Migration, ShedLock và OpenAPI

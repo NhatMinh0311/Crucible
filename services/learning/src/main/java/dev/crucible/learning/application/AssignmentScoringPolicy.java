@@ -17,9 +17,18 @@ public final class AssignmentScoringPolicy {
     private AssignmentScoringPolicy() {
     }
 
-    /** Hạn nộp cơ sở: {@code coalesce(extended_due_at, due_at)}. */
+    /**
+     * Hạn nộp cơ sở: {@code max(extended_due_at, due_at)} khi có gia hạn riêng, ngược lại là {@code due_at} (BR-M3.02).
+     * Đảm bảo khi giảng viên dời hạn nộp chung muộn hơn, sinh viên đã được gia hạn không có hạn sớm hơn cả lớp.
+     */
     public static Instant computeBaseDueAt(Instant assignmentDueAt, Instant extendedDueAt) {
-        return extendedDueAt != null ? extendedDueAt : assignmentDueAt;
+        if (extendedDueAt == null) {
+            return assignmentDueAt;
+        }
+        if (assignmentDueAt == null) {
+            return extendedDueAt;
+        }
+        return extendedDueAt.isAfter(assignmentDueAt) ? extendedDueAt : assignmentDueAt;
     }
 
     /** Hạn cuối cùng được phép tạo lượt và là mốc nộp tự động của bài tập. */

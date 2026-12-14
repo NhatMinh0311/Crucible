@@ -320,6 +320,24 @@ public class LearningPathService {
             );
         }
 
+        // Lặp lại yêu cầu cùng Idempotency-Key (CR-DOC-03 mục 3.3): M2 trả lại lượt cũ -> trả nguyên bản ghi hiện có, không ghi đè
+        Optional<LearningAttemptEntity> existingOpt = learningAttemptRepository.findById(attemptId);
+        if (existingOpt.isPresent()) {
+            LearningAttemptEntity existing = existingOpt.get();
+            LearningAttemptResponse existingResp = new LearningAttemptResponse(
+                    existing.getAttemptId(),
+                    item.getId(),
+                    classId,
+                    existing.getLabId(),
+                    existing.getAttemptNumber(),
+                    LearningAttemptResponse.StateEnum.fromValue(existing.getState().name()),
+                    existing.getStartedAt().atOffset(ZoneOffset.UTC)
+            );
+            existingResp.setSessionId(existing.getSessionId());
+            existingResp.setVersionId(existing.getVersionId());
+            return existingResp;
+        }
+
         LearningAttemptEntity entity = new LearningAttemptEntity(
                 attemptId,
                 createdAttempt.getSessionId(),

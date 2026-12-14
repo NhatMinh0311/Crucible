@@ -475,6 +475,27 @@ public class AssignmentService {
                     "Phản hồi từ content-service thiếu mã lượt làm bài"
             );
         }
+
+        // Lặp lại yêu cầu cùng Idempotency-Key (CR-DOC-03 mục 3.3, BR-M3.03): M2 trả lại lượt cũ -> trả nguyên bản ghi hiện có, không ghi đè
+        Optional<LearningAttemptEntity> existingOpt = learningAttemptRepository.findById(attemptId);
+        if (existingOpt.isPresent()) {
+            LearningAttemptEntity existing = existingOpt.get();
+            Instant effectiveDeadline = existing.getEffectiveDeadline() != null ? existing.getEffectiveDeadline() : finalCutoffAt;
+            AssignmentAttemptResponse existingResp = new AssignmentAttemptResponse(
+                    existing.getAttemptId(),
+                    assignmentId,
+                    assignment.getClassId(),
+                    existing.getLabId(),
+                    existing.getAttemptNumber(),
+                    AssignmentAttemptResponse.StateEnum.fromValue(existing.getState().name()),
+                    existing.getStartedAt().atOffset(ZoneOffset.UTC),
+                    effectiveDeadline.atOffset(ZoneOffset.UTC)
+            );
+            existingResp.setSessionId(existing.getSessionId());
+            existingResp.setVersionId(existing.getVersionId());
+            return existingResp;
+        }
+
         LearningAttemptEntity entity = new LearningAttemptEntity(
                 attemptId,
                 createdAttempt.getSessionId(),

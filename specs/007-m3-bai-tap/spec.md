@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Mã | 005-m3-bai-tap |
+| Mã | 007-m3-bai-tap |
 | Module | M3 (Học tập và kỳ thi) |
 | Mốc | MB |
 | Trạng thái | Đã duyệt |
@@ -60,7 +60,7 @@ Là sinh viên của lớp, tôi muốn bắt đầu làm bài tập trong thờ
 
 **Kịch bản chấp nhận**:
 1. **Cho** sinh viên thuộc lớp gọi `POST /v1/assignments/{assignmentId}/attempts` khi còn trong hạn cuối cho phép và số lượt đã dùng nhỏ hơn `max_attempts`, **khi** hệ thống khóa dòng `class_members` (`SELECT ... FOR UPDATE`), **thì** M3 gọi `createAttempt` sang M2 với `context = {type: ASSIGNMENT, ref: assignment:<id>}`, `quotaAccountRef = class:<classId>`, `deadline = hạn cuối cùng được phép`, `hintsEnabled = true`, `checkFeedback = FULL`, lưu `learning_attempts` với `effective_deadline` và trả `201 CREATED`.
-2. **Cho** thời điểm hiện tại đã quá hạn cơ sở `coalesce(extended_due_at, due_at)` và `late_policy = REJECT`, hoặc đã quá `hạn cơ sở + max_late_days` với `late_policy = ALLOW_LATE`, **khi** sinh viên tạo lượt mới, **thì** hệ thống từ chối với `409 ASSIGNMENT_CLOSED` (`AC-L1.2`, `BR-M3.02`).
+2. **Cho** thời điểm hiện tại đã quá hạn cơ sở (`max(extended_due_at, due_at)` nếu có gia hạn riêng, ngược lại là `due_at`) và `late_policy = REJECT`, hoặc đã quá `hạn cơ sở + max_late_days` với `late_policy = ALLOW_LATE`, **khi** sinh viên tạo lượt mới, **thì** hệ thống từ chối với `409 ASSIGNMENT_CLOSED` (`AC-L1.2`, `BR-M3.02`).
 3. **Cho** sinh viên đã dùng đủ `max_attempts` lượt (hoặc gửi nhiều yêu cầu đồng thời vượt `max_attempts`), **khi** gọi `POST /v1/assignments/{assignmentId}/attempts`, **thì** yêu cầu vượt quá bị từ chối với `409 ATTEMPT_LIMIT` (`AC-L1.3`, `BR-M3.03`).
 4. **Cho** lượt làm bài tập đang ở trạng thái `ACTIVE` hoặc `LOST` và `now >= effective_deadline`, **khi** tác vụ định kỳ `AutoSubmitAssignmentsTask` chạy, **thì** M3 gọi `submitAttempt` sang M2 và chuyển trạng thái lượt sang `SUBMITTED` (`AC-L1.2`).
 5. **Cho** người ngoài lớp gọi tạo lượt làm bài tập, **thì** nhận `404 NOT_FOUND` cùng thông điệp với bài tập không tồn tại; giảng viên hoặc trợ giảng của lớp gọi nhận `403 FORBIDDEN`.
@@ -77,7 +77,7 @@ Là giảng viên phụ trách, tôi muốn cấp gia hạn riêng cho sinh viê
 
 **Kịch bản chấp nhận**:
 1. **Cho** giảng viên phụ trách gửi yêu cầu `POST /v1/assignments/{assignmentId}/extensions` với `userId` của sinh viên thuộc lớp, `extendedDueAt > dueAt` và `reason` không rỗng, **khi** lưu thành công, **thì** hạn cơ sở của sinh viên là `extended_due_at` (và cập nhật `effective_deadline` cho lượt đang làm nếu có).
-2. **Cho** M3 nhận sự kiện `content.attempt.graded` của lượt `ASSIGNMENT`, **khi** `submitted_at` (hoặc `graded_at` nếu `submitted_at` rỗng) lớn hơn `hạn_cơ_sở = coalesce(extended_due_at, due_at)`, **thì** tính `late_days = ceil((submitted_at - hạn_cơ_sở) / 24h)` (bằng `0` nếu đúng hạn) và `final_score = max(0, round(score * (1 - late_days * late_penalty_per_day), 2))` (`AC-L1.4`, `BR-M3.04`).
+2. **Cho** M3 nhận sự kiện `content.attempt.graded` của lượt `ASSIGNMENT`, **khi** `submitted_at` (hoặc `graded_at` nếu `submitted_at` rỗng) lớn hơn hạn cơ sở (`max(extended_due_at, due_at)` khi có gia hạn riêng, ngược lại `due_at`), **thì** tính `late_days = ceil((submitted_at - hạn_cơ_sở) / 24h)` (bằng `0` nếu đúng hạn) và `final_score = max(0, round(score * (1 - late_days * late_penalty_per_day), 2))` (`AC-L1.4`, `BR-M3.04`).
 3. **Cho** sinh viên có nhiều lượt `GRADED` trên cùng bài tập (ví dụ lượt 1 nộp đúng hạn đạt 70 điểm, lượt 2 nộp muộn 1 ngày trừ 20% từ 95 còn 76 điểm, lượt 3 nộp muộn 2 ngày trừ 40% từ 90 còn 54 điểm), **khi** xem danh sách bài tập (`GET /v1/classes/{classId}/assignments`), **thì** điểm bài tập của sinh viên là `76.00` (`MAX(final_score)`) (`AC-L1.4`).
 
 ---
@@ -124,6 +124,9 @@ Là giảng viên phụ trách, tôi muốn cấp gia hạn riêng cho sinh viê
 | M2 `submitAttempt` trả `409 ATTEMPT_STATE_CONFLICT` khi `AutoSubmitAssignmentsTask` quét lượt đã được sinh viên nộp ngay trước đó | Bắt lỗi hợp lệ và cập nhật/bỏ qua an toàn mà không làm dừng vòng quét các lượt khác. |
 | `due_at` nằm trong quá khứ khi tạo bài tập mới | Từ chối `400 VALIDATION_FAILED`. |
 | Sinh viên chưa đăng nhập lần đầu (`user_id IS NULL`) được chọn gia hạn | Từ chối `400 VALIDATION_FAILED` hoặc yêu cầu chọn sinh viên đã có `user_id` (lưu `user_id` trong `assignment_extensions`). |
+| Giảng viên dời `due_at` chung muộn hơn `extended_due_at` đã cấp trước đó | Hạn nộp cơ sở tính bằng `max(extended_due_at, due_at)` để sinh viên đã được gia hạn không có hạn sớm hơn cả lớp (`BR-M3.02`). |
+| Cấp gia hạn riêng khi sinh viên đang có lượt mở (`ACTIVE`/`LOST`) | `deadline` của phiên đã gửi sang M2 lúc tạo lượt không tự kéo dài vì `contracts/content-api.yaml` hiện chưa có operation sửa `deadline`; gia hạn áp dụng đầy đủ cho lượt tạo mới sau khi cấp, và giao diện cấp gia hạn hiển thị lưu ý này cho giảng viên. |
+| Gửi lại `POST /v1/assignments/{assignmentId}/attempts` với cùng `Idempotency-Key` | M2 trả lại cùng `attemptId`; M3 kiểm tra `learning_attempts` theo `attemptId` và trả lại bản ghi hiện có, không tạo mới hay ghi đè `attempt_number`, `state`, điểm số hay `started_at`. |
 
 ---
 
@@ -131,4 +134,5 @@ Là giảng viên phụ trách, tôi muốn cấp gia hạn riêng cho sinh viê
 
 - **Module M1 (`runtime-api`)**: Operation `GET /v1/capacity` (`CapacityApi.getCapacity`). Ở chế độ `docker` giai đoạn đầu có thể trả `501 NOT_IMPLEMENTED`; kiểm thử tích hợp dùng mock/stub `CapacityApi`.
 - **Module M2 (`content-service`)**: Operation `POST /v1/attempts` (`createAttempt`), `POST /v1/attempts/{attemptId}/submit` (`submitAttempt`) và sự kiện `content.attempt.graded`.
+- **Thời điểm nộp (`submitted_at`) khi chấm điểm nộp muộn**: Sự kiện `content.attempt.graded` trong `contracts/events.asyncapi.yaml` không mang trường thời điểm nộp riêng, nên đối với lượt sinh viên tự nộp (`submitted_at` rỗng phía M3) thời điểm nộp được lấy bằng `gradedAt` của sự kiện (chấp nhận được vì M2 chấm ngay lúc nộp). Đối với lượt nộp tự động quá hạn bởi `AutoSubmitAssignmentsTask`, M3 ghi `submitted_at = effective_deadline` để độ trễ chu kỳ quét 1 phút không làm tăng thêm 1 ngày phạt.
 - **Module M3 (Issue #40, #41)**: Phụ thuộc bảng `classes`, `class_members`, `published_labs`, `learning_attempts` và `ContentEventHandlerService`.

@@ -35,6 +35,7 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -361,5 +362,53 @@ class AssignmentControllerTest {
         mockMvc.perform(post("/v1/assignments/{assignmentId}/attempts", assignmentId))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL"));
+    }
+
+    @Test
+    @DisplayName("BR_M3_03 CR-DOC-03 mục 3.3: Gửi lại cùng Idempotency-Key trả nguyên lượt cũ, không tạo mới hay ghi đè")
+    void startAttempt_idempotentRetry_returnsExistingWithoutOverwriting_BR_M3_03() throws Exception {
+        UUID assignmentId = UUID.randomUUID();
+        UUID labId = UUID.randomUUID();
+        UUID existingAttemptId = UUID.randomUUID();
+        UUID clientKey = UUID.randomUUID();
+        AssignmentEntity assignment = new AssignmentEntity(
+                classId, labId, null, "BT lặp khóa", null,
+                Instant.now().plus(2, ChronoUnit.DAYS), 3, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        );
+        assignment.setId(assignmentId);
+        ClassMemberEntity student = new ClassMemberEntity(sampleClazz, userId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+
+        LearningAttemptEntity existing = new LearningAttemptEntity(
+                existingAttemptId, UUID.randomUUID(), userId, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + assignmentId, assignmentId, labId, UUID.randomUUID(), 1
+        );
+        existing.setState(LearningAttemptState.GRADED);
+        existing.setFinalScore(new BigDecimal("88.00"));
+        existing.setEffectiveDeadline(assignment.getDueAt());
+
+        when(userContext.requireUserId()).thenReturn(userId);
+        when(userContext.hasRole("ADMIN")).thenReturn(false);
+        when(assignmentRepository.findById(assignmentId)).thenReturn(Optional.of(assignment));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(sampleClazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, userId)).thenReturn(Optional.of(student));
+        when(assignmentExtensionRepository.findByAssignmentIdAndUserId(assignmentId, userId)).thenReturn(Optional.empty());
+        when(learningAttemptRepository.countByContextTypeAndContextIdAndUserId(AttemptContextType.ASSIGNMENT, assignmentId, userId)).thenReturn(1);
+        when(learningAttemptRepository.findMaxAttemptNumber(AttemptContextType.ASSIGNMENT, assignmentId, userId)).thenReturn(1);
+        when(attemptsApi.createAttempt(eq(clientKey), any())).thenReturn(ResponseEntity.status(201).body(
+                new Attempt(existingAttemptId, labId, existing.getVersionId(), userId,
+                        new AttemptContext(AttemptContext.TypeEnum.ASSIGNMENT, "assignment:" + assignmentId),
+                        Attempt.StateEnum.IN_PROGRESS, BigDecimal.ZERO, BigDecimal.valueOf(100),
+                        List.of(), OffsetDateTime.now())
+        ));
+        when(learningAttemptRepository.findById(existingAttemptId)).thenReturn(Optional.of(existing));
+
+        mockMvc.perform(post("/v1/assignments/{assignmentId}/attempts", assignmentId)
+                        .header("Idempotency-Key", clientKey.toString()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attemptId").value(existingAttemptId.toString()))
+                .andExpect(jsonPath("$.attemptNumber").value(1))
+                .andExpect(jsonPath("$.state").value("GRADED"));
+
+        verify(learningAttemptRepository, never()).saveAndFlush(any());
     }
 }

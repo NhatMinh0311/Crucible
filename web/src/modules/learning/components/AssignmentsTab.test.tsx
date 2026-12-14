@@ -166,4 +166,26 @@ describe('AssignmentsTab (SCR-11, SCR-22, AC-L1.2, AC-L1.6)', () => {
     })
     expect(vi.mocked(assignmentApi.createClassAssignment).mock.calls[1]?.[1].confirmCapacityWarning).toBe(true)
   })
+
+  it('hiển thị lưu ý về lượt đang chạy khi mở hộp thoại cấp gia hạn riêng', async () => {
+    vi.mocked(assignmentApi.fetchClassAssignments).mockResolvedValue([sampleAssignment])
+
+    render(
+      <AssignmentsTab
+        classId={sampleAssignment.classId}
+        members={[]}
+        canManage={true}
+        canViewProgress={true}
+        canStartAttempt={false}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gia hạn riêng/ })).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gia hạn riêng/ }))
+    await waitFor(() => {
+      expect(screen.getByText(/áp dụng đầy đủ cho lượt làm bài tạo mới/)).toBeTruthy()
+    })
+  })
 })

@@ -594,4 +594,52 @@ class LearningPathServiceTest {
         assertThat(taResp.getItems().getFirst().getCompletedStudentCount()).isEqualTo(0);
         assertThat(taResp.getItems().getFirst().getTotalStudentCount()).isEqualTo(12);
     }
+
+    @Test
+    @DisplayName("Nhận xét PR #61 #2 (CR-DOC-03 mục 3.3): Lặp lại cùng Idempotency-Key ở lộ trình trả lượt cũ, không ghi đè")
+    void startLearningPathAttempt_idempotentRetry_returnsExistingWithoutOverwriting() {
+        LearningPathEntity path = new LearningPathEntity(classId, "Lộ trình", null);
+        LearningPathItemEntity item1 = new LearningPathItemEntity(path, lab1Id, 1, BigDecimal.ZERO, null);
+        ClassMemberEntity studentMember = new ClassMemberEntity(
+                clazz, studentId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+
+        UUID existingAttemptId = UUID.randomUUID();
+        LearningAttemptEntity existing = new LearningAttemptEntity(
+                existingAttemptId, UUID.randomUUID(), studentId, classId,
+                AttemptContextType.PRACTICE, "track:" + item1.getId(), item1.getId(), lab1Id, UUID.randomUUID(), 1
+        );
+        existing.setState(LearningAttemptState.GRADED);
+        existing.setFinalScore(BigDecimal.valueOf(95));
+
+        when(learningPathItemRepository.findById(item1.getId())).thenReturn(Optional.of(item1));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(clazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, studentId)).thenReturn(Optional.of(studentMember));
+        when(learningAttemptRepository.findMaxAttemptNumber(AttemptContextType.PRACTICE, item1.getId(), studentId))
+                .thenReturn(1);
+        when(learningAttemptRepository.findById(existingAttemptId)).thenReturn(Optional.of(existing));
+
+        mockAttemptStatus.set(201);
+        mockAttemptResponseBody.set(String.format("""
+                {
+                  "id": "%s",
+                  "labId": "%s",
+                  "versionId": "%s",
+                  "userId": "%s",
+                  "context": { "type": "PRACTICE", "ref": "track:%s" },
+                  "state": "IN_PROGRESS",
+                  "score": 0,
+                  "maxScore": 100,
+                  "steps": [],
+                  "createdAt": "2026-11-22T00:00:00Z"
+                }
+                """, existingAttemptId, lab1Id, existing.getVersionId(), studentId, item1.getId()));
+
+        LearningAttemptResponse resp = learningPathService.startLearningPathAttempt(
+                item1.getId(), studentId, false, UUID.randomUUID()
+        );
+        assertThat(resp.getAttemptId()).isEqualTo(existingAttemptId);
+        assertThat(resp.getAttemptNumber()).isEqualTo(1);
+        assertThat(resp.getState()).isEqualTo(LearningAttemptResponse.StateEnum.GRADED);
+        verify(learningAttemptRepository, never()).save(any());
+    }
 }

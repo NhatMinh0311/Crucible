@@ -598,6 +598,9 @@ export function AssignmentsTab({
             <CardTitle className="border-b border-rule pb-3">{t('learning:assignments.extensionModalTitle')}</CardTitle>
             <form onSubmit={handleGrantExtension} className="mt-4 space-y-4">
               {errorProblem && <ProblemAlert problem={errorProblem} ns="learning" />}
+              <p className="border border-rule bg-background px-3 py-2 text-xs font-mono text-muted-foreground">
+                {t('learning:assignments.extensionActiveAttemptNote')}
+              </p>
               {linkedStudents.length === 0 ? (
                 <p className="text-xs font-mono text-muted-foreground">{t('learning:assignments.noLinkedStudents')}</p>
               ) : (

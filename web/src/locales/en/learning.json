@@ -176,6 +176,7 @@
     "capacityWarningClass": "Class concurrent session limit: {{limit}}",
     "capacityWarningHint": "Consider shifting the due date to a quieter window, raising the class limit, or confirm saving if you want to keep this deadline.",
     "confirmSaveWithWarning": "Confirm and save anyway",
+    "extensionActiveAttemptNote": "Note: Individual extensions apply to newly started attempts; sessions of already-running attempts keep their original environment deadline.",
     "placeholders": {
       "title": "Week 3 Assignment: Nginx & File Permissions",
       "description": "Complete all verification steps before the deadline",

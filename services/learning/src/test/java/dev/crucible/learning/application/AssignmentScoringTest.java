@@ -99,5 +99,10 @@ class AssignmentScoringTest {
                 .isEqualTo(extendedDueAt);
         assertThat(AssignmentScoringPolicy.computeFinalCutoffAt(baseWithExt, LatePolicy.ALLOW_LATE, 2))
                 .isEqualTo(Instant.parse("2026-12-20T16:59:00Z"));
+
+        // Khi giảng viên dời dueAt chung muộn hơn extended_due_at đã cấp -> hạn cơ sở lấy max(extended_due_at, due_at)
+        Instant postponedDueAt = Instant.parse("2026-12-22T16:59:00Z");
+        assertThat(AssignmentScoringPolicy.computeBaseDueAt(postponedDueAt, extendedDueAt))
+                .isEqualTo(postponedDueAt);
     }
 }

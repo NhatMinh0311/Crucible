@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M3 |
-| Phiên bản | 1.4 |
-| Ngày ban hành | 26/11/2026 |
+| Phiên bản | 1.5 |
+| Ngày ban hành | 14/12/2026 |
 | Người phụ trách | `quanpva62` |
 | Tài liệu liên quan | CR-DOC-01 mục 5.3, 5.6, 7.3, 7.4; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-10; CR-DOC-11; ADR-0001, ADR-0004, ADR-0005, ADR-0010, ADR-0012, ADR-0013 |
 
@@ -481,7 +481,7 @@ sequenceDiagram
 | Mã | Quy tắc | Tiêu chí chấp nhận liên quan |
 |---|---|---|
 | **BR-M3.01** | **Điều kiện mở bài lab trong lộ trình:** Sinh viên chỉ tạo được lượt làm bài luyện tập (`context.type = PRACTICE`, `context.ref = track:<itemId>`) khi là thành viên `STUDENT` của lớp và có ít nhất một lượt `GRADED` của bài tiên quyết (`prerequisite_item_id`) đạt `final_score >= min_score`. Vi phạm trả `403 PREREQUISITE_NOT_MET`. | `AC-L1.1` |
-| **BR-M3.02** | **Chính sách hạn nộp bài tập:** Hạn nộp cơ sở của sinh viên là `coalesce(extended_due_at, due_at)`. Sau mốc này, nếu `late_policy = REJECT` hoặc đã quá `hạn cơ sở + max_late_days`, yêu cầu tạo lượt mới bị từ chối với `409 ASSIGNMENT_CLOSED`. Mọi lượt đang làm được đặt `deadline` bằng hạn cuối cùng được phép và bị nộp tự động qua `submitAttempt` của M2 khi tới hạn đó. | `AC-L1.2` |
+| **BR-M3.02** | **Chính sách hạn nộp bài tập:** Hạn nộp cơ sở của sinh viên là `max(extended_due_at, due_at)` khi có gia hạn riêng (ngược lại là `due_at`), đảm bảo khi giảng viên dời hạn nộp chung muộn hơn thì sinh viên đã được gia hạn không bị hạn sớm hơn cả lớp. Sau mốc này, nếu `late_policy = REJECT` hoặc đã quá `hạn cơ sở + max_late_days`, yêu cầu tạo lượt mới bị từ chối với `409 ASSIGNMENT_CLOSED`. Mọi lượt đang làm được đặt `deadline` bằng hạn cuối cùng được phép và bị nộp tự động qua `submitAttempt` của M2 khi tới hạn đó (ghi `submitted_at = effective_deadline` để không tính dư ngày muộn). | `AC-L1.2` |
 | **BR-M3.03** | **Giới hạn số lượt làm bài tập:** Khi sinh viên bắt đầu bài tập, M3 khóa dòng `class_members` của sinh viên (`SELECT ... FOR UPDATE`), đếm số lượt của `(assignment_id, user_id)` trong `learning_attempts`. Nếu đã đạt `max_attempts`, trả `409 ATTEMPT_LIMIT` (CR-DOC-03 mục 3.4) hoặc từ chối yêu cầu đồng thời nhờ ràng buộc duy nhất `(context_type, context_id, user_id, attempt_number)`. | `AC-L1.3` |
 | **BR-M3.04** | **Tính điểm bài tập và phạt nộp muộn:** Khi nhận `content.attempt.graded` cho lượt bài tập, số ngày muộn `late_days` tính bằng `ceil((submitted_at - hạn_cơ_sở) / 24h)` (bằng `0` nếu nộp đúng hạn). Điểm của lượt là `final_score = max(0, round(score * (1 - late_days * late_penalty_per_day), 2))`. Điểm bài tập của sinh viên là `MAX(final_score)` của các lượt đã chấm. | `AC-L1.4` |
 | **BR-M3.05** | **Nhập danh sách sinh viên CSV và tự động gắn lớp:** Tệp CSV gồm 3 cột `student_id`, `full_name`, `email` (phân tách bằng `,` hoặc `;`). M3 kiểm tra toàn bộ tệp và trả danh sách mã lỗi theo từng dòng (thiếu cột, vượt độ dài cho phép, email sai định dạng, trùng mã số sinh viên hoặc email trong cùng tệp, hoặc email đã thuộc thành viên khác trong lớp). Khi nhập lại danh sách đã có sinh viên (UC11 nhánh 3a), dòng trùng mã số sinh viên với sinh viên đã có trong lớp được cập nhật họ tên và email (giữ nguyên `user_id`), bản xem trước phân biệt dòng thêm mới (`CREATE`) và dòng cập nhật (`UPDATE`), sinh viên không có trong tệp mới được giữ nguyên. Giảng viên có thể chọn bỏ qua các dòng lỗi để nhập phần hợp lệ còn lại (UC11 nhánh 2a). Khi người dùng đã xác thực gửi yêu cầu, bộ lọc đối chiếu claim `email` và `locale` trong JWT để tự động gắn `user_id`, `locale`, `joined_at` cho các dòng `class_members` chưa liên kết có email trùng khớp (không gắn dòng thứ hai nếu tài khoản đã có dòng trong cùng lớp), đồng thời cập nhật `locale` cho các dòng đã liên kết khi người dùng đổi ngôn ngữ. | `AC-L1.5` |
@@ -773,3 +773,4 @@ Năm tham số nghiệp vụ dưới đây được lưu trong bảng `settings`
 | 1.2 | 12/11/2026 | Hiệu đính cơ chế đổi giờ kỳ thi qua `resizeReservation`, tiền tố ngữ cảnh phòng chờ `lobby:<examId>`, điều kiện chuyển trạng thái `ENDED` (VÀ), mốc thời gian `event.time` khi tính bù giờ, xử lý các trường hợp giảm sĩ số đặt trước và cập nhật ngày ban hành |
 | 1.3 | 18/11/2026 | Mục 4.1 bổ sung xử lý mã `409 RESERVATION_STARTED` khi đổi giờ kỳ thi (`runtime-api` 1.2.0) |
 | 1.4 | 26/11/2026 | Mục 4.2 `BR-M3.05`: nhập lại danh sách cập nhật dòng trùng mã số sinh viên (UC11 nhánh 3a), bỏ qua dòng lỗi (UC11 nhánh 2a), mã lỗi theo dòng, đồng bộ `locale`, không gắn dòng thứ hai trong cùng lớp |
+| 1.5 | 14/12/2026 | Mục 4.3 `BR-M3.02`: hạn nộp cơ sở của sinh viên có gia hạn riêng là `max(extended_due_at, due_at)` để không sớm hơn hạn chung khi giảng viên dời `due_at`; lượt tự động nộp ghi `submitted_at = effective_deadline` |

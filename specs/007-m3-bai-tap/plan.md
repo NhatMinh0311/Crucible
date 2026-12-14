@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/005-m3-bai-tap/spec.md` |
+| Đặc tả | `specs/007-m3-bai-tap/spec.md` |
 | Module | M3 (Học tập và kỳ thi) |
 | Ngày lập | 08/12/2026 |
 

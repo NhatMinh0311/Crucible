@@ -89,7 +89,8 @@ public class AutoSubmitAssignmentsTask {
             if (a.getState() == LearningAttemptState.ACTIVE || a.getState() == LearningAttemptState.LOST) {
                 a.setState(LearningAttemptState.SUBMITTED);
                 if (a.getSubmittedAt() == null) {
-                    a.setSubmittedAt(now);
+                    // Bài làm dừng tại effective_deadline; không dùng now để độ trễ chu kỳ quét không cộng dư 1 ngày phạt (BR-M3.02, BR-M3.04).
+                    a.setSubmittedAt(a.getEffectiveDeadline() != null ? a.getEffectiveDeadline() : now);
                 }
                 learningAttemptRepository.save(a);
             }

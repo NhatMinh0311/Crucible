@@ -176,6 +176,7 @@
     "capacityWarningClass": "Giới hạn phiên đồng thời của lớp: {{limit}}",
     "capacityWarningHint": "Bạn nên dời hạn nộp sang khung giờ ít bài tập khác, nâng hạn mức lớp hoặc xác nhận lưu nếu vẫn muốn giữ hạn này.",
     "confirmSaveWithWarning": "Xác nhận lưu bất chấp cảnh báo",
+    "extensionActiveAttemptNote": "Lưu ý: Gia hạn riêng áp dụng đầy đủ cho lượt làm bài tạo mới sau khi cấp; phiên của lượt đang chạy sẵn không tự kéo dài thời hạn môi trường.",
     "placeholders": {
       "title": "Bài tập tuần 3: Cấu hình Nginx và quyền tệp",
       "description": "Hoàn thành các bước kiểm tra trước hạn nộp",
