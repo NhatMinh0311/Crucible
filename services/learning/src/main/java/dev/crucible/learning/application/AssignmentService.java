@@ -756,6 +756,8 @@ public class AssignmentService {
                         .map(e -> toExtensionItem(e, studentByUserId.get(e.getUserId())))
                         .toList();
                 item.setExtensions(extItems);
+            } else {
+                item.setExtensions(null);
             }
             result.add(item);
         }

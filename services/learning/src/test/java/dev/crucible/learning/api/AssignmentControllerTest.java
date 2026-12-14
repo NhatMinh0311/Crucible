@@ -110,6 +110,35 @@ class AssignmentControllerTest {
     }
 
     @Test
+    @DisplayName("GET /v1/classes/{classId}/assignments ẩn extensions, submittedStudentCount và totalStudentCount với sinh viên")
+    void listAssignments_student_hidesExtensionsAndClassStats() throws Exception {
+        UUID assignmentId = UUID.randomUUID();
+        UUID labId = UUID.randomUUID();
+        AssignmentEntity assignment = new AssignmentEntity(
+                classId, labId, null, "BT 1", null,
+                Instant.now().plus(2, ChronoUnit.DAYS), 2, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        );
+        assignment.setId(assignmentId);
+        ClassMemberEntity student = new ClassMemberEntity(sampleClazz, userId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+
+        when(userContext.requireUserId()).thenReturn(userId);
+        when(userContext.hasRole("ADMIN")).thenReturn(false);
+        when(classRepository.findById(classId)).thenReturn(Optional.of(sampleClazz));
+        when(classMemberRepository.findByClazzIdAndUserId(classId, userId)).thenReturn(Optional.of(student));
+        when(assignmentRepository.findByClassIdOrderByDueAtAscCreatedAtAsc(classId)).thenReturn(List.of(assignment));
+        when(publishedLabRepository.findByLabIdInOrderByVersionDesc(any())).thenReturn(List.of());
+        when(assignmentExtensionRepository.findByAssignmentIdIn(any())).thenReturn(List.of());
+        when(learningAttemptRepository.findByContextTypeAndContextIdIn(eq(AttemptContextType.ASSIGNMENT), any())).thenReturn(List.of());
+        when(classMemberRepository.findByClazzIdAndRole(classId, ClassRole.STUDENT)).thenReturn(List.of(student));
+
+        mockMvc.perform(get("/v1/classes/{classId}/assignments", classId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].extensions").doesNotExist())
+                .andExpect(jsonPath("$[0].submittedStudentCount").doesNotExist())
+                .andExpect(jsonPath("$[0].totalStudentCount").doesNotExist());
+    }
+
+    @Test
     @DisplayName("POST /v1/classes/{classId}/assignments trả 403 FORBIDDEN khi trợ giảng gọi tạo bài tập")
     void createAssignment_teachingAssistant_returns403() throws Exception {
         when(userContext.requireUserId()).thenReturn(userId);
