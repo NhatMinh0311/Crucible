@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.5 |
+| Phiên bản | 1.6 |
 | Ngày ban hành | 09/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -270,7 +270,7 @@ bộ nhớ của bài lab. Số đo dựa trên lời giải mẫu nên chỉ l�
 | Hệ thống khởi tạo | Môi trường không có `systemd`. `systemctl` không dùng được; `service` và `/etc/init.d/*` dùng được vì chỉ gọi `start-stop-daemon`. Tiến trình `init` của môi trường do M1 đặt khi dựng phiên (BR-M1.31), có chuyển tiếp tín hiệu và thu dọn tiến trình mồ côi; đặc tả bài lab không cần và không được thay `ENTRYPOINT` để lấy bảo đảm này |
 | Chạy script | `setup` cùng script lỗi cài sẵn chạy bằng `/bin/sh -e` với `PATH` của image: lệnh thất bại đầu tiên dừng script và phiên chuyển `FAILED` với lý do `PROVISION_FAILED` (BR-M1.29). Lệnh được phép thất bại phải viết `lệnh \|\| true`. Lỗi của tiến trình đã tách bằng `setsid` hoặc tự chuyển nền không được phát hiện ở bước này; kiểm thử bài lab (mục 4.5) phát hiện qua bước kiểm tra |
 | Dịch vụ nền | Script được chạy với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` của môi trường, do M1 đặt trước khi chạy (BR-M1.29). Dịch vụ nền thừa hưởng ba bộ mô tả tệp này, nên đặc tả bài lab không cần tự chuyển hướng. M1 không kết thúc tiến trình nền do `setup`, script lỗi cài sẵn và lời giải để lại (BR-M1.30) |
-| Dịch vụ chạy nền hay chạy trước | Dịch vụ phải tự chuyển sang chạy nền (`service nginx start`, `busybox httpd -p …`, `cron`) hoặc được đưa ra nền trong script. Script không được kết thúc bằng một dịch vụ chạy ở tiền cảnh: script không thoát thì phiên bị hủy khi hết `PROVISION_TIMEOUT` |
+| Dịch vụ chạy nền hay chạy trước | Dịch vụ phải tự chuyển sang chạy nền (`service nginx start`, `busybox httpd -p …`, `cron`) hoặc được đưa ra nền trong script. Script không được kết thúc bằng một dịch vụ chạy ở tiền cảnh: script không thoát trong thời hạn của `setup` (`SETUP_TIMEOUT`, mặc định 60 giây) thì phiên chuyển `FAILED` với lý do `PROVISION_FAILED` |
 | Tìm tiến trình theo dòng lệnh | Script chạy dưới `timeout … /bin/sh -c "<script>"` nên dòng lệnh của các tiến trình này chứa nguyên văn script. `pkill -f`, `pgrep -f` với mẫu xuất hiện nguyên văn trong script khớp cả tiến trình đang chạy script: `pkill -f` dừng chính script, `pgrep -f` trả PID của nó. Mẫu phải không tự khớp, ví dụ `pkill -f '[h]ttpd -p 8080'` |
 | Nhật ký của dịch vụ | Không có `rsyslog` và không có trình gửi thư trong môi trường. Dịch vụ ghi nhật ký qua syslog hoặc cron gửi đầu ra qua thư đều mất dấu; đặc tả bài lab cần dịch vụ ghi vào tệp thì phải chuyển hướng tường minh trong script |
 | `cron` | `cron` không tự chạy. Script phải tự khởi động (`/usr/sbin/cron`). `cron` đặt `PATH=/usr/bin:/bin` và không giữ biến môi trường của script, nên dòng trong `crontab` dùng đường dẫn tuyệt đối và tự chuyển hướng đầu ra vào tệp |
@@ -361,3 +361,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.3 | 12/11/2026 | Mục 3.4 bổ sung mã `RESERVATION_STARTED`; scope `runtime.reservations.write` gồm đổi khung giờ của đặt trước |
 | 1.4 | 18/11/2026 | Mục 3.4 bổ sung mã `PAYLOAD_TOO_LARGE`, `CLASS_CODE_ALREADY_EXISTS`, `MEMBER_ALREADY_EXISTS`, `CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED` và `CSV_HAS_ROW_ERRORS` |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: mục 4.4 quy định chi tiết công thức biến thể; mục 4.7 chạy `setup` với `sh -e`, `pkill -f`, số tiến trình dưới gVisor, lệnh mạng dùng được; mục 7 chỉ dọn nhóm tiến trình của lệnh kiểm tra |
+| 1.6 | 11/12/2026 | Mục 4.7: `setup` không thoát bị dừng theo `SETUP_TIMEOUT` với lý do `PROVISION_FAILED`, khớp `EndReason` của `runtime-api` |

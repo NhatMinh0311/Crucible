@@ -1,5 +1,5 @@
-// Package docker chạy môi trường của phiên bằng container Docker qua Docker Engine API (CR-DOC-03 mục 2.3). Container
-// hiện chạy bằng runtime mặc định của Docker (runc), chưa có gVisor.
+// Package docker chạy môi trường của phiên bằng container Docker qua Docker Engine API. Container chạy bằng runtime
+// SESSION_RUNTIME: runsc (gVisor) trên máy phiên, runc trên máy phát triển (CR-DOC-03 mục 2.3, CR-MOD-M1 mục 3.1).
 package docker
 
 import (
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -37,9 +38,24 @@ const (
 	pidsLimit      = 512
 )
 
+// Options là cấu hình của trình điều khiển (CR-MOD-M1 mục 12).
+type Options struct {
+	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào /opt/crucible/bin.
+	ToolsImage string
+	// Runtime là runtime của container phiên (SESSION_RUNTIME); rỗng nghĩa là runc.
+	Runtime string
+	// SandboxOverhead là số byte cộng vào giới hạn bộ nhớ của container cho sandbox (SANDBOX_OVERHEAD_MEMORY).
+	SandboxOverhead int64
+	// MirrorContainer là tên container máy chủ gói nội bộ; rỗng thì phiên mirror dùng mạng bridge.
+	MirrorContainer string
+	// MirrorNetwork là mạng nội bộ chứa máy chủ gói, nơi bộ chuyển tiếp của từng phiên nối vào.
+	MirrorNetwork string
+}
+
 // Driver hiện thực driver.Driver bằng Docker Engine API.
 type Driver struct {
 	cli        *client.Client
+	opts       Options
 	toolsImage string
 	log        *slog.Logger
 
@@ -48,15 +64,43 @@ type Driver struct {
 }
 
 // New kết nối Docker Engine theo biến môi trường DOCKER_HOST (mặc định socket cục bộ).
-func New(ctx context.Context, toolsImage string, log *slog.Logger) (*Driver, error) {
-	cli, err := client.New(client.FromEnv)
+func New(ctx context.Context, opts Options, log *slog.Logger) (*Driver, error) {
+	if opts.Runtime == "" {
+		opts.Runtime = "runc"
+	}
+	cli, err := newClient()
 	if err != nil {
 		return nil, fmt.Errorf("tạo Docker client: %w", err)
 	}
-	if _, err := cli.Ping(ctx, client.PingOptions{}); err != nil {
+	// Kết nối SSH hỏng có thể không trả lời; giới hạn thời gian để chương trình báo lỗi thay vì treo khi khởi động.
+	pingCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := cli.Ping(pingCtx, client.PingOptions{}); err != nil {
 		return nil, fmt.Errorf("không kết nối được Docker Engine (Docker đã chạy chưa?): %w", err)
 	}
-	return &Driver{cli: cli, toolsImage: toolsImage, log: log}, nil
+	// BR-M1.15: không dựa vào default-runtime của máy phiên; runtime phải có thật trước khi nhận phiên.
+	info, err := cli.Info(pingCtx, client.InfoOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("đọc thông tin Docker Engine: %w", err)
+	}
+	if _, ok := info.Info.Runtimes[opts.Runtime]; !ok {
+		return nil, fmt.Errorf("Docker Engine không có runtime %q (SESSION_RUNTIME, BR-M1.15)", opts.Runtime)
+	}
+	return &Driver{cli: cli, opts: opts, toolsImage: opts.ToolsImage, log: log}, nil
+}
+
+// newClient tạo client theo DOCKER_HOST; lược đồ ssh:// được kết nối qua tiến trình ssh của hệ thống (S1).
+func newClient() (*client.Client, error) {
+	host := os.Getenv(client.EnvOverrideHost)
+	if !strings.HasPrefix(host, "ssh://") {
+		return client.New(client.FromEnv)
+	}
+	target, err := parseSSHHost(host)
+	if err != nil {
+		return nil, err
+	}
+	// Tên máy trong địa chỉ HTTP không được dùng để kết nối; mọi kết nối đi qua target.dial.
+	return client.New(client.WithHost("http://docker.invalid"), client.WithDialContext(target.dial), client.WithAPIVersionFromEnv())
 }
 
 // Close đóng kết nối tới Docker Engine.
@@ -153,10 +197,20 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 	if err != nil {
 		return "", err
 	}
-	network := "none"
+	networkMode, files := "none", spec.Files
+	var extraHosts []string
 	if spec.Network == "mirror" {
-		// Máy phát triển không có máy chủ gói nội bộ; bài cần cài gói ra Internet qua bridge (spec mục 4).
-		network = "bridge"
+		if d.opts.MirrorContainer == "" {
+			// Máy phát triển không có máy chủ gói nội bộ; bài cần cài gói ra Internet qua bridge (đặc tả 001 mục 4).
+			networkMode = "bridge"
+		} else {
+			name, fwdIP, err := d.setupMirror(ctx, spec.SessionID)
+			if err != nil {
+				return "", err
+			}
+			networkMode, extraHosts = name, []string{"mirror:" + fwdIP.String()}
+			files = append(append([]driver.File{}, spec.Files...), mirrorAptConf)
+		}
 	}
 	pids := int64(pidsLimit)
 	// Tiến trình mồ côi chưa được thu dọn vẫn chiếm một suất của PidsLimit tới khi hủy
@@ -170,77 +224,89 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			Labels:   map[string]string{LabelSession: spec.SessionID.String(), LabelManagedBy: managedBy},
 		},
 		HostConfig: &container.HostConfig{
+			Runtime: d.opts.Runtime,
 			Resources: container.Resources{
-				Memory:     spec.MemoryBytes,
-				MemorySwap: spec.MemoryBytes,
+				// Giới hạn áp dụng cho cả sandbox gVisor nên cộng thêm phần chi phí của nó (CR-MOD-M1 mục 3.1).
+				Memory:     spec.MemoryBytes + d.opts.SandboxOverhead,
+				MemorySwap: spec.MemoryBytes + d.opts.SandboxOverhead,
 				NanoCPUs:   spec.NanoCPUs,
 				PidsLimit:  &pids,
 			},
 			Init:          &reapInit,
 			CapAdd:        spec.Capabilities,
 			SecurityOpt:   []string{"no-new-privileges"},
-			NetworkMode:   container.NetworkMode(network),
+			NetworkMode:   container.NetworkMode(networkMode),
+			ExtraHosts:    extraHosts,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 			Mounts:        []mount.Mount{{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true}},
 		},
 	})
 	if err != nil {
+		if spec.Network == "mirror" && d.opts.MirrorContainer != "" {
+			d.cleanupMirror(context.WithoutCancel(ctx), spec.SessionID)
+		}
 		return "", fmt.Errorf("tạo container: %w", err)
 	}
 	handle := created.ID
 	if _, err := d.cli.ContainerStart(ctx, handle, client.ContainerStartOptions{}); err != nil {
 		return handle, fmt.Errorf("khởi động container: %w", err)
 	}
-	if len(spec.Files) > 0 {
-		archive, err := tarFiles(spec.Files)
+	if len(files) > 0 {
+		// gVisor giữ lớp ghi của hệ thống tệp gốc trong sandbox nên CopyToContainer không thấy được (S1); ghi bằng exec tar.
+		archive, err := tarFiles(files)
 		if err != nil {
 			return handle, &driver.ProvisionError{Detail: err.Error()}
 		}
-		if _, err := d.cli.CopyToContainer(ctx, handle, client.CopyToContainerOptions{
-			DestinationPath: "/", Content: archive,
-		}); err != nil {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("ghi tệp: %v", err)}
-		}
-	}
-	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, wrapTimeout(spec.SetupTimeout, "/bin/sh", "-c", spec.Setup), nil, "/root", spec.SetupTimeout)
+		res, err := d.run(ctx, handle, untarCommand(), nil, "/", time.Minute, archive)
 		if err != nil {
 			return handle, err
 		}
-		if res.TimedOut {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("setup quá %s", spec.SetupTimeout)}
+		if res.TimedOut || res.ExitCode != 0 {
+			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("ghi tệp thoát với mã %d: %s", res.ExitCode, lastLine(res.Stderr, res.Stdout))}
 		}
-		if res.ExitCode != 0 {
-			return handle, &driver.ProvisionError{Detail: fmt.Sprintf("setup thoát với mã %d: %s", res.ExitCode, lastLine(res.Stderr, res.Stdout))}
+	}
+	if strings.TrimSpace(spec.Setup) != "" {
+		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout), spec.Setup), nil, "/root", spec.SetupTimeout, nil)
+		if err != nil {
+			return handle, err
+		}
+		switch {
+		case res.TimedOut:
+			return handle, &driver.ProvisionError{Detail: setupFailure(fmt.Sprintf("setup quá %s", spec.SetupTimeout), d.setupLogTail(ctx, handle))}
+		case res.ExitCode != 0:
+			return handle, &driver.ProvisionError{Detail: setupFailure(fmt.Sprintf("setup thoát với mã %d", res.ExitCode), d.setupLogTail(ctx, handle))}
 		}
 	}
 	return handle, nil
 }
 
+// setupLogTail đọc tối đa driver.MaxOutput byte cuối của nhật ký setup bằng công cụ chỉ đọc (BR-M1.29).
+func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
+	res, err := d.run(ctx, handle, []string{toolsDir + "/tail", "-c", strconv.Itoa(driver.MaxOutput), setupLog}, nil, "/", 10*time.Second, nil)
+	if err != nil || res.ExitCode != 0 {
+		return ""
+	}
+	return res.Stdout
+}
+
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).
 func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (driver.ExecResult, error) {
 	if e.Purpose == driver.PurposeCheck {
-		// Môi trường biến rỗng ngoài PATH, LANG; trình thông dịch và công cụ lấy từ volume chỉ đọc (ADR-0011).
-		cmd := append([]string{toolsDir + "/env", "-i", "PATH=" + toolsDir, "LANG=C.UTF-8"},
-			wrapTimeout(e.Timeout, toolsDir+"/sh", "-c", e.Script)...)
-		return d.run(ctx, handle, cmd, nil, "/", e.Timeout)
+		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout), e.Script), nil, "/", e.Timeout, nil)
 	}
-	return d.run(ctx, handle, wrapTimeout(e.Timeout, "/bin/sh", "-c", e.Script), nil, "/root", e.Timeout)
+	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout), e.Script), nil, "/root", e.Timeout, nil)
 }
 
-// wrapTimeout bọc lệnh bằng timeout của BusyBox để tiến trình bị dừng hẳn khi quá hạn.
-func wrapTimeout(timeout time.Duration, cmd ...string) []string {
-	secs := int(timeout.Round(time.Second) / time.Second)
-	if secs < 1 {
-		secs = 1
-	}
-	return append([]string{toolsDir + "/timeout", "-s", "KILL", strconv.Itoa(secs)}, cmd...)
+func timeoutSeconds(timeout time.Duration) int {
+	return max(1, int(timeout.Round(time.Second)/time.Second))
 }
 
-func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, workdir string, timeout time.Duration) (driver.ExecResult, error) {
+// run chạy lệnh exec không TTY và chờ kết thúc. stdin khác nil thì được ghi vào lệnh rồi đóng chiều ghi, để lệnh
+// nhận EOF (dùng cho luồng tar khi ghi tệp).
+func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, workdir string, timeout time.Duration, stdin io.Reader) (driver.ExecResult, error) {
 	start := time.Now()
 	created, err := d.cli.ExecCreate(ctx, handle, client.ExecCreateOptions{
-		User: "root", Cmd: cmd, Env: env, WorkingDir: workdir, AttachStdout: true, AttachStderr: true,
+		User: "root", Cmd: cmd, Env: env, WorkingDir: workdir, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return driver.ExecResult{}, fmt.Errorf("tạo exec: %w", err)
@@ -250,8 +316,18 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 		return driver.ExecResult{}, fmt.Errorf("gắn exec: %w", err)
 	}
 	defer attached.Close()
+	if stdin != nil {
+		go func() {
+			if _, err := io.Copy(attached.Conn, stdin); err != nil {
+				d.log.WarnContext(ctx, "ghi stdin của exec", "err", err)
+			}
+			if err := attached.CloseWrite(); err != nil {
+				d.log.WarnContext(ctx, "đóng stdin của exec", "err", err)
+			}
+		}()
+	}
 
-	// Lệnh bị timeout của BusyBox dừng đúng hạn; giới hạn phía Go chỉ để không chờ vô hạn khi có sự cố.
+	// Lớp bọc exec tự dừng lệnh khi hết hạn; giới hạn phía Go chỉ để không chờ vô hạn khi có sự cố.
 	runCtx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
 	stdout, stderr := &capped{max: driver.MaxOutput}, &capped{max: driver.MaxOutput}
@@ -278,17 +354,26 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 	if insp.ExitCode == 137 && res.Duration >= timeout {
 		res.ExitCode, res.TimedOut = -1, true
 	}
+	res.InvalidCommand = !res.TimedOut && (res.ExitCode == 126 || res.ExitCode == 127)
 	return res, nil
 }
 
-// Attach mở shell đăng nhập có TTY: bash nếu có, nếu không thì sh.
+// shellCommand mở shell đăng nhập: bash nếu có, nếu không thì sh. Dưới gVisor, shell cần PTY tạo bên trong sandbox
+// nên bash chạy qua script -qc khi image có script (gói bsdutils của Ubuntu, Debian) (S1, S4; CR-MOD-M1 mục 6).
+const shellCommand = `if [ -x /bin/bash ]; then
+  if command -v script >/dev/null 2>&1; then exec script -qc "bash -l" /dev/null; fi
+  exec /bin/bash -l
+fi
+exec /bin/sh -l`
+
+// Attach mở shell đăng nhập có TTY (shellCommand).
 func (d *Driver) Attach(ctx context.Context, handle string, cols, rows uint) (driver.Stream, error) {
 	created, err := d.cli.ExecCreate(ctx, handle, client.ExecCreateOptions{
 		User: "root", TTY: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
 		ConsoleSize: client.ConsoleSize{Height: rows, Width: cols},
 		Env:         []string{"TERM=xterm-256color"},
 		WorkingDir:  "/root",
-		Cmd:         []string{"/bin/sh", "-c", "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi"},
+		Cmd:         []string{"/bin/sh", "-c", shellCommand},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tạo shell: %w", err)
@@ -316,11 +401,20 @@ func (s *stream) Resize(ctx context.Context, cols, rows uint) error {
 	return err
 }
 
-// Destroy xóa container; container không còn thì bỏ qua.
+// Destroy xóa container, bộ chuyển tiếp và mạng riêng của phiên (nếu có); container không còn thì bỏ qua.
 func (d *Driver) Destroy(ctx context.Context, handle string) error {
+	var sessionID uuid.UUID
+	if d.opts.MirrorContainer != "" {
+		if insp, err := d.cli.ContainerInspect(ctx, handle, client.ContainerInspectOptions{}); err == nil && insp.Container.Config != nil {
+			sessionID, _ = uuid.Parse(insp.Container.Config.Labels[LabelSession])
+		}
+	}
 	_, err := d.cli.ContainerRemove(ctx, handle, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("xóa container: %w", err)
+	}
+	if sessionID != uuid.Nil {
+		d.cleanupMirror(ctx, sessionID)
 	}
 	return nil
 }
@@ -365,7 +459,8 @@ func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 					break loop
 				case m := <-res.Messages:
 					id, err := uuid.Parse(m.Actor.Attributes[LabelSession])
-					if err != nil {
+					if err != nil || m.Actor.Attributes[LabelRole] != "" {
+						// Container phụ (bộ chuyển tiếp) dừng không phải môi trường của phiên dừng.
 						continue
 					}
 					exit := driver.Exit{SessionID: id, OOM: m.Action == events.ActionOOM}
@@ -398,7 +493,8 @@ func (d *Driver) List(ctx context.Context) ([]driver.Instance, error) {
 	var out []driver.Instance
 	for _, c := range res.Items {
 		id, err := uuid.Parse(c.Labels[LabelSession])
-		if err != nil {
+		if err != nil || c.Labels[LabelRole] != "" {
+			// Container phụ được xóa cùng phiên qua Destroy, không phải môi trường của phiên.
 			continue
 		}
 		out = append(out, driver.Instance{SessionID: id, Handle: c.ID, Running: c.State == container.StateRunning})

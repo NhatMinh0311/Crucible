@@ -48,9 +48,12 @@ type ExecSpec struct {
 type ExecResult struct {
 	ExitCode int
 	TimedOut bool
-	Stdout   string
-	Stderr   string
-	Duration time.Duration
+	// InvalidCommand: lệnh gọi chương trình không có hoặc không chạy được (mã 126, 127), là lỗi của đặc tả bài lab chứ
+	// không phải kết quả của học viên (BR-M1.30, CR-DOC-03 mục 7).
+	InvalidCommand bool
+	Stdout         string
+	Stderr         string
+	Duration       time.Duration
 }
 
 // MaxOutput là số byte tối đa giữ lại của mỗi luồng đầu ra.
