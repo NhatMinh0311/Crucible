@@ -232,6 +232,16 @@ printf 'GIA-TRI-BI-%s\n' MAT-42 > /tmp/mau; wc -c < /tmp/nghe-len.txt; grep -c -
 		}
 	})
 
+	t.Run("bên gọi hủy lệnh kiểm tra không bị báo là quá hạn", func(t *testing.T) {
+		// Review M1, P2: yêu cầu HTTP bị ngắt làm ctx bị hủy; run() từng trả timedOut = true như lệnh quá hạn.
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		res, err := d.Exec(ctx, h, driver.ExecSpec{Purpose: driver.PurposeCheck, Script: "sleep 3", Timeout: 10 * time.Second})
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("mong đợi lỗi hủy, nhận %+v %v", res, err)
+		}
+	})
+
 	t.Run("D4 quá hạn và cắt đầu ra", func(t *testing.T) {
 		start := time.Now()
 		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeCheck, Script: "sleep 20", Timeout: time.Second})
@@ -347,26 +357,37 @@ func TestProvisionFailures(t *testing.T) {
 
 func TestOutOfMemory(t *testing.T) {
 	d := newDriver(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	exits := d.Watch(ctx)
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	exits := d.Watch(watchCtx)
 	id := uuid.New()
+	// Dựng môi trường không tính vào thời gian chờ sự kiện: trên CI bước này chậm (lần hỏng 16/12/2026 hết 60 giây chung).
 	h, err := provision(t, d, func(s *driver.Spec) { s.SessionID = id; s.MemoryBytes = 64 << 20 })
 	if err != nil {
 		t.Fatal(err)
 	}
+	type result struct {
+		res driver.ExecResult
+		err error
+	}
+	ran := make(chan result, 1)
 	go func() {
-		_, _ = d.Exec(ctx, h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
+		res, err := d.Exec(watchCtx, h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
 			Script: "head -c 300m /dev/zero | tail > /dev/null"})
+		ran <- result{res, err}
 	}()
+	deadline := time.After(60 * time.Second)
+	var execDone *result
 	for {
 		select {
 		case e := <-exits:
 			if e.SessionID == id && e.OOM {
 				return
 			}
-		case <-ctx.Done():
-			t.Fatal("D8 không nhận được sự kiện hết bộ nhớ")
+		case r := <-ran:
+			execDone = &r
+		case <-deadline:
+			t.Fatalf("D8 không nhận được sự kiện hết bộ nhớ; exec: %+v", execDone)
 		}
 	}
 }
@@ -537,11 +558,18 @@ func TestToolsVolumeRepaired(t *testing.T) {
 	tag := "crucible-test/tools-n4:" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	build := exec.Command("docker", "build", "-q", "-t", tag, "-")
 	build.Stdin = strings.NewReader("FROM " + toolsImage + "\nLABEL crucible.test=" + tag + "\n")
-	out, err := build.CombinedOutput()
+	// Chỉ đọc stdout: dòng log ở stderr (ví dụ của lệnh ssh khi DOCKER_HOST=ssh://) từng lẫn vào mã image.
+	var stderr bytes.Buffer
+	build.Stderr = &stderr
+	out, err := build.Output()
 	if err != nil {
-		t.Skipf("không build được image thử: %v %s", err, out)
+		t.Skipf("không build được image thử: %v %s", err, stderr.String())
 	}
-	id := strings.TrimPrefix(strings.TrimSpace(string(out)), "sha256:")
+	lines := strings.Fields(string(out))
+	if len(lines) == 0 {
+		t.Fatalf("docker build không in mã image: %s", stderr.String())
+	}
+	id := strings.TrimPrefix(lines[len(lines)-1], "sha256:")
 	volume := "crucible-tools-" + id[:12]
 	t.Cleanup(func() {
 		_ = exec.Command("docker", "volume", "rm", "-f", volume).Run()
@@ -805,6 +833,47 @@ func TestMirrorNetwork(t *testing.T) {
 		}
 		if got := inspect(t, mirror, "{{.State.Running}}"); got != "true" {
 			t.Errorf("máy chủ gói phải còn chạy: %s", got)
+		}
+	})
+
+	t.Run("BR-M1.12 bộ chuyển tiếp và mạng mồ côi được liệt kê để đối soát xóa", func(t *testing.T) {
+		// Review M1, P2: container phiên không còn (lần xóa trước lỗi giữa chừng) thì bộ chuyển tiếp, mạng riêng ở lại
+		// mãi vì List chỉ trả container phiên.
+		idC := uuid.New()
+		hC, err := provision(t, d, func(s *driver.Spec) { s.SessionID, s.Network = idC, "mirror" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("docker", "rm", "-f", hC).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		orphanNet := "crucible-net-" + uuid.NewString()
+		if out, err := exec.Command("docker", "network", "create", "--internal", "--label", docker.LabelManagedBy+"=runtime-api",
+			"--label", docker.LabelSession+"="+strings.TrimPrefix(orphanNet, "crucible-net-"), orphanNet).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", orphanNet).Run() })
+		list, err := d.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, in := range list {
+			if in.SessionID == idC || in.Handle == "network:"+orphanNet {
+				n++
+				if err := d.Destroy(context.Background(), in.Handle); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if n != 2 {
+			t.Fatalf("mong đợi 2 tài nguyên mồ côi, List trả %d", n)
+		}
+		if networkExists("crucible-net-"+idC.String()) || networkExists(orphanNet) {
+			t.Error("mạng mồ côi còn sau Destroy")
+		}
+		if exec.Command("docker", "inspect", "crucible-mirror-fwd-"+idC.String()).Run() == nil {
+			t.Error("bộ chuyển tiếp mồ côi còn sau Destroy")
 		}
 	})
 

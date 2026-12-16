@@ -174,3 +174,19 @@ func TestProvisionWriteFailures(t *testing.T) {
 }
 
 var _ session.Notifier = (*hookNotifier)(nil)
+
+// Dừng có kiểm soát không chờ lần dựng môi trường đang chạy tới PROVISION_TIMEOUT (review M1, P2).
+func TestWaitCancelsProvisioning(t *testing.T) {
+	h := newHarness(t, testenv.Postgres(t), 10<<30)
+	h.drv.SetProvisionDelay(time.Hour)
+	h.mustCreate(req{})
+	h.svc.RunQueue(context.Background())
+	time.Sleep(200 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { h.svc.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait chờ lần dựng môi trường đang chạy")
+	}
+}

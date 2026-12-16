@@ -163,7 +163,13 @@ func (s *Service) capacityState(ctx context.Context, tx pgx.Tx, now time.Time) (
 		if a.ReservationRef != nil {
 			ref = *a.ReservationRef
 		}
-		st.Active = append(st.Active, capacity.Active{Bytes: a.CapacityBytes, Reserved: a.ReservedSlot, ReservationID: ref})
+		bytes := a.CapacityBytes
+		if bytes == 0 {
+			// Phiên được cấp trước migration 0002 (cột mặc định 0) vẫn chiếm bộ nhớ của máy phiên; tính theo chi phí
+			// hiện tại thay vì coi như không dùng gì (review M1, P2).
+			bytes = s.costs.Session(a.Profile, network(a))
+		}
+		st.Active = append(st.Active, capacity.Active{Bytes: bytes, Reserved: a.ReservedSlot, ReservationID: ref})
 	}
 	return st, nil
 }

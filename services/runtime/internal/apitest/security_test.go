@@ -149,3 +149,20 @@ func TestSecurityRegressions(t *testing.T) {
 		}
 	})
 }
+
+// runtime-api 1.2.3: lý do kết thúc ADMIN chỉ dành cho vai trò ADMIN; tài khoản dịch vụ nhận 403 (review M1, P2).
+func TestTerminateAdminReason(t *testing.T) {
+	h := newHarness(t, testenv.Postgres(t), 10*slot)
+	svc := caller{sub: "service-account-content", scopes: "runtime.sessions.write runtime.sessions.read"}
+	id := createSession(h, "class:ly-do")["id"].(string)
+	if code, b := h.do(svc, http.MethodPost, "/v1/sessions/"+id+"/terminate", map[string]any{"reason": "ADMIN"}); code != http.StatusForbidden {
+		t.Errorf("dịch vụ dùng lý do ADMIN: %d %v", code, b)
+	}
+	if code, b := h.do(svc, http.MethodPost, "/v1/sessions/"+id+"/terminate", map[string]any{"reason": "CANCELLED"}); code != http.StatusOK {
+		t.Errorf("dịch vụ dùng lý do CANCELLED: %d %v", code, b)
+	}
+	id2 := createSession(h, "class:ly-do")["id"].(string)
+	if code, b := h.do(admin, http.MethodPost, "/v1/sessions/"+id2+"/terminate", map[string]any{"reason": "ADMIN"}); code != http.StatusOK || b["endReason"] != "ADMIN" {
+		t.Errorf("ADMIN dùng lý do ADMIN: %d %v", code, b)
+	}
+}

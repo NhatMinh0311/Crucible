@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
@@ -145,6 +147,39 @@ func TestQueue(t *testing.T) {
 		}
 	})
 
+	t.Run("BR-M1.17 container dừng khi runtime-api không chạy: đối soát dùng lý do của BR-M1.17", func(t *testing.T) {
+		// Review M1, P2: đối soát từng gán ADMIN cho mọi phiên có container không chạy, kể cả container đã dừng vì
+		// hết bộ nhớ; ADMIN chỉ dành cho container không còn (BR-M1.12).
+		h := newHarness(t, pg, 10<<30)
+		oom, failed, gone := h.mustCreate(req{}), h.mustCreate(req{}), h.mustCreate(req{})
+		h.settle()
+		for _, id := range []uuid.UUID{oom, failed, gone} {
+			h.wait(id, store.PhaseReady)
+		}
+		handle := func(id uuid.UUID) string {
+			s, err := store.GetSession(ctx, h.store.Pool, id)
+			if err != nil || s.ContainerID == nil {
+				t.Fatal(err)
+			}
+			return *s.ContainerID
+		}
+		h.drv.MarkStopped(handle(oom), true)
+		h.drv.MarkStopped(handle(failed), false)
+		if err := h.drv.Destroy(ctx, handle(gone)); err != nil {
+			t.Fatal(err)
+		}
+		restarted := session.New(h.store, h.drv, slog.Default(), session.Options{EventsSource: "/x"})
+		if err := restarted.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[uuid.UUID]string{oom: "OUT_OF_MEMORY", failed: "ENVIRONMENT_FAILED", gone: "ADMIN"} {
+			s, _ := store.GetSession(ctx, h.store.Pool, id)
+			if s.Phase != store.PhaseTerminated || s.EndReason == nil || *s.EndReason != want {
+				t.Errorf("phiên %s: pha %s, lý do %v, mong đợi %s", id, s.Phase, deref(s.EndReason), want)
+			}
+		}
+	})
+
 	t.Run("khởi động lại giữ phiên đang chờ", func(t *testing.T) {
 		h := newHarness(t, pg, 0)
 		id := h.mustCreate(req{})
@@ -157,4 +192,51 @@ func TestQueue(t *testing.T) {
 			t.Fatalf("phiên chờ bị đổi thành %s", h.phase(id))
 		}
 	})
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
+}
+
+// Phiên được cấp trước migration 0002 có capacity_bytes = 0 vẫn chiếm chỗ khi xếp hàng (review M1, P2).
+func TestLegacySessionCountsCapacity(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, testenv.Postgres(t), 400<<20) // một chỗ small: 256 MiB + 64 MiB chi phí sandbox
+	first := h.mustCreate(req{})
+	h.settle()
+	h.wait(first, store.PhaseReady)
+	if _, err := h.store.Pool.Exec(ctx, `UPDATE sessions SET capacity_bytes = 0 WHERE id = $1`, first); err != nil {
+		t.Fatal(err)
+	}
+	second := h.mustCreate(req{})
+	h.settle()
+	if p := h.phase(second); p != store.PhasePending {
+		t.Fatalf("phiên thứ hai được cấp khi máy phiên đã hết chỗ: %s", p)
+	}
+}
+
+// CR-DOC-03 mục 3.3: gửi lại createSession cùng khóa sau khi danh sách image của bản cài đặt đổi vẫn nhận phản hồi đã
+// lưu, không bị kiểm tra lại (review PR #73).
+func TestCreateReplayAfterConfigChange(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, testenv.Postgres(t), 10<<30)
+	key := uuid.New()
+	body := api.SessionCreate{OwnerUserId: uuid.New(), Priority: api.PRACTICE, QuotaAccountRef: "class:test",
+		Environment: api.RenderedEnvironment{Image: "img/lab:1", Profile: api.Small, Network: "none", TtlMinutes: 60,
+			IdleMinutes: 30, MaxExtensionMinutes: 30}}
+	first, err := h.svc.Create(ctx, "test", key, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := session.New(h.store, h.drv, slog.Default(), session.Options{EventsSource: "/x", ImagePrefixes: []string{"khac/"}})
+	again, err := changed.Create(ctx, "test", key, body)
+	if err != nil || !again.Replayed || again.Session.Id != first.Session.Id {
+		t.Fatalf("gửi lại cùng khóa: %+v %v", again, err)
+	}
+	if _, err := changed.Create(ctx, "test", uuid.New(), body); err == nil {
+		t.Fatal("khóa mới với image ngoài danh sách phải bị từ chối")
+	}
 }

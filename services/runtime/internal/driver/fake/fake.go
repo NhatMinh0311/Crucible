@@ -21,6 +21,8 @@ type Driver struct {
 	pulled         []string
 	pullErr        error
 	exits          chan driver.Exit
+	// stopped: môi trường đã dừng nhưng chưa bị xóa; giá trị là cờ OOMKilled.
+	stopped map[string]bool
 }
 
 var _ driver.Driver = (*Driver)(nil)
@@ -97,6 +99,7 @@ func (d *Driver) Destroy(_ context.Context, handle string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.envs, handle)
+	delete(d.stopped, handle)
 	return nil
 }
 
@@ -130,9 +133,20 @@ func (d *Driver) List(context.Context) ([]driver.Instance, error) {
 	defer d.mu.Unlock()
 	out := make([]driver.Instance, 0, len(d.envs))
 	for h, s := range d.envs {
-		out = append(out, driver.Instance{SessionID: s.SessionID, Handle: h, Running: true})
+		oom, stopped := d.stopped[h]
+		out = append(out, driver.Instance{SessionID: s.SessionID, Handle: h, Running: !stopped, OOMKilled: oom})
 	}
 	return out, nil
+}
+
+// MarkStopped đánh dấu môi trường đã dừng (không gửi sự kiện), như container chết khi runtime-api không chạy.
+func (d *Driver) MarkStopped(handle string, oom bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stopped == nil {
+		d.stopped = map[string]bool{}
+	}
+	d.stopped[handle] = oom
 }
 
 // MemoryTotal trả tổng bộ nhớ đã đặt.

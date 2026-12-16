@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
@@ -111,17 +112,26 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				return err
 			}
 		default:
-			running := false
-			for _, in := range instances {
-				if in.SessionID == sess.ID && in.Running && sess.ContainerID != nil && in.Handle == *sess.ContainerID {
-					running = true
+			var found *driver.Instance
+			for i, in := range instances {
+				if in.SessionID == sess.ID && sess.ContainerID != nil && in.Handle == *sess.ContainerID {
+					found = &instances[i]
 				}
 			}
-			if running {
+			if found != nil && found.Running {
 				keep[*sess.ContainerID] = true
 				continue
 			}
-			if _, err := s.Terminate(ctx, sess.ID, api.EndReasonADMIN); err != nil {
+			// Container không còn: BR-M1.12, lý do ADMIN. Container còn nhưng đã dừng trong lúc runtime-api không chạy:
+			// BR-M1.17 như khi nhận sự kiện dừng.
+			reason := api.EndReasonADMIN
+			if found != nil {
+				reason = api.EndReasonENVIRONMENTFAILED
+				if found.OOMKilled {
+					reason = api.EndReasonOUTOFMEMORY
+				}
+			}
+			if _, err := s.Terminate(ctx, sess.ID, reason); err != nil {
 				return err
 			}
 		}
