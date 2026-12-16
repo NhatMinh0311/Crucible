@@ -14,25 +14,30 @@ set -eu
 : "${KEEP_HOURLY:=48}" "${KEEP_DAILY:=14}" "${METRICS_DIR:=/metrics}"
 export PGHOST PGUSER PGPASSWORD
 export MC_CONFIG_DIR="${TMPDIR:-/tmp}/mcli"
+# Đích qua biến MC_HOST_<tên>: không có bí mật trên dòng lệnh, và không dùng alias "s3" vì mcli có sẵn alias đó trỏ tới
+# AWS (lượt đầu khi SeaweedFS chưa sẵn sàng từng gửi bản sao lưu sang AWS).
+export MC_HOST_crucible="${S3_ENDPOINT%%://*}://$S3_ACCESS_KEY:$S3_SECRET_KEY@${S3_ENDPOINT#*://}"
 
 log() { printf '{"time":"%s","level":"%s","msg":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2"; }
 
 metric() { # $1=csdl $2=thời điểm epoch; ghi nguyên tử để node-exporter không đọc tệp dở
   tmp="$METRICS_DIR/.crucible_backup_$1.prom.$$"
-  printf '# HELP crucible_backup_last_success_timestamp Lần sao lưu thành công gần nhất (giây UNIX).\n# TYPE crucible_backup_last_success_timestamp gauge\ncrucible_backup_last_success_timestamp{target="%s"} %s\n' "$1" "$2" > "$tmp"
-  mv "$tmp" "$METRICS_DIR/crucible_backup_$1.prom"
+  # Không ghi được chỉ số thì chỉ báo lỗi: bản sao lưu đã nằm trên kho, cảnh báo sao lưu sẽ kêu vì chỉ số cũ.
+  if ! { printf '# HELP crucible_backup_last_success_timestamp Lần sao lưu thành công gần nhất (giây UNIX).\n# TYPE crucible_backup_last_success_timestamp gauge\ncrucible_backup_last_success_timestamp{target="%s"} %s\n' "$1" "$2" > "$tmp" &&
+    mv "$tmp" "$METRICS_DIR/crucible_backup_$1.prom"; } 2>/dev/null; then
+    log error "không ghi được chỉ số vào $METRICS_DIR"
+  fi
 }
 
 prune() { # $1=tiền tố $2=số bản giữ; tên tệp theo thời gian nên thứ tự chữ là thứ tự thời gian
-  mcli ls --json "s3/$BACKUP_BUCKET/$1/" 2>/dev/null | sed -n 's/.*"key":"\([^"]*\)".*/\1/p' | sort -r |
+  mcli ls --json "crucible/$BACKUP_BUCKET/$1/" 2>/dev/null | sed -n 's/.*"key":"\([^"]*\)".*/\1/p' | sort -r |
     tail -n "+$(($2 + 1))" | while read -r key; do
-      mcli rm --quiet "s3/$BACKUP_BUCKET/$1/$key" >/dev/null && log info "xóa bản cũ $1/$key"
+      mcli rm --quiet "crucible/$BACKUP_BUCKET/$1/$key" >/dev/null && log info "xóa bản cũ $1/$key"
     done
 }
 
 once() {
-  mcli alias set s3 "$S3_ENDPOINT" "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null
-  mcli mb --ignore-existing "s3/$BACKUP_BUCKET" >/dev/null
+  mcli mb --ignore-existing "crucible/$BACKUP_BUCKET" >/dev/null || { log error "không tới được kho đối tượng $S3_ENDPOINT"; return 1; }
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   day="${ts%%T*}"
   failed=0
@@ -41,11 +46,11 @@ once() {
     if ! pg_dump -Fc -d "$db" -f "$file"; then
       log error "pg_dump $db thất bại"; failed=1; rm -f "$file"; continue
     fi
-    if ! mcli cp --quiet "$file" "s3/$BACKUP_BUCKET/hourly/$db/$ts.dump" >/dev/null; then
+    if ! mcli cp --quiet "$file" "crucible/$BACKUP_BUCKET/hourly/$db/$ts.dump" >/dev/null; then
       log error "tải bản sao lưu $db thất bại"; failed=1; rm -f "$file"; continue
     fi
-    if ! mcli stat "s3/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null 2>&1; then
-      mcli cp --quiet "s3/$BACKUP_BUCKET/hourly/$db/$ts.dump" "s3/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null ||
+    if ! mcli stat "crucible/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null 2>&1; then
+      mcli cp --quiet "crucible/$BACKUP_BUCKET/hourly/$db/$ts.dump" "crucible/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null ||
         { log error "chép bản theo ngày $db thất bại"; failed=1; }
     fi
     log info "sao lưu $db: hourly/$db/$ts.dump, $(stat -c %s "$file") byte"

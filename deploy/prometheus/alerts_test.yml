@@ -19,12 +19,15 @@ tests:
   - interval: 1m
     input_series:
       - series: 'crucible_backup_last_success_timestamp{target="runtime"}'
-        values: 0x180
+        values: 0x200
     alert_rule_test:
       - eval_time: 1h
         alertname: BackupFailed
         exp_alerts: []
-      - eval_time: 2h1m
+      - eval_time: 2h5m
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 2h16m
         alertname: BackupFailed
         exp_alerts:
           - exp_labels: { severity: critical, target: runtime }

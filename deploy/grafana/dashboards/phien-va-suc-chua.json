@@ -238,7 +238,7 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "Phiên luyện tập sẵn sàng trong 5 giây (7 ngày, SLO 95%)",
+      "title": "Phiên luyện tập sẵn sàng trong 5 giây, tính cả phiên dựng lỗi (7 ngày, SLO 95%)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -252,7 +252,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(crucible_session_ready_seconds_bucket{priority=\"PRACTICE\",le=\"5\"}[7d])) / sum(rate(crucible_session_ready_seconds_count{priority=\"PRACTICE\"}[7d]))",
+          "expr": "sum(rate(crucible_session_ready_seconds_bucket{priority=\"PRACTICE\",le=\"5\"}[7d])) / (sum(rate(crucible_session_ready_seconds_count{priority=\"PRACTICE\"}[7d])) + sum(rate(crucible_session_provision_failed_total{priority=\"PRACTICE\"}[7d])))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",

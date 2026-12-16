@@ -67,6 +67,12 @@ groups:
 
   - name: hosts
     rules:
+      - alert: TargetDown
+        expr: up{job=~"runtime-api|node"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus không lấy được mẫu từ {{ $labels.job }} {{ $labels.instance }}"
       - alert: LabCpuSaturated
         expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{instance="cr-lab",mode="idle"}[5m])) > 0.9
         for: 10m
@@ -82,8 +88,9 @@ groups:
 
   - name: backup
     rules:
+      # Cộng 15 phút cho thời gian chạy của hai lượt và độ trễ lấy mẫu: một lượt lỗi đơn lẻ không làm cảnh báo kêu.
       - alert: BackupFailed
-        expr: time() - crucible_backup_last_success_timestamp > 7200
+        expr: time() - crucible_backup_last_success_timestamp > 7200 + 900
         labels: { severity: critical }
         annotations:
           summary: "Lần sao lưu CSDL {{ $labels.target }} thành công gần nhất quá 2 giờ"

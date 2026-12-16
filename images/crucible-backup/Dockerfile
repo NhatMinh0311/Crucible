@@ -3,7 +3,8 @@
 FROM postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
 # gosu của image gốc chỉ dùng cho entrypoint gốc (hạ quyền); image này chạy thẳng bằng postgres nên bỏ (Trivy: Go cũ).
 RUN apk add --no-cache minio-client=0.20250813.083541-r9 \
- && rm -f /usr/local/bin/gosu
+ && rm -f /usr/local/bin/gosu \
+ && install -d -o postgres -g postgres /metrics
 COPY backup.sh /usr/local/bin/crucible-backup
 USER postgres
 LABEL org.opencontainers.image.title="crucible-backup" \

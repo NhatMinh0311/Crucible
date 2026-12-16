@@ -45,8 +45,8 @@ phiên bằng Docker với runtime `runc` (CR-DOC-03 mục 2.3).
 Ngân sách bộ nhớ ước tính của `cr-server`: hệ điều hành và Docker 0,5 GB; PostgreSQL 1,0 GB; Keycloak 0,8 GB;
 RabbitMQ, SeaweedFS 0,7 GB; Prometheus, Grafana 0,6 GB; dịch vụ M1–M3 và giao diện 1,6 GB; Caddy, Dozzle 0,1 GB; tổng
 khoảng 5,3 GB. Số đo thực tế (thử nghiệm S5): các dịch vụ ứng dụng và nền tảng dùng khoảng 1,3 GiB khi chạy kiểm tra
-sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,31 GiB (Prometheus 512 MiB, Grafana
-256 MiB, dịch vụ `backup` 256 MiB, node-exporter, Dozzle mỗi dịch vụ 64 MiB; spec 011 SC-003).
+sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,56 GiB (Prometheus 512 MiB, Grafana
+512 MiB, dịch vụ `backup` 256 MiB, node-exporter, Dozzle mỗi dịch vụ 64 MiB; spec 011 SC-003).
 
 Trên `cr-lab`, hệ điều hành, Docker Engine và máy chủ gói nội bộ chiếm khoảng 1,5 GB; `LAB_RESERVED_MEMORY` đặt 2 GiB.
 Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
@@ -310,27 +310,33 @@ Mỗi CSDL sao lưu thành công ghi `crucible_backup_last_success_timestamp{tar
 `/opt/crucible/backup-metrics`, node-exporter của `cr-server` đọc qua textfile collector; cảnh báo "Sao lưu thất bại"
 dựa trên chỉ số này. Chạy một lượt ngay: `docker compose run --rm backup once`.
 
+Đổi mật khẩu giám sát: `GRAFANA_ADMIN_PASSWORD` chỉ áp dụng khi volume `grafana-data` khởi tạo lần đầu, về sau đổi bằng
+`docker compose exec grafana grafana cli admin reset-admin-password <mật khẩu>`; đổi `DOZZLE_PASSWORD` rồi chạy lại
+`deploy.sh` và `docker compose restart dozzle`.
+
 ### 8.2. Khôi phục PostgreSQL
 
 Khôi phục một CSDL từ bản theo giờ mới nhất vào máy chủ PostgreSQL đích (ví dụ `postgres` mới sau khi mất volume),
 chạy trên `cr-server` trong `/opt/crucible`:
 
 ```bash
-set -a; . ./.env; set +a
-DB=runtime
+DB=runtime                                   # runtime, content, learning hoặc keycloak
+docker compose stop runtime-api              # dịch vụ dùng CSDL đó
 docker compose run --rm --entrypoint sh -e DB="$DB" backup -c '
-  mcli alias set s3 http://seaweedfs:8333 "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null
-  key=$(mcli ls "s3/backups/hourly/$DB/" | awk "{print \$NF}" | sort | tail -1)
-  mcli cp --quiet "s3/backups/hourly/$DB/$key" /tmp/db.dump >/dev/null
-  pg_restore -h postgres -U postgres -d "$DB" --clean --if-exists --no-owner /tmp/db.dump && echo "đã khôi phục $key"'
+  export MC_HOST_crucible="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@seaweedfs:8333"
+  key=$(mcli ls "crucible/backups/hourly/$DB/" | awk "{print \$NF}" | sort | tail -1)
+  mcli cp --quiet "crucible/backups/hourly/$DB/$key" /tmp/db.dump >/dev/null
+  pg_restore -h postgres -U postgres -d "$DB" --clean --if-exists /tmp/db.dump && echo "đã khôi phục $key"'
+docker compose start runtime-api
 ```
 
-CSDL đích phải tồn tại (`postgres/` của `deploy/` tạo các CSDL và người dùng khi khởi tạo volume mới). Sau khi khôi
-phục, khởi động lại dịch vụ dùng CSDL đó. Bản sao lưu nằm trên SeaweedFS của chính `cr-server`, nên bản theo ngày phải
+CSDL và vai trò đích phải tồn tại (`deploy/postgres/` tạo khi khởi tạo volume mới). Không dùng `--no-owner`: bảng phải
+giữ chủ sở hữu là vai trò của dịch vụ, nếu không dịch vụ bị từ chối quyền sau khi khôi phục. Bản sao lưu nằm trên SeaweedFS của chính `cr-server`, nên bản theo ngày phải
 được chép ra máy vật lý (`mcli mirror s3/backups/daily <thư mục>`) để còn dùng được khi mất cả máy ảo.
 
-Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu): sao lưu, xoay vòng (giữ 2 bản theo giờ khi đặt
-`KEEP_HOURLY=2`), khôi phục vào máy chủ PostgreSQL mới đủ dữ liệu trong 3 giây. Biên bản diễn tập trên môi trường chuẩn
+Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu, PostgreSQL khởi tạo bằng `deploy/postgres/`): sao
+lưu, xoay vòng (giữ 2 bản theo giờ khi đặt `KEEP_HOURLY=2`), khôi phục bằng lệnh trên vào máy chủ PostgreSQL mới; vai trò
+của dịch vụ đọc được đủ dữ liệu. Biên bản diễn tập trên môi trường chuẩn
 với dữ liệu thật được ghi tại đây trước khi bảo vệ.
 
 ## 9. Đo yêu cầu chất lượng
