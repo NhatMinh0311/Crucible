@@ -50,6 +50,8 @@ const (
 	checkMaxTimeout  = 15 * time.Second
 	sampleInterval   = 15 * time.Second
 	activityFlushGap = 30 * time.Second
+	// sampleCallTimeout là thời hạn của một lời gọi lấy mẫu bộ nhớ tới máy phiên.
+	sampleCallTimeout = 5 * time.Second
 )
 
 // Lỗi nghiệp vụ (CR-DOC-03 mục 3.4).
@@ -102,6 +104,7 @@ type Service struct {
 	memTotal atomic.Int64
 	ready    chan struct{}
 	readyOne sync.Once
+	sampling atomic.Bool
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc

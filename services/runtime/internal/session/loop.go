@@ -58,7 +58,14 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-memory.C:
 			s.RefreshMemory(ctx)
 		case <-sample.C:
-			s.sampleMemory(ctx)
+			// Lấy mẫu gọi Docker Engine của máy phiên cho từng phiên; chạy ngoài vòng Run để không trễ hết hạn, hàng đợi
+			// và sự kiện container dừng (review M1, SES-S3). Lượt trước chưa xong thì bỏ lượt này.
+			if s.sampling.CompareAndSwap(false, true) {
+				s.wg.Go(func() {
+					defer s.sampling.Store(false)
+					s.sampleMemory(ctx)
+				})
+			}
 		case <-cleanup.C:
 			if err := s.store.Cleanup(ctx); err != nil {
 				s.log.Warn("dọn bảng", "err", err)
@@ -253,7 +260,9 @@ func (s *Service) sampleMemory(ctx context.Context) {
 		if sess.ContainerID == nil || (sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring) {
 			continue
 		}
-		used, err := s.drv.MemoryUsage(ctx, *sess.ContainerID)
+		callCtx, cancel := context.WithTimeout(ctx, sampleCallTimeout)
+		used, err := s.drv.MemoryUsage(callCtx, *sess.ContainerID)
+		cancel()
 		if err != nil || (sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes) {
 			continue
 		}
