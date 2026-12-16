@@ -4,6 +4,7 @@
 |---|---|---|
 | `crucible-tools/` | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` | BusyBox, curl, jq liên kết tĩnh trong `/opt/crucible/bin`; gắn chỉ đọc vào môi trường cho lệnh kiểm tra (ADR-0011). Từ 1.1.0 có thêm `crucible-relay` (mã nguồn tại `relay/`) cho bộ chuyển tiếp của phiên `mirror` |
 | `crucible-mirror/` | `ghcr.io/nhatminh0311/crucible/mirror:1.0.0` | Máy chủ gói nội bộ (apt-cacher-ng) cho phiên `network: mirror`: chỉ phục vụ kho Ubuntu, Debian khai báo trong `acng.conf`, từ chối địa chỉ khác và `CONNECT` (CR-MOD-M1 mục 3.2; CR-DOC-05 I11) |
+| `crucible-backup/` | `ghcr.io/nhatminh0311/crucible/backup:1.0.0` | Dịch vụ `backup` của `cr-server`: `pg_dump -Fc` mỗi giờ cho từng CSDL lên SeaweedFS (bucket `backups`), giữ 48 bản theo giờ và 14 bản theo ngày, ghi `crucible_backup_last_success_timestamp` cho textfile collector của node-exporter (CR-DOC-04 mục 8; spec 011) |
 | `lab-ubuntu-nginx/` | `ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0` | Image nền bài lab: Ubuntu 24.04, nginx, BusyBox, công cụ quản trị; PID 1 là `tini` chạy `sleep infinity` |
 
 Phiên bản của mỗi image nằm trong tệp `VERSION` của thư mục. Khi merge vào `main`, workflow `images.yml` build, quét và
