@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 // Kiểu sự kiện M1 nhận (CR-DOC-03 mục 5.1).
@@ -30,6 +32,8 @@ type Incoming struct {
 	Sequence int64           `json:"sequence"`
 	Time     time.Time       `json:"time"`
 	Data     json.RawMessage `json:"data"`
+	// Traceparent là ngữ cảnh truy vết của thao tác gây ra sự kiện; xử lý sự kiện tiếp tục mã truy vết đó (ADR-0012).
+	Traceparent string `json:"traceparent"`
 }
 
 // Handler xử lý một sự kiện trong transaction ghi inbox; lỗi làm sự kiện được thử lại.
@@ -198,6 +202,7 @@ func (c *Consumer) process(ctx context.Context, body []byte) error {
 	if !ok {
 		return nil
 	}
+	ctx = trace.With(ctx, trace.FromHeader(e.Traceparent))
 	return pgx.BeginFunc(ctx, c.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO crucible_inbox (event_id) VALUES ($1) ON CONFLICT DO NOTHING`, e.ID)
 		if err != nil {

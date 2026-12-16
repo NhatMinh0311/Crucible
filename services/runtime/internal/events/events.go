@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 // Kiểu sự kiện của M1 (CR-DOC-03 mục 5.1).
@@ -21,7 +23,7 @@ const (
 	TerminalConnected = "runtime.terminal.connected"
 )
 
-// Envelope là sự kiện theo CloudEvents 1.0 dạng JSON có cấu trúc, kèm thuộc tính mở rộng sequence.
+// Envelope là sự kiện theo CloudEvents 1.0 dạng JSON có cấu trúc, kèm thuộc tính mở rộng sequence và traceparent.
 type Envelope struct {
 	SpecVersion     string    `json:"specversion"`
 	ID              uuid.UUID `json:"id"`
@@ -31,6 +33,7 @@ type Envelope struct {
 	Subject         string    `json:"subject"`
 	Sequence        int64     `json:"sequence"`
 	DataContentType string    `json:"datacontenttype"`
+	Traceparent     string    `json:"traceparent,omitempty"`
 	Data            any       `json:"data"`
 }
 
@@ -58,6 +61,10 @@ func (w Writer) Write(ctx context.Context, tx pgx.Tx, typ, subject string, data 
 		Sequence:        seq,
 		DataContentType: "application/json",
 		Data:            data,
+	}
+	// Sự kiện sinh ra khi xử lý yêu cầu mang ngữ cảnh truy vết của yêu cầu đó (ADR-0012).
+	if tc, ok := trace.From(ctx); ok {
+		env.Traceparent = tc.String()
 	}
 	payload, err := json.Marshal(env)
 	if err != nil {

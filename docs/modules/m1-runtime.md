@@ -375,6 +375,11 @@ CR-DOC-03 mục 5.2. Hàng đợi quorum của RabbitMQ 4 không tăng `x-delive
 số lần thử lại bằng header `x-crucible-retry`: hết khoảng chờ thì phát lại tin kèm số lần mới rồi xác nhận tin cũ; quá 5
 lần thì chuyển `runtime.events.dlq`. Tin bị giao trùng khi dịch vụ dừng giữa hai bước được bảng `crucible_inbox` loại.
 
+Truy vết (ADR-0012): yêu cầu REST mang header `traceparent` thì M1 giữ mã truy vết, tạo span mới; yêu cầu không có hoặc
+sai định dạng thì M1 tạo mã mới. Mã truy vết có trong log JSON (`trace_id`), trong trường `traceId` của lỗi RFC 9457 và
+trong thuộc tính `traceparent` của sự kiện sinh ra khi xử lý yêu cầu. Sự kiện nhận được xử lý tiếp với mã truy vết của
+nó. Sự kiện do tác vụ định kỳ sinh ra (hết hạn, nhàn rỗi) không có `traceparent`.
+
 ## 9. Giao diện
 
 | Màn hình, thành phần | Vai trò | Nội dung |

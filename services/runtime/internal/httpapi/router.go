@@ -17,6 +17,7 @@ import (
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 // Options cấu hình bộ định tuyến.
@@ -44,14 +45,18 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 		ErrorHandlerWithOpts: func(_ context.Context, err error, w http.ResponseWriter, r *http.Request, o middleware.ErrorHandlerOpts) {
 			if errors.Is(err, routers.ErrMethodNotAllowed) {
 				w.Header().Set("Allow", allowed.methods(r.URL.Path))
-				problem.Write(w, problem.New(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Phương thức không có ở đường dẫn này"))
+				problem.Write(w, r, problem.New(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Phương thức không có ở đường dẫn này"))
+				return
+			}
+			if tooLarge(err) {
+				problem.Write(w, r, problem.ErrPayloadTooLarge)
 				return
 			}
 			if o.StatusCode == http.StatusNotFound || o.MatchedRoute == nil {
-				problem.Write(w, problem.ErrNotFound)
+				problem.Write(w, r, problem.ErrNotFound)
 				return
 			}
-			problem.Write(w, problem.Validation(err.Error()))
+			problem.Write(w, r, problem.Validation(err.Error()))
 		},
 	})
 
@@ -64,18 +69,14 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 		if !errors.As(err, &p) {
 			log.ErrorContext(r.Context(), "lỗi xử lý yêu cầu", "method", r.Method, "path", r.URL.Path, "err", err)
 		}
-		problem.Write(w, err)
+		problem.Write(w, r, err)
 	}
 	apiHandler := api.HandlerWithOptions(
 		api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
-			RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-				problem.Write(w, problem.Validation(err.Error()))
-			},
+			RequestErrorHandlerFunc:  badRequest,
 			ResponseErrorHandlerFunc: writeErr,
 		}),
-		api.StdHTTPServerOptions{ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			problem.Write(w, problem.Validation(err.Error()))
-		}},
+		api.StdHTTPServerOptions{ErrorHandlerFunc: badRequest},
 	)
 
 	var protected http.Handler = normalizeJSON(validate(apiHandler))
@@ -92,5 +93,20 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 		mux.Handle("GET /v1/terminal", opts.Terminal)
 	}
 	mux.Handle("/", protected)
-	return mux, nil
+	return trace.Middleware(mux), nil
+}
+
+// badRequest trả 413 khi thân yêu cầu vượt giới hạn, 400 VALIDATION_FAILED với lỗi đọc yêu cầu khác.
+func badRequest(w http.ResponseWriter, r *http.Request, err error) {
+	if tooLarge(err) {
+		problem.Write(w, r, problem.ErrPayloadTooLarge)
+		return
+	}
+	problem.Write(w, r, problem.Validation(err.Error()))
+}
+
+// tooLarge cho biết lỗi đến từ thân yêu cầu vượt giới hạn của http.MaxBytesReader.
+func tooLarge(err error) bool {
+	var mb *http.MaxBytesError
+	return errors.As(err, &mb)
 }

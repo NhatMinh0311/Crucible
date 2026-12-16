@@ -112,12 +112,12 @@ func Middleware(v *Verifier) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if !ok || raw == "" {
-				problem.Write(w, problem.ErrUnauthenticated)
+				problem.Write(w, r, problem.ErrUnauthenticated)
 				return
 			}
 			p, err := v.Verify(r.Context(), raw)
 			if err != nil {
-				problem.Write(w, problem.ErrUnauthenticated)
+				problem.Write(w, r, problem.ErrUnauthenticated)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))

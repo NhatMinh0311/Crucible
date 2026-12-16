@@ -24,6 +24,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 func main() {
@@ -31,7 +32,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(trace.LogHandler{Handler: slog.NewJSONHandler(os.Stdout, nil)})
 	slog.SetDefault(log)
 	if err := run(log); err != nil {
 		log.Error("runtime-api dừng vì lỗi", "err", err)
