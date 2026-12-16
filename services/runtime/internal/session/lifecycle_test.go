@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -72,6 +73,68 @@ func TestLifecycleRegressions(t *testing.T) {
 		if s.UsedMinutes != nil && *s.UsedMinutes != 1 {
 			t.Fatalf("phiên TTL 1 phút ghi %d phút", *s.UsedMinutes)
 		}
+	})
+}
+
+// failReadyWrites làm lần chuyển sang READY lỗi n lần (n âm: luôn lỗi), mô phỏng CSDL lỗi đúng lúc ghi trạng thái.
+func failReadyWrites(t *testing.T, h *harness, n int) {
+	t.Helper()
+	_, err := h.store.Pool.Exec(context.Background(), `
+		CREATE SEQUENCE fail_ready_seq;
+		CREATE FUNCTION fail_ready() RETURNS trigger AS $$
+		BEGIN
+			-- nextval không bị rollback cùng ngoại lệ, nên đếm được số lần đã lỗi.
+			IF NEW.phase = 'READY' AND OLD.phase = 'PROVISIONING' AND (`+strconv.Itoa(n)+` < 0 OR nextval('fail_ready_seq') <= `+strconv.Itoa(n)+`) THEN
+				RAISE EXCEPTION 'lỗi ghi giả lập';
+			END IF;
+			RETURN NEW;
+		END $$ LANGUAGE plpgsql;
+		CREATE TRIGGER fail_ready BEFORE UPDATE ON sessions FOR EACH ROW EXECUTE FUNCTION fail_ready();`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProvisionWriteFailures(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+
+	t.Run("SES-S2 ghi READY lỗi một lần thì thử lại thành công", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		failReadyWrites(t, h, 1)
+		id := h.mustCreate(req{})
+		h.svc.RunQueue(ctx)
+		h.wait(id, store.PhaseReady)
+	})
+
+	t.Run("SES-S2 ghi READY lỗi mãi thì phiên FAILED, không kẹt PROVISIONING", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		failReadyWrites(t, h, -1)
+		id := h.mustCreate(req{})
+		h.svc.RunQueue(ctx)
+		s := h.wait(id, store.PhaseFailed)
+		if s.EndReason == nil || *s.EndReason != "PROVISION_FAILED" {
+			t.Fatalf("lý do kết thúc: %v", s.EndReason)
+		}
+		if h.drv.Running() != 0 {
+			t.Errorf("còn %d môi trường", h.drv.Running())
+		}
+	})
+
+	t.Run("SES-S2 phiên PROVISIONING không còn goroutine dựng được Tick chuyển FAILED", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		id := h.mustCreate(req{})
+		if _, err := h.store.Pool.Exec(ctx, `UPDATE sessions SET phase = 'PROVISIONING', admitted_at = $2 WHERE id = $1`,
+			id, h.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		h.svc.Tick(ctx)
+		if p := h.phase(id); p != store.PhaseProvisioning {
+			t.Fatalf("chưa quá hạn dựng mà đã đổi pha: %s", p)
+		}
+		h.clock.advance(3 * time.Minute)
+		h.svc.Tick(ctx)
+		h.wait(id, store.PhaseFailed)
 	})
 }
 

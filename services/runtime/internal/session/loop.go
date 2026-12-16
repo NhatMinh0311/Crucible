@@ -135,6 +135,10 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	now := s.now()
 	for _, sess := range active {
+		if sess.Phase == store.PhaseProvisioning {
+			s.failStuckProvision(sess, now)
+			continue
+		}
 		if sess.ExpiresAt == nil || (sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring) {
 			continue
 		}
@@ -164,6 +168,23 @@ func (s *Service) Tick(ctx context.Context) {
 			s.updateActivity(ctx, sess.ID, last, nil)
 		}
 	}
+}
+
+// failStuckProvision chuyển FAILED phiên PROVISIONING không còn goroutine dựng và đã quá thời hạn dựng một phút: lần ghi
+// trạng thái cuối của goroutine dựng lỗi thì phiên kẹt mãi, giữ chỗ sức chứa và chặn học viên (review M1, SES-S2).
+func (s *Service) failStuckProvision(sess *store.Session, now time.Time) {
+	if sess.AdmittedAt == nil || now.Sub(*sess.AdmittedAt) < s.opts.ProvisionTimeout+time.Minute {
+		return
+	}
+	s.mu.Lock()
+	_, running := s.provisions[sess.ID]
+	s.mu.Unlock()
+	if running {
+		return
+	}
+	s.log.Warn("phiên kẹt PROVISIONING", "session", sess.ID)
+	s.failProvision(sess.ID, "Dựng môi trường không hoàn tất")
+	s.Kick()
 }
 
 func (s *Service) lastActivity(sess *store.Session) time.Time {

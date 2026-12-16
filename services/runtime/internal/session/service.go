@@ -322,6 +322,59 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 		default:
 			log.Error("dựng môi trường", "err", perr)
 		}
+		s.failProvision(id, detail)
+		cleanup()
+		s.Kick()
+		return
+	}
+
+	err = retry(func() error {
+		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
+			if sess.Phase != store.PhaseProvisioning {
+				return errSkip
+			}
+			ready := s.now()
+			expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
+			sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
+			_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
+				"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
+			})
+			return err
+		})
+		return err
+	})
+	if err != nil {
+		if !errors.Is(err, errSkip) {
+			// Không ghi được READY dù đã thử lại: chuyển FAILED để phiên không kẹt PROVISIONING, giữ chỗ và chặn
+			// học viên (review M1, SES-S2).
+			log.Error("ghi READY", "err", err)
+			s.failProvision(id, "Lỗi hệ thống khi ghi trạng thái phiên")
+			s.Kick()
+		}
+		cleanup()
+		return
+	}
+	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
+}
+
+// retry chạy fn tối đa ba lần, cách nhau 200 ms, 1 s; errSkip và lỗi nghiệp vụ không thử lại.
+func retry(fn func() error) error {
+	var err error
+	for i, wait := range []time.Duration{0, 200 * time.Millisecond, time.Second} {
+		if i > 0 {
+			time.Sleep(wait)
+		}
+		if err = fn(); err == nil || errors.Is(err, errSkip) {
+			return err
+		}
+	}
+	return err
+}
+
+// failProvision chuyển phiên đang PROVISIONING sang FAILED với lý do PROVISION_FAILED, ghi sổ giờ máy và sự kiện; thử
+// lại khi lỗi ghi CSDL. Tick dọn phiên còn kẹt nếu mọi lần thử đều lỗi.
+func (s *Service) failProvision(id uuid.UUID, detail string) {
+	err := retry(func() error {
 		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
 			if sess.Phase != store.PhaseProvisioning {
 				return errSkip
@@ -338,34 +391,11 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			})
 			return err
 		})
-		if err != nil && !errors.Is(err, errSkip) {
-			log.Error("ghi FAILED", "err", err)
-		}
-		cleanup()
-		s.Kick()
-		return
-	}
-
-	_, err = s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
-		if sess.Phase != store.PhaseProvisioning {
-			return errSkip
-		}
-		ready := s.now()
-		expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
-		sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
-		_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
-			"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
-		})
 		return err
 	})
-	if err != nil {
-		if !errors.Is(err, errSkip) {
-			log.Error("ghi READY", "err", err)
-		}
-		cleanup()
-		return
+	if err != nil && !errors.Is(err, errSkip) {
+		s.log.Error("ghi FAILED", "session", id, "err", err)
 	}
-	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
 }
 
 var errSkip = errors.New("bỏ qua: pha đã thay đổi")
