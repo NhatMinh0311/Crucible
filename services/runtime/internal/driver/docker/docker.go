@@ -285,6 +285,11 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 	if _, err := d.cli.ContainerStart(ctx, handle, client.ContainerStartOptions{}); err != nil {
 		return handle, fmt.Errorf("khởi động container: %w", err)
 	}
+	if spec.Network == "mirror" && d.opts.MirrorContainer != "" {
+		if err := d.waitMirror(ctx, handle); err != nil {
+			return handle, err
+		}
+	}
 	if len(files) > 0 {
 		// gVisor giữ lớp ghi của hệ thống tệp gốc trong sandbox nên CopyToContainer không thấy được (S1); ghi bằng exec tar.
 		archive, err := tarFiles(files)
@@ -332,6 +337,23 @@ func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (dr
 	}
 	script := saltScript(e.Script)
 	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout), script), nil, "/root", e.Timeout, scriptInput(script))
+}
+
+// waitMirror chờ bộ chuyển tiếp của phiên nhận kết nối tại mirror:3142, thử từ trong container phiên bằng nc của bộ công
+// cụ. ContainerStart của bộ chuyển tiếp trả về trước khi sandbox gVisor nhận gói: setup cài gói ngay thì gặp "Host is
+// unreachable" (review M1, P2).
+func (d *Driver) waitMirror(ctx context.Context, handle string) error {
+	T := toolsDir
+	script := `i=0; while [ $i -lt 150 ]; do ` + T + `/nc -z -w 1 mirror ` + strconv.Itoa(mirrorPort) +
+		` 2>/dev/null && exit 0; i=$((i+1)); ` + T + `/sleep 0.1; done; exit 1`
+	res, err := d.run(ctx, handle, []string{T + "/sh", "-c", script}, []string{"PATH=" + T}, "/", 30*time.Second, nil)
+	if err != nil {
+		return err
+	}
+	if res.TimedOut || res.ExitCode != 0 {
+		return fmt.Errorf("máy chủ gói không phản hồi qua bộ chuyển tiếp (mã %d)", res.ExitCode)
+	}
+	return nil
 }
 
 func timeoutSeconds(timeout time.Duration) int {
