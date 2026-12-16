@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.2.0
+  version: 1.2.2
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -82,7 +82,9 @@ paths:
       tags: [sessions]
       operationId: getSession
       summary: Đọc trạng thái phiên
-      description: Chủ phiên hoặc tài khoản dịch vụ có scope `runtime.sessions.read`.
+      description: >-
+        Chủ phiên, người dùng có vai trò `ADMIN`, hoặc tài khoản dịch vụ có scope `runtime.sessions.read` hoặc
+        `runtime.sessions.write`. Người khác nhận 404.
       responses:
         '200':
           description: Phiên
@@ -106,7 +108,10 @@ paths:
       tags: [sessions]
       operationId: extendSession
       summary: Gia hạn phiên
-      description: Không áp dụng cho phiên `EXAM`. Tổng thời gian gia hạn không vượt `maxExtensionMinutes`.
+      description: >-
+        Chủ phiên (nút gia hạn trên terminal), người dùng có vai trò `ADMIN`, hoặc tài khoản dịch vụ có scope
+        `runtime.sessions.write`; người khác nhận 404. Chỉ áp dụng cho phiên `PRACTICE`. Tổng thời gian gia hạn không vượt
+        `maxExtensionMinutes`.
       requestBody:
         required: true
         content:
@@ -145,7 +150,9 @@ paths:
       tags: [sessions]
       operationId: terminateSession
       summary: Kết thúc phiên
-      description: Idempotent; kết thúc phiên đã kết thúc trả về trạng thái hiện tại.
+      description: >-
+        Scope `runtime.sessions.write` hoặc vai trò `ADMIN`. Idempotent; kết thúc phiên đã kết thúc trả về trạng thái
+        hiện tại.
       requestBody:
         required: true
         content:
@@ -183,7 +190,8 @@ paths:
       summary: Chạy lệnh kiểm tra hoặc script khôi phục trong phiên
       description: |
         Chỉ tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2). Với `purpose = CHECK`, script chạy bằng
-        `/opt/crucible/bin/sh`, `PATH=/opt/crucible/bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
+        `/.crucible-bin/sh`, `PATH=/.crucible-bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
+        Script gọi công cụ bằng tên qua `PATH`; đường dẫn cũ `/opt/crucible/bin` không còn tồn tại.
 
         Script phải in xong kết luận trước khi tiến trình chính của nó thoát và không để lại tiến trình nền giữ đầu ra;
         quy định và lý do tại CR-DOC-03 mục 7.
@@ -325,7 +333,7 @@ paths:
       operationId: createReservation
       summary: Đặt trước tài nguyên
       description: |
-        Scope `runtime.reservations.write`. Từ chối khi sức chứa khả dụng trong khung giờ không đủ: lỗi 409
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Từ chối khi sức chứa khả dụng trong khung giờ không đủ: lỗi 409
         `CAPACITY_UNAVAILABLE` kèm trường `capacity` (số chỗ cần, số chỗ còn) để giao diện báo phần thiếu.
         Số chỗ × số giờ của đặt trước được tính vào ngân sách đặt trước trong tháng của tài khoản hạn mức gốc
         (tài khoản cha nếu có); vượt ngân sách trả 402 `RESERVATION_BUDGET_EXHAUSTED`.
@@ -371,6 +379,7 @@ paths:
       tags: [reservations]
       operationId: getReservation
       summary: Đọc đặt trước
+      description: Scope `runtime.reservations.write` hoặc vai trò `ADMIN`.
       responses:
         '200':
           description: Đặt trước
@@ -391,7 +400,7 @@ paths:
       operationId: resizeReservation
       summary: Đổi số chỗ hoặc khung giờ của đặt trước
       description: >-
-        Scope `runtime.reservations.write`. Dùng khi sĩ số lớp thay đổi hoặc khi kỳ thi đổi giờ sau khi đã lên lịch.
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Dùng khi sĩ số lớp thay đổi hoặc khi kỳ thi đổi giờ sau khi đã lên lịch.
         Các trường được gửi áp dụng cùng nhau trong một thao tác; bị từ chối thì đặt trước giữ nguyên mọi trường.
         Tăng chỗ được kiểm tra như tạo đặt trước: sức chứa khả dụng trong khung giờ (409 `CAPACITY_UNAVAILABLE`) và
         ngân sách chỗ × giờ của tài khoản gốc cho phần tăng thêm (402 `RESERVATION_BUDGET_EXHAUSTED`). Giảm chỗ không
@@ -444,7 +453,9 @@ paths:
       tags: [reservations]
       operationId: cancelReservation
       summary: Hủy đặt trước
-      description: Phiên đang chạy thuộc đặt trước không bị ảnh hưởng. Hủy trước giờ bắt đầu hoàn lại ngân sách đặt trước.
+      description: >-
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Phiên đang chạy thuộc đặt trước không bị ảnh hưởng. Hủy
+        trước giờ bắt đầu hoàn lại ngân sách đặt trước.
       responses:
         '204':
           description: Đã hủy
@@ -462,6 +473,7 @@ paths:
       tags: [capacity]
       operationId: getCapacity
       summary: Sức chứa khả dụng trong khung giờ
+      description: Scope `runtime.reservations.write` hoặc vai trò `ADMIN`.
       parameters:
         - name: profile
           in: query
@@ -510,6 +522,7 @@ paths:
       operationId: findCapacityWindows
       summary: Tìm khung giờ còn đủ sức chứa
       description: |
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`.
         Trả các khung giờ gần nhất, bắt đầu từ `from`, có độ dài `durationMinutes` và còn ít nhất `slots` chỗ cho
         `profile`. Khung giờ bắt đầu tại các mốc 30 phút, nằm trọn trong khoảng `dailyStart`–`dailyEnd` theo giờ
         Việt Nam, tìm trong tối đa 14 ngày. Dùng để gợi ý giờ khác khi đặt trước bị từ chối (CR-DOC-10 UC14).
@@ -701,7 +714,10 @@ paths:
       summary: Tạo hoặc cập nhật hạn mức
       description: |
         Vai trò `ADMIN` ghi mọi tài khoản. Scope `runtime.quota.write` (cấp cho M3) chỉ ghi tài khoản có `parentRef`
-        (hạn mức của lớp); tài khoản không có cha là trần của giảng viên, chỉ quản trị đặt được. Tổng `weeklyMinutes`
+        (hạn mức của lớp); tài khoản không có cha là trần của giảng viên, chỉ quản trị đặt được. Ngoại lệ: tài khoản
+        `class:<mã lớp>` do M1 tự tạo khi phiên hoặc đặt trước dùng lớp trước khi M3 ghi hạn mức (chưa có đặt trước còn
+        mở) được scope này ghi kèm `parentRef` để thành tài khoản con. Phiên dùng tài khoản gốc trong phần `weeklyMinutes`
+        chưa chia cho tài khoản con. Tổng `weeklyMinutes`
         của các tài khoản con không vượt `weeklyMinutes` của tài khoản cha (422 `QUOTA_CEILING_EXCEEDED`). Tài khoản cha
         chưa tồn tại được tạo với giá trị mặc định của bản cài đặt.
       security:

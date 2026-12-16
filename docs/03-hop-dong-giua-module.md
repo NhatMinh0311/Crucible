@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.6 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.7 |
+| Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
 ## 1. Phạm vi
@@ -70,12 +70,14 @@ dịch vụ trong Keycloak. Scope được cấp cho từng tài khoản dịch 
 | `runtime.view` | `learning-service` | Cấp vé xem chỉ đọc |
 | `runtime.recordings.read` | `learning-service` | Lấy bản ghi phiên |
 | `runtime.reservations.write` | `learning-service` | Đặt trước, đổi số chỗ hoặc khung giờ và hủy đặt trước tài nguyên |
-| `runtime.quota.write` | `learning-service` | Thiết lập hạn mức của lớp trong trần của giảng viên; không sửa được trần |
+| `runtime.quota.write` | `learning-service` | Thiết lập hạn mức của lớp trong trần của giảng viên; không sửa được trần. Nhận được tài khoản `class:` do M1 tự tạo (phiên dùng lớp trước khi có hạn mức) làm tài khoản con |
 | `content.attempts.write` | `learning-service` | Tạo lượt làm bài, nộp bài thay học viên khi hết giờ, điều chỉnh điểm |
 | `content.attempts.read` | `learning-service` | Đọc lượt làm bài |
 | `content.variants.read` | `learning-service` | Đọc giá trị biến thể (phân tích gian lận sau kỳ thi) |
 
-Người dùng không phải chủ đối tượng nhận 404 giống hệt đối tượng không tồn tại.
+Người dùng không phải chủ đối tượng nhận 404 giống hệt đối tượng không tồn tại. Ngoài scope của tài khoản dịch vụ, chủ
+phiên được đọc và gia hạn phiên luyện tập của mình (trong `maxExtensionMinutes` do M2 đặt khi tạo phiên), người dùng có
+vai trò `ADMIN` được đọc, gia hạn, kết thúc mọi phiên và thao tác đặt trước, sức chứa (`runtime-api` 1.2.2).
 
 ### 3.3. Lặp lại an toàn
 
@@ -341,15 +343,15 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 
 | Mục | Quy định |
 |---|---|
-| Trình thông dịch | `/opt/crucible/bin/sh` (BusyBox liên kết tĩnh) |
-| Công cụ | BusyBox, `curl`, `jq` liên kết tĩnh trong `/opt/crucible/bin`, gắn vào container từ volume chỉ đọc |
-| Môi trường | Biến môi trường rỗng ngoài `PATH=/opt/crucible/bin`, `LANG=C.UTF-8`; không nạp tệp cấu hình shell; chạy bằng `root` |
-| Kết quả | Mã thoát 0 là đạt; khác 0 là không đạt; hết thời gian là không đạt và `timedOut = true`. Mã thoát 126 (tìm thấy nhưng không chạy được) và 127 (không tìm thấy lệnh) nghĩa là script chưa từng chạy: M1 trả `invalidCommand = true`, M2 không ghi bước là không đạt mà ghi lỗi đặc tả bài lab và báo tác giả; bài lab có lỗi này không được xuất bản (mục 4.5) |
+| Trình thông dịch | `/.crucible-bin/sh` (BusyBox liên kết tĩnh) |
+| Công cụ | BusyBox, `curl`, `jq` liên kết tĩnh trong `/.crucible-bin`, gắn vào container từ volume chỉ đọc. Thư mục nằm ngay dưới `/` để học viên không đổi tên được thư mục chứa nó (CR-DOC-05 T6). Đường dẫn cũ `/opt/crucible/bin` không còn được gắn; lệnh kiểm tra gọi công cụ bằng tên qua `PATH` |
+| Môi trường | Biến môi trường rỗng ngoài `PATH=/.crucible-bin`, `LANG=C.UTF-8`; không nạp tệp cấu hình shell; chạy bằng `root`. Nội dung script đi qua stdin của exec, không nằm trong dòng lệnh của tiến trình; tham số của chương trình con mà script gọi vẫn hiện trong `ps` khi chương trình đó chạy, nên giá trị kỳ vọng được so bằng lệnh có sẵn của shell (`[ "$(cat /etc/x)" = giá_trị ]`, `case`) thay vì truyền vào tham số của `grep`, `awk`… (CR-DOC-05 T7) |
+| Kết quả | Mã thoát 0 là đạt; khác 0 là không đạt; hết thời gian là không đạt và `timedOut = true`. Mã thoát 126 (tìm thấy nhưng không chạy được) và 127 (không tìm thấy lệnh) nghĩa là script chưa từng chạy: M1 trả `invalidCommand = true`, M2 không ghi bước là không đạt mà ghi lỗi đặc tả bài lab và báo tác giả; bài lab có lỗi này không được xuất bản (mục 4.5) Mã thoát 125 nghĩa là lớp bọc của M1 từ chối chạy script vì nội dung bị thay đổi trên đường truyền (dấu hiệu can thiệp), tính là không đạt. |
 | Giới hạn | Thời gian theo `timeoutSeconds`: tối đa 15 giây với `purpose = CHECK`, 60 giây với `purpose = RESTORE`; `stdout`, `stderr` cắt ở 4 KB; mỗi phiên chạy tối đa một lệnh tại một thời điểm |
 | Thu nhận đầu ra | Chỉ đầu ra sinh ra trước khi tiến trình chính của script thoát được bảo đảm. Docker Engine đóng luồng sau một khoảng ngắn kể từ lúc tiến trình đó thoát, nên đầu ra của tiến trình nền sinh sau mốc đó bị mất trong khi mã thoát vẫn là 0. Script phải in xong kết luận trước khi thoát và không để lại tiến trình nền giữ `stdout`, `stderr`. Khác với `setup` (mục 4.7), lệnh kiểm tra không được chuyển hướng ra tệp trong môi trường: học viên có quyền `root` nên tệp đó sửa được, và kết quả kiểm tra phải không phụ thuộc trạng thái do học viên tạo ra |
 | Dọn tiến trình | Sau khi lệnh kiểm tra hoặc `from.run` trả về, M1 kết thúc cả nhóm tiến trình của lệnh (BR-M1.30), nên lệnh kiểm tra không để lại tiến trình chạy tiếp trong môi trường của học viên. Script khôi phục không bị dọn vì mục đích là tạo trạng thái |
 | Khôi phục | Script khôi phục là lời giải mẫu của các bước đã đạt, nối theo thứ tự bước, chạy với `purpose = RESTORE` bằng `/bin/sh` của môi trường với `PATH` chuẩn của hệ điều hành, vì mục đích là tạo trạng thái chứ không phải đánh giá. Kiểm thử bài lab (mục 4.5) chạy lời giải theo cùng cách |
-| Phạm vi bảo đảm | Kết quả không bị ảnh hưởng khi học viên sửa hoặc thay công cụ của hệ thống, biến môi trường, tệp cấu hình shell, `/etc/ld.so.preload`. Lệnh kiểm tra không nên gọi chương trình nằm ngoài `/opt/crucible/bin` (ADR-0011) |
+| Phạm vi bảo đảm | Kết quả không bị ảnh hưởng khi học viên sửa hoặc thay công cụ của hệ thống, biến môi trường, tệp cấu hình shell, `/etc/ld.so.preload`. Lệnh kiểm tra không nên gọi chương trình nằm ngoài `/.crucible-bin` (ADR-0011) |
 
 ## Lịch sử thay đổi
 
@@ -362,3 +364,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.4 | 18/11/2026 | Mục 3.4 bổ sung mã `PAYLOAD_TOO_LARGE`, `CLASS_CODE_ALREADY_EXISTS`, `MEMBER_ALREADY_EXISTS`, `CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED` và `CSV_HAS_ROW_ERRORS` |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: mục 4.4 quy định chi tiết công thức biến thể; mục 4.7 chạy `setup` với `sh -e`, `pkill -f`, số tiến trình dưới gVisor, lệnh mạng dùng được; mục 7 chỉ dọn nhóm tiến trình của lệnh kiểm tra |
 | 1.6 | 11/12/2026 | Mục 4.7: `setup` không thoát bị dừng theo `SETUP_TIMEOUT` với lý do `PROVISION_FAILED`, khớp `EndReason` của `runtime-api` |
+| 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2); `runtime.quota.write` nhận tài khoản lớp do M1 tự tạo; mục 7 mã thoát 125. Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
