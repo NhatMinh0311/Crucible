@@ -200,3 +200,20 @@ func deref(p *string) string {
 	}
 	return *p
 }
+
+// Phiên được cấp trước migration 0002 có capacity_bytes = 0 vẫn chiếm chỗ khi xếp hàng (review M1, P2).
+func TestLegacySessionCountsCapacity(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, testenv.Postgres(t), 400<<20) // một chỗ small: 256 MiB + 64 MiB chi phí sandbox
+	first := h.mustCreate(req{})
+	h.settle()
+	h.wait(first, store.PhaseReady)
+	if _, err := h.store.Pool.Exec(ctx, `UPDATE sessions SET capacity_bytes = 0 WHERE id = $1`, first); err != nil {
+		t.Fatal(err)
+	}
+	second := h.mustCreate(req{})
+	h.settle()
+	if p := h.phase(second); p != store.PhasePending {
+		t.Fatalf("phiên thứ hai được cấp khi máy phiên đã hết chỗ: %s", p)
+	}
+}
