@@ -1,0 +1,69 @@
+# Kiểm thử luật cảnh báo: promtool test rules /etc/prometheus/alerts_test.yml (CI job deploy).
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: crucible_lab_up
+        values: 1 1 0x8
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LabDown
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LabDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "Máy phiên mất kết nối (runtime-api không gọi được Docker Engine của cr-lab)" }
+  - interval: 1m
+    input_series:
+      - series: 'crucible_backup_last_success_timestamp{target="runtime"}'
+        values: 0x180
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 2h1m
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, target: runtime }
+            exp_annotations: { summary: "Lần sao lưu CSDL runtime thành công gần nhất quá 2 giờ" }
+  - interval: 1m
+    input_series:
+      # 60 phiên mỗi phút, 50 phiên trong 5 giây (17% chậm): chưa tới ngưỡng 70%.
+      - series: 'crucible_session_ready_seconds_bucket{priority="PRACTICE",le="5"}'
+        values: 0+50x70
+      - series: 'crucible_session_ready_seconds_count{priority="PRACTICE"}'
+        values: 0+60x70
+      - series: 'crucible_session_provision_failed_total{priority="PRACTICE"}'
+        values: 0+0x70
+      # Lệnh kiểm tra: 10 mỗi phút, chỉ 1 trong 3 giây (90% chậm): vượt ngưỡng.
+      - series: 'crucible_exec_duration_seconds_bucket{purpose="CHECK",result="ok",le="3"}'
+        values: 0+1x70
+      - series: 'crucible_exec_duration_seconds_count{purpose="CHECK",result="ok"}'
+        values: 0+10x70
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SessionReadyErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: CheckErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "Lệnh kiểm tra chậm hơn 3 giây, tiêu hao ngân sách lỗi gấp 14 lần" }
+  - interval: 1m
+    input_series:
+      # Mọi phiên thành công đều nhanh nhưng 9/10 phiên dựng lỗi: phải cảnh báo.
+      - series: 'crucible_session_ready_seconds_bucket{priority="PRACTICE",le="5"}'
+        values: 0+1x70
+      - series: 'crucible_session_ready_seconds_count{priority="PRACTICE"}'
+        values: 0+1x70
+      - series: 'crucible_session_provision_failed_total{priority="PRACTICE"}'
+        values: 0+9x70
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SessionReadyErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "Phiên luyện tập sẵn sàng chậm hơn 5 giây hoặc dựng lỗi, tiêu hao ngân sách lỗi gấp 14 lần" }
