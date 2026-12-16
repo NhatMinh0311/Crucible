@@ -714,7 +714,10 @@ paths:
       summary: Tạo hoặc cập nhật hạn mức
       description: |
         Vai trò `ADMIN` ghi mọi tài khoản. Scope `runtime.quota.write` (cấp cho M3) chỉ ghi tài khoản có `parentRef`
-        (hạn mức của lớp); tài khoản không có cha là trần của giảng viên, chỉ quản trị đặt được. Tổng `weeklyMinutes`
+        (hạn mức của lớp); tài khoản không có cha là trần của giảng viên, chỉ quản trị đặt được. Ngoại lệ: tài khoản
+        `class:<mã lớp>` do M1 tự tạo khi phiên hoặc đặt trước dùng lớp trước khi M3 ghi hạn mức (chưa có đặt trước còn
+        mở) được scope này ghi kèm `parentRef` để thành tài khoản con. Phiên dùng tài khoản gốc trong phần `weeklyMinutes`
+        chưa chia cho tài khoản con. Tổng `weeklyMinutes`
         của các tài khoản con không vượt `weeklyMinutes` của tài khoản cha (422 `QUOTA_CEILING_EXCEEDED`). Tài khoản cha
         chưa tồn tại được tạo với giá trị mặc định của bản cài đặt.
       security:

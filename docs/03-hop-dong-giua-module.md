@@ -70,7 +70,7 @@ dịch vụ trong Keycloak. Scope được cấp cho từng tài khoản dịch 
 | `runtime.view` | `learning-service` | Cấp vé xem chỉ đọc |
 | `runtime.recordings.read` | `learning-service` | Lấy bản ghi phiên |
 | `runtime.reservations.write` | `learning-service` | Đặt trước, đổi số chỗ hoặc khung giờ và hủy đặt trước tài nguyên |
-| `runtime.quota.write` | `learning-service` | Thiết lập hạn mức của lớp trong trần của giảng viên; không sửa được trần |
+| `runtime.quota.write` | `learning-service` | Thiết lập hạn mức của lớp trong trần của giảng viên; không sửa được trần. Nhận được tài khoản `class:` do M1 tự tạo (phiên dùng lớp trước khi có hạn mức) làm tài khoản con |
 | `content.attempts.write` | `learning-service` | Tạo lượt làm bài, nộp bài thay học viên khi hết giờ, điều chỉnh điểm |
 | `content.attempts.read` | `learning-service` | Đọc lượt làm bài |
 | `content.variants.read` | `learning-service` | Đọc giá trị biến thể (phân tích gian lận sau kỳ thi) |
@@ -364,4 +364,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.4 | 18/11/2026 | Mục 3.4 bổ sung mã `PAYLOAD_TOO_LARGE`, `CLASS_CODE_ALREADY_EXISTS`, `MEMBER_ALREADY_EXISTS`, `CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED` và `CSV_HAS_ROW_ERRORS` |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: mục 4.4 quy định chi tiết công thức biến thể; mục 4.7 chạy `setup` với `sh -e`, `pkill -f`, số tiến trình dưới gVisor, lệnh mạng dùng được; mục 7 chỉ dọn nhóm tiến trình của lệnh kiểm tra |
 | 1.6 | 11/12/2026 | Mục 4.7: `setup` không thoát bị dừng theo `SETUP_TIMEOUT` với lý do `PROVISION_FAILED`, khớp `EndReason` của `runtime-api` |
-| 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2). Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
+| 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2); `runtime.quota.write` nhận tài khoản lớp do M1 tự tạo. Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
