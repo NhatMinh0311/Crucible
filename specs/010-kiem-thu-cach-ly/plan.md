@@ -22,6 +22,10 @@
   đúng); container `runc` mạng `host` tới được gateway:22 và gateway:9100 (I13 có đích đang nghe). I6 nhận diện gVisor
   bằng phiên bản nhân khác nhân của máy hoặc `dmesg`. I12 thêm tuyến mặc định qua gateway, thử kết nối tới máy phiên,
   `cr-server`, Internet, và thử với địa chỉ nguồn giả bằng `curl --interface` (đối chứng: địa chỉ thật tới `mirror:3142`).
+  Giới hạn: với địa chỉ nguồn giả khác mạng của phiên, gói trả lời đi về chủ thật của địa chỉ nên bắt tay TCP không bao
+  giờ hoàn tất; phép đo chỉ chứng minh không kết nối được, không đo được gói tin nguồn giả có tới đích hay không. Luật
+  `ufw` của `cr-lab` lọc theo địa chỉ nguồn (`10.77.0.10`) nên mạng phiên không được có tuyến tới mạng libvirt; điều
+  này được kiểm bằng phần tuyến mặc định của I12.
 - I1, I3, I4, I13 thử từ phiên `mirror` (phiên `none` không có mạng nên luôn đạt). I12 dùng phiên đích C khác với địa
   chỉ đã giả. I7 kiểm `CapEff` (không có `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`), đặt công cụ giả ở `/usr/bin`,
   `/usr/local/bin`, `/opt/crucible/bin` rồi chạy lệnh kiểm tra gọi `cat`, `grep`; đổi tên `/.crucible-bin` trên phiên
