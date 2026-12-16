@@ -393,7 +393,9 @@ func TestConnectionsMetric(t *testing.T) {
 	gauge := func(mode string) float64 {
 		return testutil.ToFloat64(metrics.TerminalConnections.WithLabelValues(mode))
 	}
-	inter, view := gauge("INTERACTIVE"), gauge("VIEW")
+	// Kết nối của kiểm thử trước đóng không đồng bộ: chờ bộ đếm về 0 rồi mới đo.
+	eventually(t, "kết nối của kiểm thử trước chưa đóng hết", func() bool { return gauge("INTERACTIVE") == 0 && gauge("VIEW") == 0 })
+	inter, view := 0.0, 0.0
 	c := e.dial("interactive")
 	v := e.dial("view")
 	eventually(t, "kết nối chưa được đếm", func() bool { return gauge("INTERACTIVE") == inter+1 && gauge("VIEW") == view+1 })
