@@ -36,18 +36,24 @@ prune() { # $1=tiền tố $2=số bản giữ; tên tệp theo thời gian nên
     done
 }
 
+# once [csdl...]: một lượt cho các CSDL (mặc định BACKUP_DATABASES); CSDL lỗi ghi vào FAILED để lượt thử lại chỉ chạy
+# các CSDL đó, không dump lại CSDL đã thành công (bản theo giờ dồn dập sẽ đẩy bản cũ ra khỏi vòng xoay).
 once() {
-  mcli mb --ignore-existing "crucible/$BACKUP_BUCKET" >/dev/null || { log error "không tới được kho đối tượng $S3_ENDPOINT"; return 1; }
+  dbs="${*:-$BACKUP_DATABASES}"
+  FAILED=""
+  if ! mcli mb --ignore-existing "crucible/$BACKUP_BUCKET" >/dev/null; then
+    log error "không tới được kho đối tượng $S3_ENDPOINT"; FAILED="$dbs"; return 1
+  fi
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   day="${ts%%T*}"
   failed=0
-  for db in $BACKUP_DATABASES; do
+  for db in $dbs; do
     file="${TMPDIR:-/tmp}/$db.dump"
     if ! pg_dump -Fc -d "$db" -f "$file"; then
-      log error "pg_dump $db thất bại"; failed=1; rm -f "$file"; continue
+      log error "pg_dump $db thất bại"; failed=1; FAILED="$FAILED $db"; rm -f "$file"; continue
     fi
     if ! mcli cp --quiet "$file" "crucible/$BACKUP_BUCKET/hourly/$db/$ts.dump" >/dev/null; then
-      log error "tải bản sao lưu $db thất bại"; failed=1; rm -f "$file"; continue
+      log error "tải bản sao lưu $db thất bại"; failed=1; FAILED="$FAILED $db"; rm -f "$file"; continue
     fi
     if ! mcli stat "crucible/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null 2>&1; then
       mcli cp --quiet "crucible/$BACKUP_BUCKET/hourly/$db/$ts.dump" "crucible/$BACKUP_BUCKET/daily/$db/$day.dump" >/dev/null ||
@@ -68,11 +74,15 @@ if [ "${1:-}" = once ]; then
 fi
 # Lượt lỗi (thường là kho đối tượng chưa sẵn sàng sau khi khởi động lại) thử lại sau BACKUP_RETRY giây thay vì chờ cả
 # chu kỳ.
+pending=""
 while true; do
-  if once; then
+  # shellcheck disable=SC2086 # danh sách CSDL tách theo khoảng trắng
+  if once $pending; then
+    pending=""
     sleep "$BACKUP_INTERVAL"
   else
-    log error "lượt sao lưu có lỗi; thử lại sau $BACKUP_RETRY giây"
+    pending="$FAILED"
+    log error "lượt sao lưu có lỗi (${pending# }); thử lại các CSDL này sau $BACKUP_RETRY giây"
     sleep "$BACKUP_RETRY"
   fi
 done

@@ -308,10 +308,11 @@ Image `ghcr.io/nhatminh0311/crucible/backup` (`images/crucible-backup/`) chạy 
 
 Mỗi CSDL sao lưu thành công ghi `crucible_backup_last_success_timestamp{target="<csdl>"}` vào
 `/opt/crucible/backup-metrics`, node-exporter của `cr-server` đọc qua textfile collector; cảnh báo "Sao lưu thất bại"
-dựa trên chỉ số này; lượt lỗi được thử lại sau 5 phút. Chạy một lượt ngay: `docker compose run --rm backup once`.
+dựa trên chỉ số này; lượt lỗi được thử lại sau 5 phút, chỉ với các CSDL bị lỗi. Chạy một lượt ngay: `docker compose run --rm backup once`.
 
 SeaweedFS chạy với `-volume.max=32`: mỗi bộ sưu tập (bucket) chiếm 7 volume khi ghi lần đầu, ba bộ sưu tập (siêu dữ liệu
-của filer, `recordings`, `backups`) cần 21 volume; giới hạn 8 trước đây làm bộ sưu tập tới sau không ghi được.
+của filer, `recordings`, `backups`) cần 21 volume; giới hạn 8 trước đây làm bộ sưu tập tới sau không ghi được. Thêm
+bucket mới thì tăng giới hạn tương ứng (còn trống 11 volume, đủ cho một bucket).
 
 Đổi mật khẩu giám sát: `GRAFANA_ADMIN_PASSWORD` chỉ áp dụng khi volume `grafana-data` khởi tạo lần đầu, về sau đổi bằng
 `docker compose exec grafana grafana cli admin reset-admin-password <mật khẩu>`; đổi `DOZZLE_PASSWORD` rồi chạy lại
@@ -337,13 +338,16 @@ CSDL và vai trò đích phải tồn tại (`deploy/postgres/` tạo khi khởi
 giữ chủ sở hữu là vai trò của dịch vụ, nếu không dịch vụ bị từ chối quyền sau khi khôi phục.
 
 Bản sao lưu nằm trên SeaweedFS của chính `cr-server` (cổng S3 không mở ra ngoài máy), nên bản theo ngày phải được chép ra
-máy vật lý để còn dùng được khi mất cả máy ảo: trên `cr-server` xuất ra thư mục rồi chép về bằng `scp` hoặc `rsync`.
+máy vật lý để còn dùng được khi mất cả máy ảo: trên `cr-server` xuất ra thư mục (thuộc người dùng `postgres` của image,
+uid 70), rồi từ máy vật lý lấy về bằng `sudo tar` của tài khoản `ops`.
 
 ```bash
 sudo install -d -m 700 -o 70 -g 70 backup-export
 docker compose run --rm --entrypoint sh -v "$PWD/backup-export:/out" backup -c '
   export MC_HOST_crucible="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@seaweedfs:8333"
   mcli mirror --overwrite crucible/backups/daily /out'
+# trên máy vật lý:
+ssh ops@10.77.0.10 'sudo tar -C /opt/crucible/backup-export -c .' > "crucible-backup-daily-$(date +%F).tar"
 ```
 
 Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu, PostgreSQL khởi tạo bằng `deploy/postgres/`): sao

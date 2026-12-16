@@ -94,9 +94,14 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "Lần sao lưu CSDL {{ $labels.target }} thành công gần nhất quá 2 giờ"
+      # Theo từng CSDL của dịch vụ backup (BACKUP_DATABASES): CSDL chưa từng sao lưu thành công không có chỉ số.
       - alert: BackupMissing
-        expr: absent(crucible_backup_last_success_timestamp)
+        expr: >-
+          absent(crucible_backup_last_success_timestamp{target="runtime"})
+          or absent(crucible_backup_last_success_timestamp{target="content"})
+          or absent(crucible_backup_last_success_timestamp{target="learning"})
+          or absent(crucible_backup_last_success_timestamp{target="keycloak"})
         for: 2h
         labels: { severity: critical }
         annotations:
-          summary: Chưa có lần sao lưu CSDL nào thành công
+          summary: "CSDL {{ $labels.target }} chưa có lần sao lưu thành công nào"
