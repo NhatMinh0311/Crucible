@@ -93,6 +93,13 @@ func TestSecurityRegressions(t *testing.T) {
 		if code, b := claim("instructor:tu-tao"); code != http.StatusForbidden {
 			t.Errorf("instructor: tự tạo: mong đợi 403, nhận %d %v", code, b)
 		}
+		if code, b := h.do(admin, http.MethodPut, "/v1/quota-accounts/class:admin-dat", map[string]any{
+			"weeklyMinutes": 60, "maxConcurrentSessions": 5}); code != http.StatusOK {
+			t.Fatal(code, b)
+		}
+		if code, b := claim("class:admin-dat"); code != http.StatusForbidden {
+			t.Errorf("class: gốc do ADMIN đặt: mong đợi 403, nhận %d %v", code, b)
+		}
 		if code, b := h.reserve(reservationBody("exam:tu-tao", "class:co-dat-truoc", 1, nextMonth(h.clock.now()), time.Hour)); code != http.StatusCreated {
 			t.Fatal(code, b)
 		}

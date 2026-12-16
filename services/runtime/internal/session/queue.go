@@ -89,15 +89,27 @@ func (s *Service) RunQueue(ctx context.Context) {
 			return err
 		}
 		waiting := pending[:0:0]
+		var timedOut []*store.Session
 		for _, p := range pending {
 			if now.Sub(p.CreatedAt) >= vals.QueueTimeout {
-				if err := s.failQueued(ctx, tx, p); err != nil {
-					return err
-				}
-				expired = append(expired, p.ID)
+				timedOut = append(timedOut, p)
 				continue
 			}
 			waiting = append(waiting, p)
+		}
+		// Ghi sổ giờ máy cho mọi phiên quá hạn chờ trước rồi mới cập nhật phiên. Xen kẽ hai bước thì giao dịch này giữ
+		// dòng phiên đã cập nhật trong lúc chờ khóa tài khoản (khóa ngoại của sổ), còn tạo phiên giữ khóa tài khoản và
+		// chờ dòng phiên đó ở chỉ mục sessions_one_active: deadlock (review PR #72).
+		for _, p := range timedOut {
+			if err := s.finishQueued(ctx, tx, p); err != nil {
+				return err
+			}
+		}
+		for _, p := range timedOut {
+			if err := s.failQueued(ctx, tx, p); err != nil {
+				return err
+			}
+			expired = append(expired, p.ID)
 		}
 		st, err := s.capacityState(ctx, tx, now)
 		if err != nil {
@@ -156,18 +168,20 @@ func (s *Service) capacityState(ctx context.Context, tx pgx.Tx, now time.Time) (
 	return st, nil
 }
 
-func (s *Service) failQueued(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
+// finishQueued đặt phiên quá hạn chờ sang FAILED QUEUE_TIMEOUT và ghi sổ giờ máy; failQueued ghi phiên và sự kiện.
+func (s *Service) finishQueued(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
 	reason, detail := string(api.EndReasonQUEUETIMEOUT), "Chờ cấp tài nguyên quá thời gian cho phép"
 	now := s.now()
 	sess.Phase, sess.EndReason, sess.FailureDetail, sess.EndedAt = store.PhaseFailed, &reason, &detail, &now
-	if err := s.finish(ctx, tx, sess); err != nil {
-		return err
-	}
+	return s.finish(ctx, tx, sess)
+}
+
+func (s *Service) failQueued(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
 	if err := store.UpdateSession(ctx, tx, sess); err != nil {
 		return err
 	}
 	_, err := s.events.Write(ctx, tx, events.SessionFailed, sess.ID.String(), map[string]any{
-		"sessionId": sess.ID, "endReason": reason, "detail": detail, "labels": sess.Labels,
+		"sessionId": sess.ID, "endReason": *sess.EndReason, "detail": *sess.FailureDetail, "labels": sess.Labels,
 	})
 	return err
 }
