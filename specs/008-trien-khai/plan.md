@@ -41,7 +41,7 @@ deploy/
 ├── caddy/Caddyfile              crucible.local, tls internal, định tuyến
 ├── keycloak/realm-crucible.json Mẫu realm, secret và địa chỉ dạng ${BIẾN}, được envsubst khi triển khai
 ├── postgres/00-databases.sh     Như dev/postgres
-├── rabbitmq/definitions.json    Exchange crucible.events
+├── seaweedfs/s3.json           Mẫu tài khoản S3, được envsubst khi triển khai
 ├── ssh/config                   Host cr-lab cho runtime-api
 ├── deploy.sh                    Chạy trên cr-server
 └── smoke.sh                     Kiểm tra sau triển khai
@@ -126,7 +126,7 @@ cr-server: deploy.sh
 | `content-service`, `learning-service` | 768 MiB mỗi dịch vụ | `MaxRAMPercentage=75` đã có trong Dockerfile |
 | `runtime-api`, `web`, `caddy` | 256 MiB mỗi dịch vụ | |
 
-Tổng giới hạn khoảng 5,8 GiB trong 10 GiB. Số đo thật ghi vào `docs/spikes/S5.md`, chỉnh giới hạn nếu cần.
+Tổng giới hạn 5,25 GiB trong 10 GiB. Số đo thật ghi vào `docs/spikes/S5.md`, chỉnh giới hạn nếu cần.
 
 ## 6. Dữ liệu
 
