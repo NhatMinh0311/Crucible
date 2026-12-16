@@ -410,7 +410,7 @@ func (s *Service) QuotaDefaults(ctx context.Context) store.QuotaDefaults {
 		MonthlyReservationSlotHours: v.QuotaDefaultReservationSlotHrs}
 }
 
-// checkQuota tạo tài khoản nếu chưa có, khóa tài khoản gốc rồi xét hạn mức của phiên PRACTICE (BR-M1.2, BR-M1.19).
+// checkQuota tạo tài khoản nếu chưa có, khóa tài khoản rồi tài khoản gốc, xét hạn mức của phiên PRACTICE (BR-M1.2, BR-M1.19).
 // Phiên EXAM không bị kiểm tra giờ máy; phiên LAB_CI chỉ được ghi sổ.
 func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
 	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
