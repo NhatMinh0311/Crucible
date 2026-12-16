@@ -84,7 +84,7 @@ func (s *Service) RunQueue(ctx context.Context) {
 		}
 		now := s.now()
 		vals := s.settings.Get(ctx)
-		pending, err := store.ListPending(ctx, tx)
+		pending, err := store.LockPending(ctx, tx)
 		if err != nil {
 			return err
 		}

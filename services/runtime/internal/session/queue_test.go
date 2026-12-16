@@ -109,6 +109,42 @@ func TestQueue(t *testing.T) {
 		h.wait(id, store.PhaseReady)
 	})
 
+	t.Run("phiên chờ bị kết thúc trong lúc vòng xếp hàng chạy không bị cấp lại", func(t *testing.T) {
+		h := newHarness(t, pg, 0)
+		id := h.mustCreate(req{})
+		h.settle()
+		// Giữ khóa dòng như transaction của Terminate, cho tới khi kết thúc phiên xong.
+		tx, err := h.store.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SELECT id FROM sessions WHERE id = $1 FOR UPDATE`, id); err != nil {
+			t.Fatal(err)
+		}
+		h.drv.SetMemory(small, nil)
+		h.svc.RefreshMemory(ctx)
+		done := make(chan struct{})
+		go func() { h.svc.RunQueue(ctx); close(done) }()
+		time.Sleep(300 * time.Millisecond)
+		if _, err := tx.Exec(ctx, `UPDATE sessions SET phase = 'TERMINATED', end_reason = 'CANCELLED', ended_at = now()
+			WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		time.Sleep(300 * time.Millisecond)
+		s, err := store.GetSession(ctx, h.store.Pool, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Phase != store.PhaseTerminated || s.EndReason == nil || s.EndedAt == nil || h.drv.Running() != 0 {
+			t.Fatalf("phiên đã kết thúc bị ghi đè: pha %s, endReason %v, môi trường đang chạy %d", s.Phase, s.EndReason, h.drv.Running())
+		}
+	})
+
 	t.Run("khởi động lại giữ phiên đang chờ", func(t *testing.T) {
 		h := newHarness(t, pg, 0)
 		id := h.mustCreate(req{})

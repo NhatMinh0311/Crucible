@@ -17,7 +17,11 @@ func LockCapacity(ctx context.Context, tx pgx.Tx) error {
 }
 
 func listSessions(ctx context.Context, q Querier, where string, args ...any) ([]*Session, error) {
-	rows, err := q.Query(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE `+where+` ORDER BY created_at, id`, args...)
+	return querySessions(ctx, q, `SELECT `+sessionColumns+` FROM sessions WHERE `+where+` ORDER BY created_at, id`, args...)
+}
+
+func querySessions(ctx context.Context, q Querier, query string, args ...any) ([]*Session, error) {
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +40,14 @@ func listSessions(ctx context.Context, q Querier, where string, args ...any) ([]
 // ListPending trả các phiên đang chờ cấp.
 func ListPending(ctx context.Context, q Querier) ([]*Session, error) {
 	return listSessions(ctx, q, `phase = 'PENDING'`)
+}
+
+// LockPending trả các phiên đang chờ cấp và khóa dòng tới hết transaction, theo cùng thứ tự với ListPending. Phiên vừa
+// được transaction khác kết thúc (Terminate giữ khóa dòng) bị loại sau khi transaction đó commit, nên vòng xếp hàng
+// không ghi đè pha đã kết thúc bằng bản đọc cũ.
+func LockPending(ctx context.Context, tx pgx.Tx) ([]*Session, error) {
+	return querySessions(ctx, tx, `SELECT `+sessionColumns+` FROM sessions WHERE phase = 'PENDING'
+		ORDER BY created_at, id FOR UPDATE`)
 }
 
 // ListAdmitted trả các phiên đã được cấp và chưa kết thúc (PROVISIONING, READY, EXPIRING).
