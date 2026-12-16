@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 
@@ -134,6 +135,47 @@ func TestRelayRegressions(t *testing.T) {
 			t.Fatalf("lần thử lại gửi %d: %v", n, err)
 		}
 		if env := receive(msgs); env.Subject != "s4" {
+			t.Fatalf("sự kiện nhận được: %+v", env)
+		}
+	})
+
+	t.Run("SES-S4 tồn đọng sự kiện chưa có hàng đợi nhận không chặn sự kiện mới", func(t *testing.T) {
+		const exchange = "crucible.events.c2"
+		if err := ch.ExchangeDeclare(exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := ch.QueueDeclare("", false, true, true, false, nil)
+		_ = ch.QueueBind(q.Name, "runtime.session.*", exchange, false, nil)
+		msgs, _ := ch.Consume(q.Name, "", true, true, false, false, nil)
+		if _, err := s.Pool.Exec(ctx, `UPDATE crucible_outbox SET sent_at = now() WHERE sent_at IS NULL`); err != nil {
+			t.Fatal(err)
+		}
+		// 10 sự kiện không có hàng đợi nhận, lô 2: sau các lượt đầu chúng đều đến hạn thử lại cùng lúc.
+		if err := s.InTx(ctx, func(tx pgx.Tx) error {
+			for i := range 10 {
+				if _, err := w.Write(ctx, tx, events.TerminalConnected, "c2-"+strconv.Itoa(i), map[string]any{}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r := &events.Relay{Pool: s.Pool, URL: amqpURL, Exchange: exchange, Batch: 2, ReturnRetry: time.Second, Log: slog.Default()}
+		defer r.Close()
+		for range 5 {
+			if _, err := r.RelayOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(1500 * time.Millisecond)
+		if err := s.InTx(ctx, func(tx pgx.Tx) error { write(tx, "c2-moi"); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := r.RelayOnce(ctx); err != nil || n != 1 {
+			t.Fatalf("sự kiện mới phải được gửi ngay ở lượt đầu, gửi %d: %v", n, err)
+		}
+		if env := receive(msgs); env.Subject != "c2-moi" {
 			t.Fatalf("sự kiện nhận được: %+v", env)
 		}
 	})

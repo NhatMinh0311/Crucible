@@ -20,7 +20,9 @@ type Relay struct {
 	Exchange string
 	Interval time.Duration
 	Batch    int
-	// ReturnRetry là khoảng chờ trước khi gửi lại sự kiện broker trả về vì chưa có hàng đợi nào nhận; mặc định 1 phút.
+	// ReturnRetry là khoảng chờ trước lần gửi lại đầu tiên của sự kiện broker trả về vì chưa có hàng đợi nào nhận; mặc
+	// định 1 phút, gấp đôi mỗi lần, tối đa 1 giờ. Sự kiện tạo quá 7 ngày (thời hạn giữ outbox, CR-DOC-03 mục 5.2) mà vẫn
+	// bị trả về thì bị bỏ và ghi log.
 	ReturnRetry time.Duration
 	Log         *slog.Logger
 
@@ -124,7 +126,7 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 	err := pgx.BeginFunc(ctx, r.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, type, payload::text FROM crucible_outbox
 			WHERE sent_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-			ORDER BY position LIMIT $1 FOR UPDATE SKIP LOCKED`, r.Batch)
+			ORDER BY attempts > 0, position LIMIT $1 FOR UPDATE SKIP LOCKED`, r.Batch)
 		if err != nil {
 			return err
 		}
@@ -171,7 +173,11 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 	drain:
 		for {
 			select {
-			case ret := <-r.returns:
+			case ret, ok := <-r.returns:
+				if !ok {
+					// Kênh đóng cùng channel khi mất kết nối: không biết tin nào bị trả về, gửi lại cả lô ở lượt sau.
+					return errors.New("channel đóng trước khi đọc xong tin bị trả về")
+				}
 				returned[ret.MessageId] = true
 			default:
 				break drain
@@ -186,11 +192,16 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 			}
 		}
 		if len(retry) > 0 {
-			r.Log.Warn("sự kiện chưa có hàng đợi nhận, thử lại sau", "count", len(retry), "after", r.ReturnRetry)
-			if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET next_attempt_at = now() + make_interval(secs => $2)
-				WHERE id = ANY($1)`, retry, r.ReturnRetry.Seconds()); err != nil {
+			var dropped int
+			err := tx.QueryRow(ctx, `WITH u AS (UPDATE crucible_outbox SET attempts = attempts + 1,
+					next_attempt_at = now() + make_interval(secs => LEAST($2 * power(2, attempts), 3600)),
+					sent_at = CASE WHEN created_at < now() - interval '7 days' THEN now() END
+				WHERE id = ANY($1) RETURNING sent_at) SELECT count(*) FROM u WHERE sent_at IS NOT NULL`,
+				retry, r.ReturnRetry.Seconds()).Scan(&dropped)
+			if err != nil {
 				return err
 			}
+			r.Log.Warn("sự kiện chưa có hàng đợi nhận, thử lại sau", "count", len(retry)-dropped, "dropped", dropped)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET sent_at = now() WHERE id = ANY($1)`, delivered); err != nil {
 			return err

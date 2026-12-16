@@ -503,10 +503,10 @@ func (s *Service) terminateIf(ctx context.Context, id uuid.UUID, reason api.EndR
 			return errSkip
 		}
 		r := string(reason)
-		// Phiên hết hạn kết thúc tại giờ hết hạn, không phải lúc Tick xử lý (trễ tới vài giây, hoặc lâu hơn khi
-		// runtime-api ngừng chạy), để sổ giờ máy không tính thừa (review M1, SES-M1).
+		// Phiên đã quá giờ hết hạn kết thúc tại giờ hết hạn, với mọi lý do (Tick xử lý trễ, đối soát sau khi runtime-api
+		// ngừng chạy, container chết sau giờ hết hạn), để sổ giờ máy không tính thừa (review M1, SES-M1).
 		end := now
-		if reason == api.EndReasonEXPIRED && sess.ExpiresAt != nil && sess.ExpiresAt.Before(now) {
+		if sess.ExpiresAt != nil && sess.ExpiresAt.Before(now) {
 			end = *sess.ExpiresAt
 		}
 		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &end

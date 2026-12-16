@@ -270,7 +270,8 @@ func (s *Service) sampleMemory(ctx context.Context) {
 			continue
 		}
 		_, err = s.transition(ctx, sess.ID, func(_ pgx.Tx, sess *store.Session) error {
-			if sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
+			// Phiên đã kết thúc trong lúc lấy mẫu: không ghi, để số trong CSDL khớp resourceUsage của sự kiện kết thúc.
+			if !store.Active(sess.Phase) || sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
 				return errSkip
 			}
 			sess.MemoryPeakBytes = &used

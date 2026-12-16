@@ -13,6 +13,10 @@ sự kiện thấp (vài chục mỗi giây khi cao điểm).
 ## Quyết định
 - RabbitMQ một bản, một topic exchange `crucible.events`, quorum queue cho mỗi bên nhận, dead-letter queue.
 - Bên phát ghi sự kiện vào bảng `outbox` trong cùng transaction; tiến trình chuyển tiếp gửi với publisher confirm.
+  Sự kiện được gửi theo thứ tự ghi vào outbox (cột `position` cấp lúc ghi), không theo thời điểm bắt đầu transaction.
+  Sự kiện chưa có hàng đợi nào nhận (broker trả về với cờ `mandatory`) được giữ chưa gửi và thử lại với khoảng chờ tăng
+  dần tới 1 giờ; sự kiện mới luôn được gửi trước sự kiện đang chờ thử lại; quá thời hạn giữ outbox (7 ngày) thì bỏ và
+  ghi log (sửa đổi 16/12/2026, `runtime-api`).
 - Bên nhận loại trùng bằng bảng `inbox`, bỏ qua sự kiện cũ theo `sequence`.
 - Định dạng CloudEvents 1.0; danh mục bằng AsyncAPI (CR-DOC-03 mục 5).
 

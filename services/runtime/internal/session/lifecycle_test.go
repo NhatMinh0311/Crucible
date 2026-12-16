@@ -62,6 +62,41 @@ func TestLifecycleRegressions(t *testing.T) {
 		}
 	})
 
+	t.Run("SES-S1 hoạt động chen giữa lượt Tick thì phiên không bị kết thúc IDLE", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		a := h.mustCreate(req{ttl: 35})
+		b := h.mustCreate(req{ttl: 120})
+		h.svc.RunQueue(ctx)
+		h.wait(a, store.PhaseReady)
+		h.wait(b, store.PhaseReady)
+		h.clock.advance(31 * time.Minute) // a còn 4 phút (cảnh báo), b không hoạt động quá 30 phút
+		n := &hookNotifier{}
+		n.hook = func(id uuid.UUID, _ any) {
+			if id == a {
+				n.mu.Lock()
+				n.hook = nil
+				n.mu.Unlock()
+				h.svc.Touch(b) // học viên gõ phím trên terminal của b
+			}
+		}
+		h.svc.SetNotifier(n)
+		h.svc.Tick(ctx)
+		if p := h.phase(b); p != store.PhaseReady {
+			t.Fatalf("phiên vừa có hoạt động bị kết thúc: %s", p)
+		}
+	})
+
+	t.Run("BR-M1.10 không gia hạn phiên đã quá giờ hết hạn", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		id := h.mustCreate(req{ttl: 10})
+		h.svc.RunQueue(ctx)
+		h.wait(id, store.PhaseReady)
+		h.clock.advance(10*time.Minute + time.Second)
+		if _, err := h.svc.Extend(ctx, id, 10); code(err) != "SESSION_NOT_ACTIVE" {
+			t.Fatalf("mong đợi SESSION_NOT_ACTIVE, nhận %v", err)
+		}
+	})
+
 	t.Run("SES-M1 phiên hết hạn ghi đúng số phút, không cộng thừa phút xử lý muộn", func(t *testing.T) {
 		h := newManualHarness(t, pg, 10*small)
 		id := h.mustCreate(req{ttl: 1})
