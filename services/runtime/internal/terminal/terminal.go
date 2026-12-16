@@ -116,11 +116,18 @@ func writeJSON(ctx context.Context, c *websocket.Conn, v any) error {
 	return c.Write(ctx, websocket.MessageText, b)
 }
 
-// Notify gửi khung trạng thái tới mọi kết nối của phiên.
+// Notify gửi khung trạng thái tới mọi kết nối của phiên. Việc ghi chạy nền: Notify được gọi từ vòng Run của
+// session.Service, một kết nối chậm (ghi tới 5 giây mỗi khung) không được làm chậm vòng đó.
 func (h *Handler) Notify(id uuid.UUID, frame any) {
-	for _, c := range h.conns(id) {
-		_ = writeJSON(context.Background(), c, frame)
+	conns := h.conns(id)
+	if len(conns) == 0 {
+		return
 	}
+	go func() {
+		for _, c := range conns {
+			_ = writeJSON(context.Background(), c, frame)
+		}
+	}()
 }
 
 // CloseSession gửi khung closing rồi đóng mọi kết nối của phiên đã kết thúc. Phòng bị xóa và phiên được đánh dấu đã
@@ -138,13 +145,19 @@ func (h *Handler) CloseSession(id uuid.UUID, reason string) {
 	}
 	h.ended[id] = now
 	h.mu.Unlock()
-	for _, c := range h.conns(id) {
-		_ = writeJSON(context.Background(), c, map[string]any{"type": "closing", "reason": reason})
-		_ = c.Close(CloseEnded, reason)
-	}
+	conns := h.conns(id)
 	h.mu.Lock()
 	delete(h.rooms, id)
 	h.mu.Unlock()
+	// Ghi khung closing và đóng kết nối chạy nền như Notify; phòng đã xóa nên khung Notify chạy sau không còn đích.
+	if len(conns) > 0 {
+		go func() {
+			for _, c := range conns {
+				_ = writeJSON(context.Background(), c, map[string]any{"type": "closing", "reason": reason})
+				_ = c.Close(CloseEnded, reason)
+			}
+		}()
+	}
 }
 
 // Shutdown báo mọi kết nối máy chủ đang dừng (mã 4010) để giao diện kết nối lại.

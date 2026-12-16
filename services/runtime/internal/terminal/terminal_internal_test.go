@@ -238,3 +238,20 @@ func TestTypingWhileShellRestarts(t *testing.T) {
 		return strings.Contains(e.drv.last().input(), "p")
 	})
 }
+
+// Notify, CloseSession không chặn vòng Run của session.Service khi một kết nối không nhận dữ liệu (review M1, P2).
+func TestNotifyDoesNotBlock(t *testing.T) {
+	e := newEnv(t)
+	c := e.dial("interactive") // trình duyệt treo: không đọc gì
+	eventually(t, "shell chưa mở", func() bool { return e.drv.count() == 1 })
+	// Đầu ra lớn làm đầy bộ đệm TCP; lần ghi của máy chủ chiếm khóa ghi của kết nối và chờ.
+	go func() { _, _ = e.drv.last().out.Write(make([]byte, 64<<20)) }()
+	time.Sleep(300 * time.Millisecond)
+	start := time.Now()
+	e.h.Notify(e.id, map[string]any{"type": "expiring"})
+	e.h.CloseSession(e.id, "EXPIRED")
+	if d := time.Since(start); d > 200*time.Millisecond {
+		t.Errorf("Notify, CloseSession chặn %v", d)
+	}
+	_ = c.CloseNow()
+}
