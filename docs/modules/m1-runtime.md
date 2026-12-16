@@ -449,8 +449,8 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `SETUP_TIMEOUT` | Thời hạn setup | `60s` |
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
-| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/crucible-project/crucible-labs/` |
-| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.2.0` |
+| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/nhatminh0311/crucible-labs/` |
+| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` |
 | `PORT` | Cổng HTTP | `8081` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |
 | `TERMINAL_PUBLIC_URL` | Địa chỉ WebSocket trả trong vé terminal | `ws://localhost:8081/v1/terminal` |

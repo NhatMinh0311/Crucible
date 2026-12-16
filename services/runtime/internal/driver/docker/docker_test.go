@@ -37,8 +37,8 @@ func TestMain(m *testing.M) {
 
 // Image phải được build trước theo images/README.md.
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.2.0"
+	labImage   = "ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0"
+	toolsImage = "ghcr.io/nhatminh0311/crucible/tools:1.2.0"
 )
 
 // sessionRuntime là runtime của container phiên trong kiểm thử: runc (mặc định) hoặc runsc khi máy có gVisor.
