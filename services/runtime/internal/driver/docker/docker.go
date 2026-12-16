@@ -470,10 +470,14 @@ func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 	out := make(chan driver.Exit, 16)
 	go func() {
 		defer close(out)
+		// Kết nối lại luồng sự kiện từ thời điểm sự kiện cuối đã nhận, để container dừng trong lúc luồng đứt vẫn được
+		// báo (review M1, SES-S6); sự kiện trùng được tầng phiên bỏ qua vì phiên đã kết thúc.
+		since := time.Now()
 		for ctx.Err() == nil {
 			f := make(client.Filters).Add("type", "container").Add("label", LabelManagedBy+"="+managedBy).
 				Add("event", string(events.ActionDie), string(events.ActionOOM))
-			res := d.cli.Events(ctx, client.EventsListOptions{Filters: f})
+			res := d.cli.Events(ctx, client.EventsListOptions{Filters: f,
+				Since: strconv.FormatFloat(float64(since.UnixNano())/1e9, 'f', 9, 64)})
 		loop:
 			for {
 				select {
@@ -486,6 +490,9 @@ func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 					}
 					break loop
 				case m := <-res.Messages:
+					if m.TimeNano > 0 {
+						since = time.Unix(0, m.TimeNano)
+					}
 					id, err := uuid.Parse(m.Actor.Attributes[LabelSession])
 					if err != nil || m.Actor.Attributes[LabelRole] != "" {
 						// Container phụ (bộ chuyển tiếp) dừng không phải môi trường của phiên dừng.

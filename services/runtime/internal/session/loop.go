@@ -15,11 +15,14 @@ import (
 
 // Run nhận lại môi trường sau khởi động rồi chạy các tác vụ định kỳ cho tới khi ctx kết thúc (CR-MOD-M1 mục 10).
 func (s *Service) Run(ctx context.Context) error {
+	// Đăng ký nhận sự kiện container dừng trước khi đối soát: container chết giữa lúc đối soát liệt kê và lúc đăng ký
+	// thì sự kiện không bao giờ tới, phiên hiện READY với container đã chết (review M1, SES-S6). Sự kiện tới trong lúc
+	// đối soát chờ trong kênh và được xử lý sau.
+	exits := s.drv.Watch(ctx)
 	if err := s.Reconcile(ctx); err != nil {
 		return err
 	}
 	s.readyOne.Do(func() { close(s.ready) })
-	exits := s.drv.Watch(ctx)
 	s.RefreshMemory(ctx)
 	s.RunQueue(ctx)
 	timers := time.NewTicker(5 * time.Second)
