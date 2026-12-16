@@ -32,6 +32,10 @@ func (Unimplemented) PutQuotaAccount(context.Context, api.PutQuotaAccountRequest
 	return nil, problem.ErrNotImplemented
 }
 
+func (Unimplemented) DownloadRecording(context.Context, api.DownloadRecordingRequestObject) (api.DownloadRecordingResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
 func (Unimplemented) CreateReservation(context.Context, api.CreateReservationRequestObject) (api.CreateReservationResponseObject, error) {
 	return nil, problem.ErrNotImplemented
 }
