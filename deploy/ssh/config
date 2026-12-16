@@ -1,0 +1,10 @@
+# Cấu hình SSH của runtime-api tới Docker Engine của cr-lab (CR-DOC-05 T2). deploy.sh chép tệp này cùng khóa và
+# known_hosts vào /opt/crucible/secrets/ssh, gắn vào /home/app/.ssh của container. Địa chỉ cr-lab lấy từ extra_hosts.
+Host cr-lab
+  User crucible
+  IdentityFile ~/.ssh/runtime-api
+  IdentitiesOnly yes
+  UserKnownHostsFile ~/.ssh/known_hosts
+  StrictHostKeyChecking yes
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
