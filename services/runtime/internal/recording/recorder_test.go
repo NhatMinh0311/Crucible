@@ -150,7 +150,7 @@ func TestRecorder(t *testing.T) {
 		_ = rc.Close()
 	})
 
-	t.Run("SC-002 FR-003 kho đối tượng lỗi tạm thời không mất sự kiện, lỗi lâu thì giới hạn 4 MB", func(t *testing.T) {
+	t.Run("SC-002 FR-003 kho đối tượng lỗi tạm thời không mất sự kiện, lỗi lâu thì giới hạn 1 MB mỗi phiên", func(t *testing.T) {
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r := newRecorder(t, st, objs, clk)
 		id := newSession(t, st, "PRACTICE")
@@ -200,8 +200,8 @@ func TestRecorder(t *testing.T) {
 				r.Output(id, chunk)
 			}
 		}
-		if tot := r.total.Load(); tot > TotalBuffer {
-			t.Errorf("tổng đệm %d MiB vượt %d MiB", tot>>20, TotalBuffer>>20)
+		if tot := r.total.Load(); tot > TotalBuffer || tot < TotalBuffer-2*MaxBuffer {
+			t.Errorf("tổng đệm %d MiB, mong đợi sát dưới %d MiB (bỏ vừa đủ)", tot>>20, TotalBuffer>>20)
 		}
 		sum := 0
 		r.mu.Lock()
@@ -223,6 +223,53 @@ func TestRecorder(t *testing.T) {
 		r.flushAll(ctx, false)
 		if tot := r.total.Load(); tot != 0 {
 			t.Errorf("sau khi tải còn %d byte trong tổng đệm", tot)
+		}
+	})
+
+	t.Run("FR-003 kho khỏe: phiên in dồn nhiều MB không mất đầu ra", func(t *testing.T) {
+		// Review lần bốn PR #81: chỉ tải mỗi giây một lần nên phiên in hơn 1 MB trong một giây mất phần cũ dù kho khỏe.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		clk.t.Store(time.Now().UnixNano())
+		r := newRecorder(t, st, objs, clk)
+		rctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { r.Run(rctx); close(done) }()
+		for r.base.Load() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		id := newSession(t, st, "EXAM")
+		chunk := bytes.Repeat([]byte("z"), 32<<10)
+		for range 320 { // 10 MiB liên tục
+			r.Output(id, chunk)
+		}
+		cancel()
+		<-done
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Count(objs.Bytes(castKey(id)), []byte("z")); got != 320*(32<<10) {
+			t.Errorf("bản ghi có %d byte đầu ra, mong đợi %d", got, 320*(32<<10))
+		}
+	})
+
+	t.Run("FR-003 tải lỗi thì chờ tăng dần, không thử lại mỗi giây", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		objs.SetFail(true)
+		r.Output(id, bytes.Repeat([]byte("a"), FlushSize))
+		r.flushAll(ctx, false)
+		first := objs.Puts.Load()
+		clk.advance(time.Second)
+		r.flushAll(ctx, false)
+		if n := objs.Puts.Load(); n != first {
+			t.Errorf("thử lại sau 1 giây (%d lần tải)", n-first)
+		}
+		clk.advance(3 * time.Second)
+		r.flushAll(ctx, false)
+		if n := objs.Puts.Load(); n != first+1 {
+			t.Errorf("hết thời gian chờ mà không thử lại (%d lần tải)", n-first)
 		}
 	})
 
@@ -278,7 +325,7 @@ func TestRecorder(t *testing.T) {
 		}
 	})
 
-	t.Run("FR-003 sự kiện mới không mất khi đệm vượt 4 MB trong lúc đang tải", func(t *testing.T) {
+	t.Run("FR-003 sự kiện mới không mất khi đệm vượt 1 MB trong lúc đang tải", func(t *testing.T) {
 		// Review PR #81: sự kiện bị bỏ khỏi đầu hàng đợi trong lúc tải từng làm flush xóa nhầm sự kiện mới.
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r := newRecorder(t, st, objs, clk)

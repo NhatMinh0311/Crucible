@@ -58,7 +58,16 @@ type Recorder struct {
 	beforeClaim func()
 	// total là tổng byte đang đệm của mọi phiên.
 	total atomic.Int64
+	// base là ctx của Run, dùng cho lần tải kích ngay khi đệm của một phiên đạt FlushSize.
+	base atomic.Pointer[context.Context]
 }
+
+// eventOverhead là chi phí bộ nhớ cố định của một sự kiện ngoài nội dung (header slice, mảng nền, phần dư khi cấp phát),
+// tính vào trần đệm để trần phản ánh bộ nhớ thật khi sự kiện nhỏ (review lần bốn PR #81).
+const eventOverhead = 64
+
+// backpressureWait là thời gian tối đa vòng đọc đầu ra của terminal chờ lượt tải khi đệm gần đầy.
+const backpressureWait = 2 * time.Second
 
 // Thời hạn mỗi lần tải phần và số lượt ghép đồng thời.
 const (
@@ -100,7 +109,7 @@ func (x *rec) grow(delta int) {
 
 // dropOldest bỏ sự kiện cũ nhất (nhả bộ nhớ của nó); gọi khi giữ x.mu và còn ít nhất hai sự kiện.
 func (x *rec) dropOldest() {
-	x.grow(-len(x.events[0]))
+	x.grow(-len(x.events[0]) - eventOverhead)
 	x.events[0] = nil
 	x.events = x.events[1:]
 	x.dropped++
@@ -186,7 +195,7 @@ func (x *rec) add(at time.Time, kind, data string) {
 		x.oldest = at
 	}
 	x.events = append(x.events, line)
-	x.grow(len(line))
+	x.grow(len(line) + eventOverhead)
 	// Kho đối tượng lỗi lâu: bỏ sự kiện cũ nhất thay vì dùng bộ nhớ không giới hạn (FR-003).
 	for x.size > MaxBuffer && len(x.events) > 1 {
 		x.dropOldest()
@@ -222,8 +231,37 @@ func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
 		return
 	}
 	x.mu.Lock()
+	// Ghìm tốc độ: kho khỏe mà đệm đã quá nửa trần thì chờ lượt tải (tối đa backpressureWait) thay vì bỏ đầu ra; phiên
+	// in tràn chậm lại theo tốc độ tải. Kho đang lỗi (đang chờ thử lại) thì không chờ, add bỏ phần cũ nhất (FR-003).
+	if base := r.base.Load(); base != nil {
+		deadline := time.Now().Add(backpressureWait)
+		for x.size >= MaxBuffer/2 && !r.now().Before(x.retryAt) && time.Now().Before(deadline) {
+			if !x.flushing {
+				go func() {
+					if err := r.flush(*base, x, true); err != nil {
+						r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
+					}
+				}()
+			}
+			x.mu.Unlock()
+			time.Sleep(2 * time.Millisecond)
+			x.mu.Lock()
+		}
+	}
 	fn(x, r.now())
+	// Đệm đạt 64 KB thì tải ngay cho riêng phiên này, không chờ nhịp mỗi giây của Run: phiên in hơn 1 MB trong một giây
+	// từng mất đầu ra dù kho khỏe (review lần bốn PR #81, FR-003).
+	kick := x.size >= FlushSize && !x.flushing && !r.now().Before(x.retryAt)
 	x.mu.Unlock()
+	if kick {
+		if base := r.base.Load(); base != nil {
+			go func() {
+				if err := r.flush(*base, x, false); err != nil {
+					r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
+				}
+			}()
+		}
+	}
 	if r.total.Load() > TotalBuffer {
 		r.shrink()
 	}
@@ -256,8 +294,8 @@ func (r *Recorder) Resize(id uuid.UUID, cols, rows uint) {
 	})
 }
 
-// shrink bỏ phần cũ nhất của phiên đang đệm nhiều nhất cho tới khi tổng đệm không vượt TotalBuffer. Khóa từng phiên
-// một, không lồng khóa.
+// shrink bỏ phần cũ nhất của phiên đang đệm nhiều nhất cho tới khi tổng đệm không vượt TotalBuffer. Giữ r.mu khi duyệt
+// và khóa lần lượt từng phiên (thứ tự r.mu → rec.mu như mọi nơi khác).
 func (r *Recorder) shrink() {
 	for r.total.Load() > TotalBuffer {
 		r.mu.Lock()
@@ -339,7 +377,7 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	// nên chỉ còn n - inFlight sự kiện của phần đó trong hàng đợi (review PR #81: từng xóa nhầm sự kiện mới).
 	sent := min(max(0, n-inFlight), len(x.events))
 	for _, e := range x.events[:sent] {
-		x.grow(-len(e))
+		x.grow(-len(e) - eventOverhead)
 	}
 	clear(x.events[:sent]) // nhả bộ nhớ của sự kiện đã tải
 	x.events = x.events[sent:]
@@ -351,12 +389,14 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 
 // Run tải các phần đến hạn mỗi giây cho tới khi ctx kết thúc, rồi đẩy hết phần còn đệm (dừng có kiểm soát, FR-005).
 func (r *Recorder) Run(ctx context.Context) {
+	r.base.Store(&ctx)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			// 8 giây: cộng với 12 giây dừng máy chủ HTTP vẫn trong stop_grace_period 25 giây của compose.
+			fctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			r.flushAll(fctx, true)
 			cancel()
 			return

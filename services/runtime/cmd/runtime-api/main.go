@@ -165,7 +165,8 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("đang dừng runtime-api")
 	term.Shutdown()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// 12 giây cho máy chủ HTTP, 8 giây đẩy phần bản ghi còn đệm: tổng dưới stop_grace_period 25 giây.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	cancelBg()

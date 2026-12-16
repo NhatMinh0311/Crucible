@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -31,9 +32,11 @@ type Objects interface {
 type S3 struct {
 	c      *minio.Client
 	bucket string
+	ready  atomic.Bool // bucket đã có
 }
 
-// NewS3 nối kho S3 tại endpoint (ví dụ http://seaweedfs:8333) và tạo bucket nếu chưa có.
+// NewS3 tạo kho S3 tại endpoint (ví dụ http://seaweedfs:8333). Bucket được kiểm tra và tạo ở lần ghi đầu: SeaweedFS chưa
+// chạy không làm runtime-api không khởi động được (ghi phiên là tính năng phụ của terminal; review lần bốn PR #81).
 func NewS3(ctx context.Context, endpoint, bucket, accessKey, secretKey string) (*S3, error) {
 	secure := strings.HasPrefix(endpoint, "https://")
 	host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
@@ -41,16 +44,26 @@ func NewS3(ctx context.Context, endpoint, bucket, accessKey, secretKey string) (
 	if err != nil {
 		return nil, fmt.Errorf("kết nối kho đối tượng: %w", err)
 	}
-	ok, err := c.BucketExists(ctx, bucket)
+	s := &S3{c: c, bucket: bucket}
+	_ = s.ensureBucket(ctx) // lỗi thì thử lại ở lần ghi sau
+	return s, nil
+}
+
+func (s *S3) ensureBucket(ctx context.Context) error {
+	if s.ready.Load() {
+		return nil
+	}
+	ok, err := s.c.BucketExists(ctx, s.bucket)
 	if err != nil {
-		return nil, fmt.Errorf("kiểm tra bucket %s: %w", bucket, err)
+		return fmt.Errorf("kiểm tra bucket %s: %w", s.bucket, err)
 	}
 	if !ok {
-		if err := c.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil {
-			return nil, fmt.Errorf("tạo bucket %s: %w", bucket, err)
+		if err := s.c.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
+			return fmt.Errorf("tạo bucket %s: %w", s.bucket, err)
 		}
 	}
-	return &S3{c: c, bucket: bucket}, nil
+	s.ready.Store(true)
+	return nil
 }
 
 // putPartSize là cỡ phần khi ghi đối tượng chưa biết kích thước. Không đặt thì minio-go chia 5 TiB cho 10000 phần và cấp
@@ -59,6 +72,9 @@ const putPartSize = 8 << 20
 
 // Put ghi đối tượng; size -1 khi chưa biết kích thước (ghi theo luồng, bộ đệm putPartSize).
 func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	if err := s.ensureBucket(ctx); err != nil {
+		return err
+	}
 	opts := minio.PutObjectOptions{ContentType: "application/x-asciicast"}
 	if size < 0 {
 		opts.PartSize = putPartSize
@@ -109,6 +125,8 @@ type Memory struct {
 	Fail bool
 	// Block, khi khác nil, làm Put chờ tới khi kênh đóng (kiểm thử tải chậm).
 	Block chan struct{}
+	// Puts đếm số lần gọi Put.
+	Puts atomic.Int64
 }
 
 var errMemoryDown = errors.New("kho đối tượng giả đang lỗi")
@@ -124,6 +142,7 @@ func (m *Memory) SetFail(v bool) {
 }
 
 func (m *Memory) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+	m.Puts.Add(1)
 	m.mu.Lock()
 	block := m.Block
 	m.mu.Unlock()
