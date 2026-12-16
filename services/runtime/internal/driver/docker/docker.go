@@ -46,6 +46,8 @@ const (
 	toolsDir = "/.crucible-bin"
 	// toolsImageDir là thư mục bộ công cụ bên trong image bộ công cụ.
 	toolsImageDir = "/opt/crucible/bin"
+	// toolsDoneMarker là tệp đánh dấu volume bộ công cụ đã chép đủ.
+	toolsDoneMarker = ".crucible-tools-ok"
 )
 
 // Options là cấu hình của trình điều khiển (CR-MOD-M1 mục 12).
@@ -171,21 +173,24 @@ func (d *Driver) ensureTools(ctx context.Context) (string, error) {
 		return "", err
 	}
 	name := "crucible-tools-" + strings.TrimPrefix(id, "sha256:")[:12]
-	if _, err := d.cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); err == nil {
-		d.toolsVolume = name
-		return name, nil
-	} else if !cerrdefs.IsNotFound(err) {
+	if _, err := d.cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); cerrdefs.IsNotFound(err) {
+		if _, err := d.cli.VolumeCreate(ctx, client.VolumeCreateOptions{
+			Name: name, Labels: map[string]string{LabelManagedBy: managedBy},
+		}); err != nil {
+			return "", fmt.Errorf("tạo volume %s: %w", name, err)
+		}
+	} else if err != nil {
 		return "", fmt.Errorf("đọc volume %s: %w", name, err)
 	}
-	if _, err := d.cli.VolumeCreate(ctx, client.VolumeCreateOptions{
-		Name: name, Labels: map[string]string{LabelManagedBy: managedBy},
-	}); err != nil {
-		return "", fmt.Errorf("tạo volume %s: %w", name, err)
-	}
+	// Volume chỉ được coi là đủ khi có tệp đánh dấu ghi sau khi chép xong; volume dở dang (lần chép trước bị hủy, mất
+	// SSH) được xóa nội dung rồi chép lại, không dùng mãi với bộ công cụ thiếu (review M1, DRV-N4).
+	copyTools := `test -f /out/` + toolsDoneMarker + ` && exit 0
+` + toolsImageDir + `/find /out -mindepth 1 -delete && ` + toolsImageDir + `/cp -a ` + toolsImageDir + `/. /out/ && ` +
+		toolsImageDir + `/touch /out/` + toolsDoneMarker
 	created, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:  d.toolsImage,
-			Cmd:    []string{toolsImageDir + "/cp", "-a", toolsImageDir + "/.", "/out/"},
+			Cmd:    []string{toolsImageDir + "/sh", "-c", copyTools},
 			Labels: map[string]string{LabelManagedBy: managedBy},
 		},
 		HostConfig: &container.HostConfig{

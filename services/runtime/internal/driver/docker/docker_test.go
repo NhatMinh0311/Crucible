@@ -59,7 +59,9 @@ func newDriverWith(t *testing.T, opts docker.Options) *docker.Driver {
 	if os.Getenv("SKIP_DOCKER_TESTS") != "" {
 		t.Skip("SKIP_DOCKER_TESTS được đặt")
 	}
-	opts.ToolsImage = toolsImage
+	if opts.ToolsImage == "" {
+		opts.ToolsImage = toolsImage
+	}
 	if opts.Runtime == "" {
 		opts.Runtime = sessionRuntime()
 	}
@@ -526,6 +528,40 @@ func TestFilesKeepParentModes(t *testing.T) {
 	want := "1777 /tmp\n700 /root\n755 /root/a/b\n600 /root/a/b/c.txt\n"
 	if res.Stdout != want {
 		t.Fatalf("quyền sau khi ghi tệp:\n%s\nmong đợi:\n%s", res.Stdout, want)
+	}
+}
+
+// DRV-N4: volume bộ công cụ dở dang (lần chép trước bị hủy) được chép lại, không dùng mãi với bộ công cụ thiếu. Dùng
+// image dẫn xuất riêng để volume của kiểm thử không trùng volume dùng chung của các kiểm thử khác.
+func TestToolsVolumeRepaired(t *testing.T) {
+	tag := "crucible-test/tools-n4:" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	build := exec.Command("docker", "build", "-q", "-t", tag, "-")
+	build.Stdin = strings.NewReader("FROM " + toolsImage + "\nLABEL crucible.test=" + tag + "\n")
+	out, err := build.CombinedOutput()
+	if err != nil {
+		t.Skipf("không build được image thử: %v %s", err, out)
+	}
+	id := strings.TrimPrefix(strings.TrimSpace(string(out)), "sha256:")
+	volume := "crucible-tools-" + id[:12]
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "volume", "rm", "-f", volume).Run()
+		_ = exec.Command("docker", "rmi", "-f", tag).Run()
+	})
+	// Volume đã có nhưng chỉ có một phần nội dung, không có tệp đánh dấu.
+	if out, err := exec.Command("docker", "volume", "create", volume).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if out, err := exec.Command("docker", "run", "--rm", "-v", volume+":/out", tag, "/opt/crucible/bin/touch", "/out/do-dang").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	d := newDriverWith(t, docker.Options{ToolsImage: tag})
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := check(t, d, h, `test -x /.crucible-bin/sh && test -x /.crucible-bin/curl && test ! -e /.crucible-bin/do-dang && echo du`)
+	if res.Stdout != "du\n" {
+		t.Fatalf("bộ công cụ sau khi chép lại: %+v", res)
 	}
 }
 
