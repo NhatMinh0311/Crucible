@@ -16,7 +16,7 @@ step() { printf -- '--- %s\n' "$*"; }
 fail() { printf 'THẤT BẠI: %s\n' "$*" >&2; exit 1; }
 
 # Thử lại trong 60 giây: ngay sau khi Caddy nạp lại cấu hình hoặc dịch vụ vừa khởi động có thể trả 503 thoáng qua.
-retry() { local i; for i in $(seq 30); do "$@" > /dev/null 2>&1 && return 0; sleep 2; done; "$@" > /dev/null; }
+retry() { local _; for _ in $(seq 30); do "$@" > /dev/null 2>&1 && return 0; sleep 2; done; "$@" > /dev/null; }
 up() { http "$1" | jq -e '.status == "UP"'; }
 
 step "healthz"
@@ -30,7 +30,7 @@ issuer="$(http "$BASE/auth/realms/crucible/.well-known/openid-configuration" | j
 step "token của content-service"
 token="$(http "$BASE/auth/realms/crucible/protocol/openid-connect/token" -d grant_type=client_credentials \
   -d client_id=content-service --data-urlencode "client_secret=$CONTENT_CLIENT_SECRET" | jq -r .access_token)"
-[ -n "$token" ] && [ "$token" != null ] || fail "không lấy được token"
+if [ -z "$token" ] || [ "$token" = null ]; then fail "không lấy được token"; fi
 api() { http -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@"; }
 
 step "tạo phiên trên cr-lab"
@@ -38,7 +38,7 @@ body="$(jq -n --arg image "$LAB_IMAGE" '{ownerUserId: "00000000-0000-4000-8000-0
   quotaAccountRef: "system:smoke", labels: {purpose: "smoke"},
   environment: {image: $image, profile: "small", ttlMinutes: 10, idleMinutes: 10, maxExtensionMinutes: 0, network: "none"}}')"
 sid="$(api -X POST "$BASE/api/runtime/v1/sessions" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" -d "$body" | jq -r .id)"
-[ -n "$sid" ] && [ "$sid" != null ] || fail "không tạo được phiên"
+if [ -z "$sid" ] || [ "$sid" = null ]; then fail "không tạo được phiên"; fi
 cleanup() { api -X POST "$BASE/api/runtime/v1/sessions/$sid/terminate" -d '{"reason":"CANCELLED"}' > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 
