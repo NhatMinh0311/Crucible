@@ -307,6 +307,37 @@ func TestRecorder(t *testing.T) {
 		}
 	})
 
+	t.Run("FR-004 lượt ghép đọc trạng thái cũ không ghi đè bản ghi đã ghép", func(t *testing.T) {
+		// Review lại PR #81 (K1): lượt A đọc bản ghi chưa ghép, lượt B ghép xong và xóa các phần, rồi A ghép lại từ trạng
+		// thái cũ và ghi đè .cast bằng tệp chỉ có header.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "EXAM")
+		r.Output(id, []byte("noi-dung-can-giu"))
+		endSession(t, st, id, clk.now())
+		paused, resume := make(chan struct{}), make(chan struct{})
+		var first atomic.Bool
+		r.beforeClaim = func() {
+			if first.CompareAndSwap(false, true) {
+				close(paused)
+				<-resume
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Finish(ctx, id) }() // lượt A dừng sau lần đọc đầu
+		<-paused
+		if err := r.Finish(ctx, id); err != nil { // lượt B chạy trọn
+			t.Fatal(err)
+		}
+		close(resume)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if cast := string(objs.Bytes(castKey(id))); !strings.Contains(cast, "noi-dung-can-giu") {
+			t.Errorf("bản ghi bị ghi đè: %q", cast)
+		}
+	})
+
 	t.Run("FR-005 Finish lỗi được ghép lại ở lượt FinishPending kế tiếp", func(t *testing.T) {
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r := newRecorder(t, st, objs, clk)

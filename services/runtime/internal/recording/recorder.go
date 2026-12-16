@@ -47,7 +47,18 @@ type Recorder struct {
 	finishing map[uuid.UUID]bool
 	// backoff: lần tạo bản ghi gần nhất lỗi (CSDL); tạm bỏ qua để không chặn vòng đọc của terminal mỗi lần có đầu ra.
 	backoff map[uuid.UUID]time.Time
+	// merging giới hạn số lượt ghép chạy cùng lúc: đóng kỳ thi kết thúc nhiều phiên một lúc, mỗi lượt ghép giữ bộ đệm
+	// tải lên vài MiB.
+	merging chan struct{}
+	// beforeClaim chạy sau lần đọc bản ghi đầu tiên của Finish, trước khi giành lượt ghép; chỉ kiểm thử đặt.
+	beforeClaim func()
 }
+
+// Thời hạn mỗi lần tải phần và số lượt ghép đồng thời.
+const (
+	putTimeout = 30 * time.Second
+	maxMerges  = 2
+)
 
 // closedTTL là thời gian nhớ phiên đã ghép; sau đó đầu ra hiếm hoi còn sót được bỏ qua nhờ finished_at trong CSDL.
 const closedTTL = time.Hour
@@ -106,6 +117,10 @@ func (r *Recorder) get(ctx context.Context, id uuid.UUID) (*rec, error) {
 		r.closed[id] = r.now()
 		return nil, errFinished
 	}
+	// Finish có thể đã bắt đầu trong lúc chờ CSDL: không tạo bộ đệm cho phiên đang hoặc đã ghép.
+	if _, ok := r.closed[id]; ok {
+		return nil, errFinished
+	}
 	if x, ok := r.recs[id]; ok {
 		return x, nil
 	}
@@ -124,6 +139,7 @@ func (r *Recorder) init() {
 	if r.recs == nil {
 		r.recs, r.closed = map[uuid.UUID]*rec{}, map[uuid.UUID]time.Time{}
 		r.finishing, r.backoff = map[uuid.UUID]bool{}, map[uuid.UUID]time.Time{}
+		r.merging = make(chan struct{}, maxMerges)
 	}
 	now := r.now()
 	for k, t := range r.closed {
@@ -243,7 +259,9 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 		r.Log.Warn("bỏ sự kiện bản ghi vì kho đối tượng lỗi lâu", "session", x.id, "events", dropped)
 	}
 
-	err := r.Objects.Put(ctx, partKey(x.id, part), bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	pctx, cancel := context.WithTimeout(ctx, putTimeout)
+	err := r.Objects.Put(pctx, partKey(x.id, part), bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	cancel()
 	if err == nil {
 		err = store.SetRecordingParts(ctx, r.Store.Pool, x.id, part+1)
 	}
@@ -319,6 +337,9 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	if row.FinishedAt != nil {
 		return nil
 	}
+	if r.beforeClaim != nil {
+		r.beforeClaim()
+	}
 	// Một lượt Finish cho mỗi phiên; từ lúc này đầu ra mới của phiên bị bỏ qua để không tải phần sau khi đã liệt kê.
 	r.mu.Lock()
 	r.init()
@@ -328,13 +349,31 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	}
 	r.finishing[id] = true
 	r.closed[id] = r.now()
-	x, ok := r.recs[id]
+	delete(r.backoff, id)
+	merging := r.merging
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
 		delete(r.finishing, id)
 		r.mu.Unlock()
 	}()
+	select {
+	case merging <- struct{}{}:
+		defer func() { <-merging }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// Đọc lại sau khi giành lượt ghép: lượt khác có thể vừa ghép xong (review lại PR #81, K1).
+	row, err = store.GetRecording(ctx, r.Store.Pool, id)
+	if err != nil {
+		return err
+	}
+	if row.FinishedAt != nil {
+		return nil
+	}
+	r.mu.Lock()
+	x, ok := r.recs[id]
+	r.mu.Unlock()
 	if !ok {
 		x = &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
 	}
@@ -347,7 +386,11 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 			break
 		}
 		if busy { // lượt tải của Run đang chạy: chờ thay vì quay vòng
-			time.Sleep(50 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
 			continue
 		}
 		if err := r.flush(ctx, x, true); err != nil {

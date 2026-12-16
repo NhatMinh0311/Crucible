@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,20 @@ func TestS3Objects(t *testing.T) {
 	}
 	if keys, _ := s.List(ctx, "recordings/a/"); len(keys) != 1 {
 		t.Errorf("sau Delete: %v", keys)
+	}
+	// Ghi theo luồng (kích thước chưa biết, như khi ghép bản ghi) không cấp phát bộ đệm hàng trăm MiB: runtime-api giới
+	// hạn 256 MiB từng bị giết ở lần ghép thứ hai (review lại PR #81).
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for i := range 3 {
+		if err := s.Put(ctx, "recordings/luong-"+string(rune('0'+i))+".cast", strings.NewReader(strings.Repeat("x", 3<<20)), -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 96<<20 {
+		t.Errorf("ba lần ghi theo luồng cấp phát %d MiB", alloc>>20)
 	}
 	// Bucket đã có thì NewS3 không lỗi.
 	if _, err := NewS3(ctx, ep, "recordings", testenv.SeaweedAccessKey, testenv.SeaweedSecretKey); err != nil {

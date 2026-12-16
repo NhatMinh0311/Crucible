@@ -53,9 +53,17 @@ func NewS3(ctx context.Context, endpoint, bucket, accessKey, secretKey string) (
 	return &S3{c: c, bucket: bucket}, nil
 }
 
-// Put ghi đối tượng; size -1 khi chưa biết kích thước (ghi theo luồng).
+// putPartSize là cỡ phần khi ghi đối tượng chưa biết kích thước. Không đặt thì minio-go chia 5 TiB cho 10000 phần và cấp
+// phát một bộ đệm khoảng 537 MiB mỗi lần ghi, vượt giới hạn bộ nhớ của runtime-api (review lại PR #81).
+const putPartSize = 8 << 20
+
+// Put ghi đối tượng; size -1 khi chưa biết kích thước (ghi theo luồng, bộ đệm putPartSize).
 func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64) error {
-	_, err := s.c.PutObject(ctx, s.bucket, key, r, size, minio.PutObjectOptions{ContentType: "application/x-asciicast"})
+	opts := minio.PutObjectOptions{ContentType: "application/x-asciicast"}
+	if size < 0 {
+		opts.PartSize = putPartSize
+	}
+	_, err := s.c.PutObject(ctx, s.bucket, key, r, size, opts)
 	return err
 }
 
