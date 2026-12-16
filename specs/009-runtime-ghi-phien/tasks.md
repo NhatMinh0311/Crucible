@@ -17,7 +17,7 @@
 
 ## Giai đoạn 3: US1, US2 — ghi và tải bản ghi (P1)
 
-- [x] T005 [US1] `Recorder`: sự kiện `o`, `i`, `r`; UTF-8; đệm, tải phần, thử lại, giới hạn 4 MB. Kiểm chứng: SC-002
+- [x] T005 [US1] `Recorder`: sự kiện `o`, `i`, `r`; UTF-8; đệm, tải phần, thử lại, giới hạn 1 MB mỗi phiên, 64 MB tổng. Kiểm chứng: SC-002
 - [x] T006 [US2] `Recorder.Finish`: ghép, CSDL, `runtime.recording.available`; ghép khi khởi động. Kiểm chứng: FR-004,
   FR-005
 - [x] T007 [US1] Terminal gọi bộ ghi; `CloseSession` kết thúc bản ghi; dừng có kiểm soát đẩy đệm. Kiểm chứng: e2e SC-001

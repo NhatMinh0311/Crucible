@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -27,7 +28,10 @@ const RecordingAvailable = "runtime.recording.available"
 const (
 	FlushSize = 64 << 10
 	FlushAge  = 10 * time.Second
-	MaxBuffer = 4 << 20
+	// MaxBuffer là đệm tối đa của một phiên, TotalBuffer của mọi phiên trong một runtime-api: kho lỗi lâu thì bỏ phần cũ
+	// nhất thay vì để runtime-api (256 MiB) bị giết (quyết định 16/12/2026, review lần ba PR #81).
+	MaxBuffer   = 1 << 20
+	TotalBuffer = 64 << 20
 )
 
 // Recorder ghi luồng terminal của các phiên. Một bản Recorder cho mỗi runtime-api.
@@ -52,6 +56,8 @@ type Recorder struct {
 	merging chan struct{}
 	// beforeClaim chạy sau lần đọc bản ghi đầu tiên của Finish, trước khi giành lượt ghép; chỉ kiểm thử đặt.
 	beforeClaim func()
+	// total là tổng byte đang đệm của mọi phiên.
+	total atomic.Int64
 }
 
 // Thời hạn mỗi lần tải phần và số lượt ghép đồng thời.
@@ -78,6 +84,29 @@ type rec struct {
 	dropped  int
 	// inFlight: số sự kiện bị bỏ khỏi đầu hàng đợi trong lúc đang tải; các sự kiện này thuộc phần đang tải.
 	inFlight int
+	// total trỏ tới tổng đệm của Recorder; retryAt, wait: chờ tăng dần sau khi tải lỗi.
+	total   *atomic.Int64
+	retryAt time.Time
+	wait    time.Duration
+}
+
+// grow cộng delta byte vào đệm của phiên và tổng; gọi khi giữ x.mu.
+func (x *rec) grow(delta int) {
+	x.size += delta
+	if x.total != nil {
+		x.total.Add(int64(delta))
+	}
+}
+
+// dropOldest bỏ sự kiện cũ nhất (nhả bộ nhớ của nó); gọi khi giữ x.mu và còn ít nhất hai sự kiện.
+func (x *rec) dropOldest() {
+	x.grow(-len(x.events[0]))
+	x.events[0] = nil
+	x.events = x.events[1:]
+	x.dropped++
+	if x.flushing {
+		x.inFlight++
+	}
 }
 
 func (r *Recorder) now() time.Time {
@@ -124,7 +153,7 @@ func (r *Recorder) get(ctx context.Context, id uuid.UUID) (*rec, error) {
 	if x, ok := r.recs[id]; ok {
 		return x, nil
 	}
-	x := &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
+	x := &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24, total: &r.total}
 	r.recs[id] = x
 	return x, nil
 }
@@ -157,15 +186,10 @@ func (x *rec) add(at time.Time, kind, data string) {
 		x.oldest = at
 	}
 	x.events = append(x.events, line)
-	x.size += len(line)
+	x.grow(len(line))
 	// Kho đối tượng lỗi lâu: bỏ sự kiện cũ nhất thay vì dùng bộ nhớ không giới hạn (FR-003).
 	for x.size > MaxBuffer && len(x.events) > 1 {
-		x.size -= len(x.events[0])
-		x.events = x.events[1:]
-		x.dropped++
-		if x.flushing {
-			x.inFlight++
-		}
+		x.dropOldest()
 	}
 }
 
@@ -200,6 +224,9 @@ func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
 	x.mu.Lock()
 	fn(x, r.now())
 	x.mu.Unlock()
+	if r.total.Load() > TotalBuffer {
+		r.shrink()
+	}
 }
 
 // Output ghi đầu ra của terminal (sự kiện "o").
@@ -229,6 +256,32 @@ func (r *Recorder) Resize(id uuid.UUID, cols, rows uint) {
 	})
 }
 
+// shrink bỏ phần cũ nhất của phiên đang đệm nhiều nhất cho tới khi tổng đệm không vượt TotalBuffer. Khóa từng phiên
+// một, không lồng khóa.
+func (r *Recorder) shrink() {
+	for r.total.Load() > TotalBuffer {
+		r.mu.Lock()
+		var big *rec
+		bigSize := 0
+		for _, x := range r.recs {
+			x.mu.Lock()
+			if x.size > bigSize && len(x.events) > 1 {
+				big, bigSize = x, x.size
+			}
+			x.mu.Unlock()
+		}
+		r.mu.Unlock()
+		if big == nil {
+			return
+		}
+		big.mu.Lock()
+		for big.size > bigSize/2 && len(big.events) > 1 && r.total.Load() > TotalBuffer {
+			big.dropOldest()
+		}
+		big.mu.Unlock()
+	}
+}
+
 func partKey(id uuid.UUID, n int) string { return fmt.Sprintf("recordings/%s/%06d.part", id, n) }
 func castKey(id uuid.UUID) string        { return "recordings/" + id.String() + ".cast" }
 
@@ -236,6 +289,10 @@ func castKey(id uuid.UUID) string        { return "recordings/" + id.String() + 
 func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	x.mu.Lock()
 	due := x.size >= FlushSize || (len(x.events) > 0 && r.now().Sub(x.oldest) >= FlushAge)
+	// Sau lần tải lỗi chờ tăng dần (2 giây tới 30 giây) thay vì dựng lại phần mỗi giây; force (ghép, dừng) vẫn thử ngay.
+	if !force && r.now().Before(x.retryAt) {
+		due = false
+	}
 	if x.flushing || (!due && !force) || (len(x.events) == 0 && x.parts > 0) {
 		x.mu.Unlock()
 		return nil
@@ -244,6 +301,7 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	x.inFlight = 0
 	n, part := len(x.events), x.parts
 	var buf bytes.Buffer
+	buf.Grow(x.size + 256)
 	if part == 0 {
 		hdr, _ := json.Marshal(map[string]any{"version": 2, "width": x.width, "height": x.height,
 			"timestamp": x.started.Unix(), "env": map[string]string{"TERM": "xterm-256color"}})
@@ -271,15 +329,19 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	inFlight := x.inFlight
 	x.inFlight = 0
 	if err != nil {
+		x.wait = min(max(2*x.wait, 2*time.Second), 30*time.Second)
+		x.retryAt = r.now().Add(x.wait)
 		return fmt.Errorf("tải phần %d của bản ghi: %w", part, err)
 	}
+	x.wait, x.retryAt = 0, time.Time{}
 	x.parts = part + 1
 	// Sự kiện mới đến trong lúc tải nằm sau phần đã tải. Sự kiện bị bỏ khỏi đầu hàng đợi trong lúc tải thuộc phần đã tải,
 	// nên chỉ còn n - inFlight sự kiện của phần đó trong hàng đợi (review PR #81: từng xóa nhầm sự kiện mới).
 	sent := min(max(0, n-inFlight), len(x.events))
 	for _, e := range x.events[:sent] {
-		x.size -= len(e)
+		x.grow(-len(e))
 	}
+	clear(x.events[:sent]) // nhả bộ nhớ của sự kiện đã tải
 	x.events = x.events[sent:]
 	if len(x.events) > 0 {
 		x.oldest = r.now()
@@ -311,6 +373,9 @@ func (r *Recorder) flushAll(ctx context.Context, force bool) {
 		all = append(all, x)
 	}
 	r.mu.Unlock()
+	// Tải song song có giới hạn: kho chậm không làm mỗi vòng kéo dài theo số phiên.
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
 	for _, x := range all {
 		x.mu.Lock()
 		empty := len(x.events) == 0
@@ -318,10 +383,15 @@ func (r *Recorder) flushAll(ctx context.Context, force bool) {
 		if force && empty {
 			continue
 		}
-		if err := r.flush(ctx, x, force); err != nil {
-			r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
-		}
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			if err := r.flush(ctx, x, force); err != nil {
+				r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
+			}
+		})
 	}
+	wg.Wait()
 }
 
 // Finish đẩy phần còn đệm, ghép các phần thành recordings/<id>.cast, ghi CSDL và phát runtime.recording.available trong
@@ -375,7 +445,7 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	x, ok := r.recs[id]
 	r.mu.Unlock()
 	if !ok {
-		x = &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
+		x = &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24, total: &r.total}
 	}
 	for attempt := 0; ; {
 		x.mu.Lock()
@@ -397,7 +467,11 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 			if attempt++; attempt >= 3 {
 				return err
 			}
-			time.Sleep(time.Second)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
 		}
 	}
 	keys, err := r.Objects.List(ctx, "recordings/"+id.String()+"/")
@@ -472,6 +546,11 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	r.mu.Lock()
 	delete(r.recs, id)
 	r.mu.Unlock()
+	// Đầu ra đến muộn còn trong đệm không được tải nữa (phiên đã ghép): trả lại phần của nó trong tổng đệm.
+	x.mu.Lock()
+	x.grow(-x.size)
+	x.events = nil
+	x.mu.Unlock()
 	return nil
 }
 
@@ -483,9 +562,12 @@ func (r *Recorder) FinishPending(ctx context.Context) {
 		return
 	}
 	for _, id := range ids {
-		if err := r.Finish(ctx, id); err != nil {
+		// Mỗi lượt ghép có thời hạn: kho treo giữa chừng không làm kẹt tác vụ định kỳ.
+		fctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		if err := r.Finish(fctx, id); err != nil {
 			r.Log.Warn("ghép bản ghi", "session", id, "err", err)
 		}
+		cancel()
 	}
 }
 

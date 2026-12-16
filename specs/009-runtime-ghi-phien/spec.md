@@ -67,7 +67,7 @@ bản ghi là asciicast v2 hợp lệ, có đủ đầu ra theo thứ tự.
 |---|---|
 | FR-001 | Mọi phiên có kết nối tương tác được ghi; người xem không được ghi |
 | FR-002 | Bản ghi theo asciicast v2: header `version`, `width`, `height`, `timestamp`; sự kiện `"o"` đầu ra, `"i"` đầu vào (chỉ khi `recordInput`), `"r"` đổi kích thước; thời gian tính từ lần kết nối tương tác đầu tiên của phiên |
-| FR-003 | Đệm theo phiên, tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự 6 chữ số>.part` khi đệm đạt 64 KB hoặc sau 10 giây kể từ sự kiện đầu của đệm; lỗi tải được thử lại, đệm giữ tối đa 4 MB rồi bỏ phần cũ nhất và ghi log |
+| FR-003 | Đệm theo phiên, tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự 6 chữ số>.part` khi đệm đạt 64 KB hoặc sau 10 giây kể từ sự kiện đầu của đệm; lỗi tải được thử lại với khoảng chờ tăng dần (2 tới 30 giây); đệm giữ tối đa 1 MB mỗi phiên và 64 MB tổng mọi phiên của một `runtime-api`, vượt thì bỏ phần cũ nhất (của phiên đang giữ nhiều nhất khi vượt trần tổng) và ghi log |
 | FR-004 | Khi phiên kết thúc (mọi lý do), đẩy phần còn đệm, ghép các phần thành `recordings/<sessionId>.cast`, xóa các phần, ghi `durationSeconds`, phát `runtime.recording.available` trong cùng transaction với dòng ghi nhận bản ghi |
 | FR-005 | `runtime-api` dừng có kiểm soát: đẩy phần còn đệm trước khi thoát (CR-DOC-04 mục 6). Khi khởi động và mỗi 5 phút, phiên đã kết thúc còn phần chưa ghép được ghép tiếp (lần ghép trước lỗi hoặc `runtime-api` dừng giữa chừng). Mỗi phiên chỉ một lượt ghép tại một thời điểm; đầu ra đến sau khi bắt đầu ghép bị bỏ |
 | FR-006 | `getRecording`: scope `runtime.recordings.read`; phiên chưa kết thúc hoặc chưa có bản ghi trả 404; trả `url` tới `runtime-api` kèm chữ ký HMAC-SHA256 của (mã phiên, thời điểm hết hạn), hết hạn sau 5 phút |
@@ -91,7 +91,7 @@ bản ghi là asciicast v2 hợp lệ, có đủ đầu ra theo thứ tự.
 
 | Trường hợp | Xử lý |
 |---|---|
-| SeaweedFS không chạy khi phiên đang ghi | Đệm giữ tới 4 MB, thử lại; vượt thì bỏ phần cũ nhất, ghi log (FR-003) |
+| SeaweedFS không chạy khi phiên đang ghi | Đệm giữ tới 1 MB mỗi phiên, 64 MB tổng; thử lại; vượt thì bỏ phần cũ nhất, ghi log (FR-003). `runtime-api` không bị giết vì đệm bản ghi |
 | `runtime-api` bị giết (không dừng có kiểm soát) | Mất tối đa 10 giây hoặc 64 KB cuối của mỗi phiên; phần đã tải được ghép khi khởi động lại (FR-005) |
 | Hai kết nối tương tác liên tiếp (kết nối mới thay kết nối cũ, BR-M1.14) | Cùng một bản ghi; sự kiện `"r"` ghi kích thước của kết nối mới |
 | Phiên chưa mở terminal | Không có bản ghi; không phát `recording.available`; `getRecording` trả 404 |
@@ -115,5 +115,7 @@ bản ghi là asciicast v2 hợp lệ, có đủ đầu ra theo thứ tự.
 - Hỏi: `getRecording` trả đường dẫn ký sẵn nhưng SeaweedFS chỉ nằm trong mạng nội bộ; đường dẫn trỏ vào đâu? → Trả lời:
   `runtime-api` phục vụ, chữ ký HMAC hết hạn 5 phút; SeaweedFS không mở ra ngoài.
 - Hỏi: ghi những phiên nào? → Trả lời: mọi phiên; dòng lệnh chỉ phát cho phiên thi (`recordInput`).
+- Hỏi (sau review PR #81): đệm 4 MB mỗi phiên không giới hạn tổng; 60 phiên vượt bộ nhớ 256 MiB của `runtime-api`. Giới
+  hạn thế nào? → Trả lời: 1 MB mỗi phiên, trần 64 MB tổng; vượt trần tổng thì bỏ phần cũ nhất của phiên giữ nhiều nhất.
 - Hỏi: giữ bản ghi trên SeaweedFS bao lâu? → Trả lời: phiên thi 60 ngày, phiên luyện tập 15 ngày; chỉnh được lúc chạy
   (tham số hệ thống `recording.examRetentionDays`, `recording.retentionDays`).

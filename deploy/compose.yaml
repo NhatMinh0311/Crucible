@@ -149,6 +149,8 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?}
       RECORDING_URL_KEY: ${RECORDING_URL_KEY:?}
       PUBLIC_BASE_URL: https://${CRUCIBLE_DOMAIN:?}/api/runtime
+      # Bộ thu gom rác giữ heap dưới mem_limit (256 MiB): đệm bản ghi tối đa 64 MiB (spec 009 FR-003).
+      GOMEMLIMIT: 200MiB
     extra_hosts:
       - "cr-lab:${LAB_HOST_IP:-10.77.0.11}"
     volumes:

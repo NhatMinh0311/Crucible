@@ -185,6 +185,47 @@ func TestRecorder(t *testing.T) {
 		}
 	})
 
+	t.Run("FR-003 tổng đệm mọi phiên không vượt 64 MB khi kho lỗi", func(t *testing.T) {
+		// Review lần ba PR #81: 12 phiên × 4 MB khi kho lỗi từng làm runtime-api (256 MiB) bị giết.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		objs.SetFail(true)
+		var ids []uuid.UUID
+		for range 100 {
+			ids = append(ids, newSession(t, st, "EXAM"))
+		}
+		chunk := bytes.Repeat([]byte("x"), 32<<10)
+		for range 40 { // 100 phiên × 1,25 MB
+			for _, id := range ids {
+				r.Output(id, chunk)
+			}
+		}
+		if tot := r.total.Load(); tot > TotalBuffer {
+			t.Errorf("tổng đệm %d MiB vượt %d MiB", tot>>20, TotalBuffer>>20)
+		}
+		sum := 0
+		r.mu.Lock()
+		for _, x := range r.recs {
+			x.mu.Lock()
+			if x.size > MaxBuffer {
+				t.Errorf("phiên %s đệm %d byte", x.id, x.size)
+			}
+			sum += x.size
+			x.mu.Unlock()
+		}
+		r.mu.Unlock()
+		if int64(sum) != r.total.Load() {
+			t.Errorf("tổng đệm %d lệch tổng của các phiên %d", r.total.Load(), sum)
+		}
+		// Kho hồi phục: đệm được tải hết, tổng về 0 (sau lần chờ tăng dần).
+		objs.SetFail(false)
+		clk.advance(time.Minute)
+		r.flushAll(ctx, false)
+		if tot := r.total.Load(); tot != 0 {
+			t.Errorf("sau khi tải còn %d byte trong tổng đệm", tot)
+		}
+	})
+
 	t.Run("FR-005 khởi động lại tiếp tục số thứ tự, ghép bản ghi chưa ghép", func(t *testing.T) {
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r1 := newRecorder(t, st, objs, clk)

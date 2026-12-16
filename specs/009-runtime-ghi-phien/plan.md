@@ -43,7 +43,7 @@ Dòng được tạo khi có sự kiện đầu tiên của phiên; `parts` tăn
 1. Đầu ra của shell (`broadcast`) → `Recorder.Output(id, p)`: thêm sự kiện `[t, "o", s]`. Byte UTF-8 chưa trọn ở cuối khối
    được giữ lại cho khối sau; byte sai được thay bằng U+FFFD.
 2. Bộ ghi kiểm tra mỗi giây: đệm ≥ 64 KB hoặc sự kiện cũ nhất ≥ 10 giây → tải phần `recordings/<id>/<seq>.part`, tăng
-   `parts` trong CSDL. Lỗi tải: giữ đệm, thử lại lần sau; đệm > 4 MB thì bỏ phần cũ nhất.
+   `parts` trong CSDL. Lỗi tải: giữ đệm, thử lại lần sau; đệm vượt 1 MB mỗi phiên hoặc 64 MB tổng thì bỏ phần cũ nhất.
 3. `CloseSession` (phiên kết thúc) → `Recorder.Finish(id)` chạy nền: đẩy đệm, đọc lần lượt các phần ghi vào
    `recordings/<id>.cast` bằng luồng (`io.Pipe`), cập nhật `finished_at`, `duration_seconds`, `size_bytes` và ghi
    `runtime.recording.available` vào outbox trong một transaction, xóa các phần.
@@ -69,7 +69,7 @@ Kiểm tra bằng `hmac.Equal`; hết hạn hoặc sai trả 403 `FORBIDDEN`; b�
 | Mã | Kiểm thử |
 |---|---|
 | SC-001, AC-R3.4 | e2e với Docker và kho đối tượng trong bộ nhớ: gõ lệnh có khoảng nghỉ, bản ghi đúng thứ tự, nhịp thời gian |
-| SC-002 | Đơn vị: kho đối tượng trả lỗi rồi hồi phục, không mất sự kiện; vượt 4 MB thì bỏ phần cũ |
+| SC-002 | Đơn vị: kho đối tượng trả lỗi rồi hồi phục, không mất sự kiện; vượt 1 MB mỗi phiên, 64 MB tổng thì bỏ phần cũ |
 | SC-003 | API: đường dẫn hết hạn, sửa chữ ký, sửa mã phiên → 403; bản ghi đã xóa → 404 |
 | SC-004 | Đơn vị: bảng ca tái dựng dòng lệnh; giới hạn 5 sự kiện mỗi giây |
 | SC-005 | Đo như S3 trên `cr-lab` với ghi phiên bật |
