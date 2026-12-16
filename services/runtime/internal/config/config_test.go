@@ -16,3 +16,20 @@ func TestParseBytes(t *testing.T) {
 		}
 	}
 }
+
+// CR-MOD-M1 mục 12: LAB_RESERVED_MEMORY mặc định 2 GiB, đọc được dạng có đơn vị.
+func TestLabReservedMemory(t *testing.T) {
+	t.Setenv("LAB_RESERVED_MEMORY", "")
+	c, err := Load()
+	if err != nil || c.LabReservedMemory != 2<<30 {
+		t.Fatalf("mặc định = %d, %v; mong đợi 2GiB", c.LabReservedMemory, err)
+	}
+	t.Setenv("LAB_RESERVED_MEMORY", "3GiB")
+	if c, err = Load(); err != nil || c.LabReservedMemory != 3<<30 {
+		t.Fatalf("3GiB = %d, %v", c.LabReservedMemory, err)
+	}
+	t.Setenv("LAB_RESERVED_MEMORY", "nhieu")
+	if _, err = Load(); err == nil {
+		t.Fatal("giá trị sai phải báo lỗi")
+	}
+}

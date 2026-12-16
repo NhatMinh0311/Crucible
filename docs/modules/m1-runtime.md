@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.6 |
-| Ngày ban hành | 11/12/2026 |
+| Phiên bản | 1.8 |
+| Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
 
@@ -51,7 +51,7 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | Lệnh | Theo image (`tini -- sleep infinity`); PID 1 là tiến trình khởi tạo do M1 chèn (`Init`, BR-M1.31); terminal và lệnh kiểm tra đều đi qua exec |
 | Giới hạn | `Memory` bằng `MemorySwap` = bộ nhớ của mức tài nguyên + `SANDBOX_OVERHEAD_MEMORY` (giới hạn áp dụng cho cả sandbox gVisor, CR-DOC-04 mục 10); `NanoCPUs` theo mức tài nguyên; `PidsLimit` 512; lớp ghi của hệ thống tệp gốc tối đa 1 GiB do cấu hình runtime `runsc` của máy phiên (CR-DOC-04 mục 3.4) |
 | Bảo mật | Bộ capability mặc định của Docker, `CapAdd` theo BR-M1.26; `no-new-privileges`; không gắn socket Docker, không gắn thư mục của máy |
-| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn `/opt/crucible/bin` chỉ đọc (ADR-0011) |
+| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6) |
 | Mạng | `none`, hoặc mạng riêng của phiên với `network: mirror` (mục 3.2) |
 | Khởi động lại | Không (`RestartPolicy: no`): vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox; nếu khởi động lại, container thành môi trường mới trống trong khi phiên vẫn tiếp tục (BR-M1.17) |
 | Tên máy | `lab` |
@@ -98,7 +98,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.3 | Giờ máy của một phiên = số phút làm tròn lên từ `readyAt` tới `endedAt` (hoặc `lostAt`), bằng 0 nếu phiên chưa từng sẵn sàng; ghi một lần vào sổ khi phiên kết thúc. Tuần bắt đầu lúc 00:00 thứ Hai giờ Việt Nam | AC-R2.5 |
 | BR-M1.4 | Phiên chờ được cấp theo thứ tự ưu tiên `EXAM` > `PRACTICE` > `LAB_CI`, cùng ưu tiên thì theo thời điểm tạo | AC-R2.1 |
 | BR-M1.5 | Không dừng phiên đang chạy để lấy chỗ | AC-R2.1 |
-| BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` tới `endsAt`; trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` | AC-R2.2 |
+| BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` tới `endsAt` (hoặc tới lúc kỳ thi đóng); trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` và cùng mức tài nguyên. Phiên khác chỉ được cấp khi còn đủ chỗ trong suốt khoảng từ lúc cấp tới lúc cấp + `ttlMinutes`, sau khi trừ các đặt trước có khung giữ chỗ chồng lấn khoảng đó; gia hạn không xét lại | AC-R2.2 |
 | BR-M1.7 | Đặt trước mới bị từ chối nếu làm tổng chỗ đặt trước của các đặt trước chồng lấn thời gian vượt `reservation.maxCapacityRatio` × sức chứa của mức tài nguyên; phần còn lại dành cho luyện tập. Đặt trước đã tạo được giữ khi tham số giảm | AC-L2.1 |
 | BR-M1.8 | Phiên ở `PENDING` quá `queue.timeoutMinutes` chuyển `FAILED` với lý do `QUEUE_TIMEOUT` | AC-R2.3 |
 | BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút. Không áp dụng cho `EXAM` | AC-R1.4 |
@@ -111,9 +111,9 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.16 | Mỗi phiên chạy tối đa một lệnh exec (`CHECK` hoặc `RESTORE`) tại một thời điểm (`EXEC_BUSY`); chỉ ở pha `READY`, `EXPIRING`. `RESTORE` chạy bằng shell và `PATH` của môi trường, `CHECK` chạy bằng bộ công cụ chỉ đọc | CR-DOC-03 mục 7 |
 | BR-M1.17 | Container phiên dừng khi phiên chưa được yêu cầu kết thúc làm phiên chuyển `TERMINATED`: lý do `OUT_OF_MEMORY` khi Docker báo `OOMKilled`, `ENVIRONMENT_FAILED` với mọi trường hợp khác (vượt giới hạn số tiến trình, tiến trình chính kết thúc, lỗi sandbox). Container không được khởi động lại | AC-C1.8, AC-L2.11 |
 | BR-M1.18 | Tổng `weekly_minutes` của các tài khoản con không vượt `weekly_minutes` của tài khoản cha; phần chưa chia dùng cho phiên tính trực tiếp vào tài khoản cha. Kiểm tra trong transaction có khóa dòng tài khoản cha | AC-R2.6 |
-| BR-M1.19 | Phiên `PRACTICE` bị từ chối khi tổng phiên đang chạy của tài khoản cha và mọi tài khoản con đạt `max_concurrent_sessions` của tài khoản cha | AC-R2.6 |
+| BR-M1.19 | Phiên `PRACTICE` bị từ chối khi tổng phiên chưa kết thúc (kể cả `PENDING`) của tài khoản cha và mọi tài khoản con đạt `max_concurrent_sessions` của tài khoản cha | AC-R2.6 |
 | BR-M1.20 | Chỗ × giờ của đặt trước = `slots` × thời lượng tính theo giờ, làm tròn lên theo nửa giờ; tính vào tháng dương lịch (giờ Việt Nam) chứa `startsAt` của tài khoản gốc. Tổng trong tháng không vượt `monthly_reservation_slot_hours`. Hủy trước `startsAt` hoàn lại; kết thúc sớm do kỳ thi đóng không hoàn lại | AC-R2.7 |
-| BR-M1.21 | Scope `runtime.quota.write` chỉ ghi tài khoản có `parent_ref`; tài khoản không có cha chỉ vai trò `ADMIN` ghi. Tài khoản cha chưa tồn tại được tạo với giá trị `quota.default*` hiện hành | AC-R2.8 |
+| BR-M1.21 | Scope `runtime.quota.write` chỉ ghi tài khoản có `parent_ref` và không đang có tài khoản con; tài khoản không có cha chỉ vai trò `ADMIN` ghi. Tài khoản cha phải là tài khoản gốc (hai cấp). Tài khoản cha chưa tồn tại, và tài khoản của phiên hoặc đặt trước chưa tồn tại, được tạo thành tài khoản gốc với giá trị `quota.default*` hiện hành | AC-R2.8 |
 | BR-M1.22 | Phiên `PRACTICE`, `EXAM` có CPU dùng trung bình trong `cpuAbuse.windowMinutes` từ `cpuAbuse.ratio` lần giới hạn CPU trở lên bị coi là dùng CPU bất thường. Không áp dụng cho phiên `LAB_CI` và phiên có `environment.cpuIntensive` | AC-R5.1, AC-R5.4 |
 | BR-M1.23 | Phiên `PRACTICE` dùng CPU bất thường nhận khung `warning` mã `CPU_ABUSE` với `terminateAt` = thời điểm phát hiện + `cpuAbuse.graceMinutes` và sự kiện `resource-alert` (`WARNED`). Tới `terminateAt`, nếu CPU trung bình trong `cpuAbuse.graceMinutes` vừa qua vẫn từ ngưỡng trở lên, phiên chuyển `TERMINATED` với lý do `RESOURCE_ABUSE`; nếu không, cảnh báo được gỡ và lần phát hiện ghi `WARNED` | AC-R5.1 |
 | BR-M1.24 | Phiên `EXAM` dùng CPU bất thường không bị kết thúc; phát `runtime.session.resource-alert` (`REPORTED`), tối đa một lần mỗi 10 phút cho một phiên | AC-R5.2, AC-L2.10 |
@@ -135,28 +135,42 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 - Phiên `network: mirror` cộng thêm chi phí của bộ chuyển tiếp: 32 MiB + chi phí gVisor (mục 3.2).
 - Bộ nhớ dành cho phiên = tổng bộ nhớ của máy phiên (`docker info`) − `LAB_RESERVED_MEMORY` (hệ điều hành, Docker, máy
   chủ gói nội bộ).
-- Chỗ trống = (bộ nhớ dành cho phiên − tổng chi phí của các phiên `PROVISIONING`, `READY`, `EXPIRING`) / chi phí phiên.
-- Sức chứa của một mức tài nguyên = bộ nhớ dành cho phiên / chi phí phiên của mức đó; bằng 0 khi máy phiên mất kết nối
-  (BR-M1.11).
-- `GET /v1/capacity` trả sức chứa hiện tại trừ chỗ đặt trước chồng lấn khung giờ hỏi.
+- Chi phí một chỗ đặt trước = chi phí phiên `mirror` của mức tài nguyên khi bản cài đặt có máy chủ gói, vì M1 không biết
+  bài thi có dùng mạng `mirror`; như vậy phiên thi có chỗ đặt trước không phải chờ.
+- Chi phí của phiên được chốt vào `sessions.capacity_bytes` lúc cấp, chi phí chỗ vào `reservations.slot_cost_bytes` lúc
+  đặt trước; đổi cấu hình sau đó không làm lệch số đã dùng.
+- Bộ nhớ đã dùng tại thời điểm t = tổng chi phí các phiên `PROVISIONING`, `READY`, `EXPIRING` dùng sức chứa chung + tổng
+  `slots` × chi phí chỗ của các đặt trước đang giữ chỗ tại t (phiên dùng chỗ đặt trước nằm trong phần này cho tới hết
+  khung giữ chỗ, sau đó tính vào sức chứa chung).
+- Sức chứa của một mức tài nguyên = bộ nhớ dành cho phiên / chi phí chỗ của mức đó; bằng 0 khi máy phiên mất kết nối
+  (BR-M1.11). Chưa đọc được `docker info` lần nào thì không cấp phiên.
+- `GET /v1/capacity` trả `totalSlots` = sức chứa, `reservedSlots` = số chỗ đặt trước lớn nhất cùng lúc trong khung giữ
+  chỗ của khung hỏi, `availableSlots` = `totalSlots` − `reservedSlots`, tức sức chứa trừ chỗ đặt trước chồng lấn khung giờ
+  hỏi (M3 dùng để cảnh báo tải luyện tập). Số chỗ còn đặt trước được theo BR-M1.7 trả trong lỗi đặt trước dưới đây.
 - Đặt trước bị từ chối trả `capacity.requiredSlots` và `capacity.availableSlots`, trong đó số chỗ còn là phần có thể đặt
   trước theo BR-M1.7 sau khi trừ các đặt trước chồng lấn.
 - `GET /v1/capacity/windows` duyệt các mốc bắt đầu cách nhau 30 phút từ `from`, bỏ mốc làm khung giờ vượt ra ngoài
   `dailyStart`–`dailyEnd`, tính số chỗ còn như trên và trả `limit` khung giờ đầu tiên đủ `slots`; dừng sau 14 ngày.
 
-Kiểm tra sức chứa và ghi đặt trước chạy trong một transaction có khóa dòng (`SELECT ... FOR UPDATE`) trên các đặt trước
-chồng lấn, để hai yêu cầu đồng thời không cùng vượt giới hạn.
+Cấp phiên và ghi đặt trước chạy tuần tự qua một khóa advisory của PostgreSQL (`pg_advisory_xact_lock`) giữ tới hết
+transaction, để hai thao tác đồng thời không cùng vượt giới hạn. Khóa dòng `SELECT ... FOR UPDATE` trên các đặt trước
+chồng lấn không đủ vì không chặn được hai đặt trước mới chưa có dòng. Hạn mức khóa dòng tài khoản gốc.
 
 ### 5.2. Vòng xếp hàng
 
 `runtime-api` chạy vòng xếp hàng mỗi khi có phiên mới, phiên kết thúc, và định kỳ mỗi 5 giây:
 
-1. Lấy các phiên ở `PENDING`, sắp theo BR-M1.4.
-2. Với mỗi phiên: tính chỗ được phép dùng theo BR-M1.6.
-3. Nếu còn chỗ: chuyển `PROVISIONING`, ghi `admittedAt`, dựng môi trường (mục 5.3).
-4. Nếu không: giữ `PENDING` và dừng xét các phiên cùng ưu tiên sau nó.
+1. Lấy khóa sức chứa; chuyển phiên `PENDING` quá `queue.timeoutMinutes` sang `FAILED` (BR-M1.8).
+2. Lấy các phiên còn ở `PENDING`, sắp theo BR-M1.4.
+3. Với mỗi phiên: phiên `EXAM` có chỗ đặt trước theo BR-M1.6 được cấp vào chỗ đặt trước; phiên khác được cấp nếu đủ chỗ
+   theo BR-M1.6 trong suốt thời gian dự kiến của phiên.
+4. Phiên được cấp chuyển `PROVISIONING`, ghi `admittedAt`, chi phí và cờ dùng chỗ đặt trước; môi trường được dựng sau khi
+   transaction kết thúc (mục 5.3).
+5. Phiên không cấp được giữ `PENDING` và chặn mọi phiên cùng hoặc thấp ưu tiên hơn dùng sức chứa chung, để phiên nhỏ không
+   chen trước phiên lớn đang chờ; phiên dùng chỗ đặt trước vẫn được xét.
 
-Vị trí trong hàng đợi trả về ở `getSession` được tính từ danh sách `PENDING`.
+Vị trí trong hàng đợi trả về ở `getSession` được tính từ danh sách `PENDING` theo cùng thứ tự. Khi `runtime-api` khởi động
+lại, phiên `PENDING` được giữ trong hàng đợi; phiên `PROVISIONING` chuyển `FAILED`.
 
 ### 5.3. Dựng môi trường
 
@@ -172,7 +186,7 @@ sequenceDiagram
     end
     A->>D: Tạo container (runsc, giới hạn, nhãn, bộ công cụ chỉ đọc)
     A->>D: Khởi động container
-    A->>C: exec: /opt/crucible/bin/tar -x -o -C / (luồng tar các tệp của biến thể qua stdin)
+    A->>C: exec: /.crucible-bin/tar -x -o -C / (luồng tar các tệp của biến thể qua stdin)
     A->>C: exec: /bin/sh -e chạy setup, đầu ra vào /var/log/crucible/setup.log (thời hạn SETUP_TIMEOUT, BR-M1.29)
     alt Thành công
         A->>A: READY, readyAt, expiresAt, sự kiện vào outbox trong cùng transaction
@@ -267,6 +281,8 @@ erDiagram
         text container_id
         bigint memory_peak_bytes
         bool oom_killed
+        bigint capacity_bytes
+        bool reserved_slot
     }
     quota_accounts {
         text ref PK
@@ -285,15 +301,20 @@ erDiagram
     }
     reservations {
         uuid id PK
-        text reservation_ref UK
+        text reservation_ref
         text quota_account_ref FK
+        text root_ref FK
+        bigint slot_cost_bytes
         numeric slot_hours
+        date budget_month
         text profile
         int slots
         timestamptz starts_at
         timestamptz ends_at
         text[] prepull_images
+        text[] capabilities
         timestamptz cancelled_at
+        timestamptz closed_at
     }
     terminal_tickets {
         bytea token_hash PK
@@ -334,7 +355,8 @@ erDiagram
     }
 ```
 
-`reservations.prepull_images` lưu trường `warmImages` của hợp đồng. Bảng `settings` chỉ chứa tham số đã được sửa; tham
+`reservations.prepull_images` lưu trường `warmImages` của hợp đồng. `reservation_ref` duy nhất trong các đặt trước chưa
+hủy; `root_ref` và `budget_month` chốt tài khoản gốc và tháng tính ngân sách (BR-M1.20). Bảng `settings` chỉ chứa tham số đã được sửa; tham
 số chưa sửa dùng mặc định trong mã, cùng với khoảng hợp lệ và mô tả.
 
 Bảng hạ tầng: `idempotency_keys`, `outbox`, `inbox` (CR-DOC-03 mục 3.3, 5.2).
@@ -347,7 +369,10 @@ Bảng hạ tầng: `idempotency_keys`, `outbox`, `inbox` (CR-DOC-03 mục 3.3, 
 | `content.lab.published` | Nhận | Kéo sẵn image của bài lab lên máy phiên |
 | `learning.exam.closed` | Nhận | Kết thúc sớm đặt trước có `reservationRef` tương ứng |
 
-Tạo đặt trước cũng kéo sẵn các image trong `warmImages`.
+Tạo đặt trước cũng kéo sẵn các image trong `warmImages`. Sự kiện được nhận từ hàng đợi quorum `runtime.events` theo
+CR-DOC-03 mục 5.2. Hàng đợi quorum của RabbitMQ 4 không tăng `x-delivery-count` khi tin bị trả lại để giao lại, nên M1 đếm
+số lần thử lại bằng header `x-crucible-retry`: hết khoảng chờ thì phát lại tin kèm số lần mới rồi xác nhận tin cũ; quá 5
+lần thì chuyển `runtime.events.dlq`. Tin bị giao trùng khi dịch vụ dừng giữa hai bước được bảng `crucible_inbox` loại.
 
 ## 9. Giao diện
 
@@ -366,10 +391,10 @@ Mọi tác vụ chạy trong `runtime-api`.
 | Vòng xếp hàng | 5 giây và theo sự kiện | Mục 5.2 |
 | Hết hạn và không hoạt động | 15 giây | Chuyển `EXPIRING`, `TERMINATED`; cảnh báo không hoạt động |
 | Lấy mẫu tài nguyên | 15 giây | Bộ nhớ cao nhất, tỉ lệ CPU; xét BR-M1.22–BR-M1.24 (mục 5.5) |
-| Theo dõi máy phiên | 10 giây | Gọi `ping` Docker Engine; xét BR-M1.11; nhận sự kiện container dừng (BR-M1.17) |
+| Theo dõi máy phiên | 10 giây | Gọi `ping` Docker Engine; xét BR-M1.11; đọc tổng bộ nhớ (`docker info`) cho mục 5.1; nhận sự kiện container dừng (BR-M1.17) |
 | Đối soát và dọn tài nguyên mồ côi | 60 giây | Mục 3.3, BR-M1.12; cập nhật `crucible_orphan_resources` |
 | Chuyển tiếp outbox | 1 giây | CR-DOC-03 mục 5.2 |
-| Dọn vé, khóa lặp lại an toàn, outbox, inbox | 1 giờ | Xóa bản ghi quá hạn |
+| Dọn vé, khóa lặp lại an toàn, outbox, inbox | 1 giờ | Xóa bản ghi quá hạn (outbox đã gửi và inbox sau 7 ngày) |
 
 ## 11. Kiểm thử
 
@@ -425,7 +450,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
 | `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/crucible-project/crucible-labs/` |
-| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.1.0` |
+| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.2.0` |
 | `PORT` | Cổng HTTP | `8081` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |
 | `TERMINAL_PUBLIC_URL` | Địa chỉ WebSocket trả trong vé terminal | `ws://localhost:8081/v1/terminal` |
@@ -442,3 +467,5 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.4 | 12/11/2026 | BR-M1.32 đổi khung giờ của đặt trước (runtime-api 1.2.0) |
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: BR-M1.29 chạy `setup` với `sh -e`; BR-M1.30 chỉ dọn nhóm tiến trình của lệnh kiểm tra; BR-M1.31 cách tính suất dưới `runsc` |
 | 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc exec tự canh thời hạn thay cho `timeout` của BusyBox và dọn nhóm tiến trình của `CHECK`; lệnh shell khi image thiếu `script`, `bash` |
+| 1.7 | 12/12/2026 | Hiện thực hàng đợi, hạn mức, đặt trước (#19, #21): BR-M1.6 cấp phiên xét đặt trước trong thời gian dự kiến của phiên; BR-M1.19 tính cả phiên chờ; BR-M1.21 tài khoản chưa có được tạo với giá trị mặc định, hai cấp; mục 5.1 chi phí chỗ gồm bộ chuyển tiếp, khóa advisory; mục 5.2 phiên chờ chặn phiên thấp ưu tiên hơn; mục 8 đếm số lần thử lại |
+| 1.8 | 16/12/2026 | Review toàn bộ M1: bộ công cụ gắn tại `/.crucible-bin` (bộ công cụ 1.2.0, liên kết cứng), script của exec đi qua stdin; BR-M1.21 tài khoản gốc đã có chỉ ADMIN ghi |

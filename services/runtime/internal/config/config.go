@@ -27,6 +27,7 @@ type Config struct {
 	ToolsImage          string
 	SessionRuntime      string
 	SandboxOverhead     int64
+	LabReservedMemory   int64
 	MirrorContainer     string
 	MirrorNetwork       string
 	AllowedOrigins      []string
@@ -47,7 +48,7 @@ func Load() (Config, error) {
 		OIDCJWKSURL: env("OIDC_JWKS_URL", strings.TrimSuffix(env("OIDC_ISSUER", "http://localhost:8180/realms/crucible"), "/")+
 			"/protocol/openid-connect/certs"),
 		TerminalPublicURL: env("TERMINAL_PUBLIC_URL", "ws://localhost:8081/v1/terminal"),
-		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.1.0"),
+		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.2.0"),
 		SessionRuntime:    env("SESSION_RUNTIME", "runc"),
 		MirrorContainer:   env("MIRROR_CONTAINER", ""),
 		MirrorNetwork:     env("MIRROR_NETWORK", "crucible-mirror-net"),
@@ -64,6 +65,9 @@ func Load() (Config, error) {
 	}
 	if c.SandboxOverhead, err = ParseBytes(env("SANDBOX_OVERHEAD_MEMORY", "0")); err != nil {
 		return c, fmt.Errorf("SANDBOX_OVERHEAD_MEMORY: %w", err)
+	}
+	if c.LabReservedMemory, err = ParseBytes(env("LAB_RESERVED_MEMORY", "2GiB")); err != nil {
+		return c, fmt.Errorf("LAB_RESERVED_MEMORY: %w", err)
 	}
 	// Mặc định không cấp capability; chỉ cấp khi phiên chạy trong gVisor (BR-M1.26, ADR-0016).
 	for _, v := range strings.Split(env("SESSION_ALLOWED_CAPABILITIES", ""), ",") {
