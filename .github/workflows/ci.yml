@@ -167,9 +167,13 @@ jobs:
           TEST_SESSION_RUNTIME: runsc
         run: go test -race -count=1 -timeout 10m ./internal/driver/...
       - name: Bộ kiểm thử cách ly với gVisor (spec 010; mục cần hạ tầng thật bỏ qua)
+        # Chạy cả khi bước trước đỏ vì lỗi chập chờn có sẵn (#78), để bộ kiểm thử cách ly luôn có kết quả.
+        if: success() || failure()
         env:
           TEST_SESSION_RUNTIME: runsc
-        run: go test -tags isolation -count=1 -timeout 10m -v ./internal/isolation/
+        run: |
+          go vet -tags isolation ./internal/isolation/
+          go test -tags isolation -count=1 -timeout 10m -v ./internal/isolation/
 
   content:
     name: content
