@@ -85,7 +85,7 @@ jobs:
       - name: Caddyfile hợp lệ
         run: |
           docker run --rm -e CRUCIBLE_DOMAIN=crucible.local -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.10-alpine caddy validate --config /etc/caddy/Caddyfile
+            caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
       - name: Realm sau khi thay biến là JSON hợp lệ
         run: |
           CRUCIBLE_DOMAIN=crucible.local CONTENT_CLIENT_SECRET=c LEARNING_CLIENT_SECRET=l RUNTIME_CLIENT_SECRET=r \

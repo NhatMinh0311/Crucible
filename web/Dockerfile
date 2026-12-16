@@ -10,7 +10,7 @@ RUN cd web && npm ci --no-audit --no-fund
 COPY web web
 RUN cd web && npm run build
 
-FROM caddy:2.10-alpine
+FROM caddy:2.11.9-alpine
 COPY web/docker/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/web/dist /srv
 USER 1000

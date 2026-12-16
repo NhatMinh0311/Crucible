@@ -20,7 +20,7 @@ x-java-health: &java-health
 services:
   caddy:
     <<: *app
-    image: caddy:2.10-alpine
+    image: caddy:2.11.9-alpine
     environment:
       CRUCIBLE_DOMAIN: ${CRUCIBLE_DOMAIN:?}
     ports:
