@@ -448,6 +448,7 @@ phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc t�
 | Yêu cầu review | Yêu cầu một agent khác review lại sau khi sửa lỗi chặn của PR #64, rồi review toàn bộ logic M1 | TV-QĐ |
 | Review | Bốn agent độc lập theo mảng (hàng đợi và hạn mức, vòng đời và sự kiện, API và phân quyền, trình điều khiển và cách ly), mỗi phát hiện kèm kiểm thử thăm dò; tổng hợp thành P0, P1, P2 | AI-TH |
 | Thứ tự sửa | Chọn sửa P0 ngay, P1 trước các chức năng của mốc MC; chọn gắn bộ công cụ ngay dưới `/` và đổi hợp đồng | TV-QĐ |
+| Sửa P1 vòng đời, sự kiện | Tick xét lại điều kiện trên dòng đã khóa; phiên không kẹt `PROVISIONING`; lấy mẫu bộ nhớ ngoài vòng `Run`; relay giữ sự kiện bị broker trả về và gửi theo thứ tự ghi (migration 0003); nhận sự kiện container dừng trước khi đối soát; sổ giờ máy không tính thừa phút; mỗi lỗi có kiểm thử hồi quy hỏng với mã cũ | AI-TH |
 | Sửa P0 | Gắn bộ công cụ tại `/.crucible-bin`; phát hiện thêm liên kết mềm tuyệt đối của BusyBox cũng bị chiếm được, đổi sang liên kết cứng (bộ công cụ 1.2.0); script của exec đi qua stdin; giới hạn chuẩn hóa số JSON; chặn ghi tài khoản gốc; kiểm chứng trên gVisor của `cr-lab` | AI-TH |
 
 | Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |

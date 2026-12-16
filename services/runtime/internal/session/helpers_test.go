@@ -74,6 +74,31 @@ func newHarnessWith(t *testing.T, pg string, memory int64, mutate func(*session.
 	return &harness{t: t, store: st, drv: drv, svc: svc, clock: clk}
 }
 
+// newManualHarness dựng Service không chạy vòng Run: kiểm thử tự gọi Tick, RunQueue để điều khiển thứ tự xen kẽ.
+func newManualHarness(t *testing.T, pg string, memory int64) *harness {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, testenv.FreshDatabase(t, pg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv := fake.New(memory)
+	clk := &clock{}
+	svc := session.New(st, drv, slog.Default(), session.Options{
+		ProvisionTimeout: time.Minute, EventsSource: "/test", ImagePrefixes: []string{"img/"},
+		Costs: capacity.Costs{Overhead: 64 << 20}, Now: clk.now,
+	})
+	if err := svc.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc.RefreshMemory(ctx)
+	t.Cleanup(func() {
+		svc.Wait()
+		st.Close()
+	})
+	return &harness{t: t, store: st, drv: drv, svc: svc, clock: clk}
+}
+
 type req struct {
 	priority    api.Priority
 	quota       string

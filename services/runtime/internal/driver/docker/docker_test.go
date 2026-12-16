@@ -176,11 +176,17 @@ done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
 		}
 		time.Sleep(500 * time.Millisecond)
 		res := check(t, d, h, `sleep 2; test -f /khong-co`)
-		// Dừng vòng tấn công trước khi sang ca khác; lệnh dừng chạy bằng exec không có ống chung với vòng lặp.
-		stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
-			Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
-		if err != nil || stop.TimedOut {
-			t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+		// Dừng vòng tấn công trước khi sang ca khác. Vòng tấn công cũng chèn vào ống stdin của chính lệnh dừng (script đi
+		// qua stdin, bị chèn thì sai mã băm, thoát 125, không chạy), nên gửi lại tới khi lệnh dừng chạy xong với mã 0.
+		for i := 0; ; i++ {
+			stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
+				Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
+			if err == nil && !stop.TimedOut && stop.ExitCode == 0 {
+				break
+			}
+			if i == 20 {
+				t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+			}
 		}
 		if res.ExitCode == 0 {
 			t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
@@ -190,12 +196,14 @@ done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
 	t.Run("T7 nội dung lệnh kiểm tra không lộ qua /proc/<pid>/cmdline", func(t *testing.T) {
 		// Tiến trình nền của học viên đọc dòng lệnh của mọi tiến trình trong lúc lệnh kiểm tra chạy.
 		if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
-			Script: `(i=0; while [ $i -lt 200 ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; i=$((i+1)); sleep 0.01; done > /tmp/nghe-len.txt) >/dev/null 2>&1 &`}); err != nil {
+			Script: `rm -f /tmp/dung-nghe /tmp/nghe-xong; (while [ ! -e /tmp/dung-nghe ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; sleep 0.01; done > /tmp/nghe-len.txt; touch /tmp/nghe-xong) >/dev/null 2>&1 &`}); err != nil {
 			t.Fatal(err)
 		}
 		check(t, d, h, `sleep 1; [ "$(cat /etc/hostname)" = GIA-TRI-BI-MAT-42 ]; true`)
-		time.Sleep(2 * time.Second)
-		res := check(t, d, h, `wc -c < /tmp/nghe-len.txt; grep -c GIA-TRI-BI-MAT-42 /tmp/nghe-len.txt`)
+		// Dừng vòng nghe lén trước khi đếm, và dựng mẫu bằng printf (lệnh dựng sẵn của sh) để chuỗi cần tìm không nằm
+		// trong tham số dòng lệnh của grep: CI chậm thì vòng nghe lén còn chạy và đọc được chính tham số đó.
+		res := check(t, d, h, `touch /tmp/dung-nghe; while [ ! -e /tmp/nghe-xong ]; do sleep 0.1; done
+printf 'GIA-TRI-BI-%s\n' MAT-42 > /tmp/mau; wc -c < /tmp/nghe-len.txt; grep -c -f /tmp/mau /tmp/nghe-len.txt`)
 		if lines := strings.Fields(res.Stdout); len(lines) != 2 || lines[0] == "0" || lines[1] != "0" {
 			t.Fatalf("tiến trình nghe lén phải chạy và không thấy nội dung lệnh kiểm tra: %q", res.Stdout)
 		}

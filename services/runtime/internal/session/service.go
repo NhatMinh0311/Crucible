@@ -50,6 +50,8 @@ const (
 	checkMaxTimeout  = 15 * time.Second
 	sampleInterval   = 15 * time.Second
 	activityFlushGap = 30 * time.Second
+	// sampleCallTimeout là thời hạn của một lời gọi lấy mẫu bộ nhớ tới máy phiên.
+	sampleCallTimeout = 5 * time.Second
 )
 
 // Lỗi nghiệp vụ (CR-DOC-03 mục 3.4).
@@ -102,6 +104,7 @@ type Service struct {
 	memTotal atomic.Int64
 	ready    chan struct{}
 	readyOne sync.Once
+	sampling atomic.Bool
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc
@@ -322,6 +325,59 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 		default:
 			log.Error("dựng môi trường", "err", perr)
 		}
+		s.failProvision(id, detail)
+		cleanup()
+		s.Kick()
+		return
+	}
+
+	err = retry(func() error {
+		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
+			if sess.Phase != store.PhaseProvisioning {
+				return errSkip
+			}
+			ready := s.now()
+			expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
+			sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
+			_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
+				"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
+			})
+			return err
+		})
+		return err
+	})
+	if err != nil {
+		if !errors.Is(err, errSkip) {
+			// Không ghi được READY dù đã thử lại: chuyển FAILED để phiên không kẹt PROVISIONING, giữ chỗ và chặn
+			// học viên (review M1, SES-S2).
+			log.Error("ghi READY", "err", err)
+			s.failProvision(id, "Lỗi hệ thống khi ghi trạng thái phiên")
+			s.Kick()
+		}
+		cleanup()
+		return
+	}
+	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
+}
+
+// retry chạy fn tối đa ba lần, cách nhau 200 ms, 1 s; errSkip và lỗi nghiệp vụ không thử lại.
+func retry(fn func() error) error {
+	var err error
+	for i, wait := range []time.Duration{0, 200 * time.Millisecond, time.Second} {
+		if i > 0 {
+			time.Sleep(wait)
+		}
+		if err = fn(); err == nil || errors.Is(err, errSkip) {
+			return err
+		}
+	}
+	return err
+}
+
+// failProvision chuyển phiên đang PROVISIONING sang FAILED với lý do PROVISION_FAILED, ghi sổ giờ máy và sự kiện; thử
+// lại khi lỗi ghi CSDL. Tick dọn phiên còn kẹt nếu mọi lần thử đều lỗi.
+func (s *Service) failProvision(id uuid.UUID, detail string) {
+	err := retry(func() error {
 		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
 			if sess.Phase != store.PhaseProvisioning {
 				return errSkip
@@ -338,34 +394,11 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			})
 			return err
 		})
-		if err != nil && !errors.Is(err, errSkip) {
-			log.Error("ghi FAILED", "err", err)
-		}
-		cleanup()
-		s.Kick()
-		return
-	}
-
-	_, err = s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
-		if sess.Phase != store.PhaseProvisioning {
-			return errSkip
-		}
-		ready := s.now()
-		expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
-		sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
-		_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
-			"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
-		})
 		return err
 	})
-	if err != nil {
-		if !errors.Is(err, errSkip) {
-			log.Error("ghi READY", "err", err)
-		}
-		cleanup()
-		return
+	if err != nil && !errors.Is(err, errSkip) {
+		s.log.Error("ghi FAILED", "session", id, "err", err)
 	}
-	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
 }
 
 var errSkip = errors.New("bỏ qua: pha đã thay đổi")
@@ -454,16 +487,32 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, 
 
 // Terminate kết thúc phiên; phiên đã kết thúc trả trạng thái hiện tại (idempotent).
 func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndReason) (*store.Session, error) {
+	return s.terminateIf(ctx, id, reason, nil)
+}
+
+// terminateIf kết thúc phiên khi guard (xét trên dòng đã khóa) đúng; guard nil là luôn kết thúc. Vòng Tick dùng guard
+// để xét lại hết hạn, không hoạt động trên dữ liệu mới nhất: gia hạn hoặc hoạt động chen vào giữa lượt Tick không làm
+// phiên bị kết thúc nhầm (review M1, SES-S1).
+func (s *Service) terminateIf(ctx context.Context, id uuid.UUID, reason api.EndReason, guard func(*store.Session, time.Time) bool) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(tx pgx.Tx, sess *store.Session) error {
 		if !store.Active(sess.Phase) {
 			return errSkip
 		}
 		now := s.now()
+		if guard != nil && !guard(sess, now) {
+			return errSkip
+		}
 		r := string(reason)
-		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &now
+		// Phiên đã quá giờ hết hạn kết thúc tại giờ hết hạn, với mọi lý do (Tick xử lý trễ, đối soát sau khi runtime-api
+		// ngừng chạy, container chết sau giờ hết hạn), để sổ giờ máy không tính thừa (review M1, SES-M1).
+		end := now
+		if sess.ExpiresAt != nil && sess.ExpiresAt.Before(now) {
+			end = *sess.ExpiresAt
+		}
+		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &end
 		used := 0
 		if sess.ReadyAt != nil {
-			used = int(math.Ceil(now.Sub(*sess.ReadyAt).Minutes()))
+			used = int(math.Ceil(end.Sub(*sess.ReadyAt).Minutes()))
 		}
 		sess.UsedMinutes = &used
 		if reason == api.EndReasonOUTOFMEMORY {
@@ -472,7 +521,7 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 		if err := s.finish(ctx, tx, sess); err != nil {
 			return err
 		}
-		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": now, "usedMinutes": used, "labels": sess.Labels}
+		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": end, "usedMinutes": used, "labels": sess.Labels}
 		if sess.ReadyAt != nil {
 			data["resourceUsage"] = usage(sess)
 		}
@@ -508,6 +557,11 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 func (s *Service) Extend(ctx context.Context, id uuid.UUID, minutes int) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring {
+			return errNotActive
+		}
+		// Phiên đã quá giờ nhưng Tick chưa xử lý: gia hạn cộng vào giờ cũ vẫn ở quá khứ, phiên bị kết thúc và mất phút
+		// gia hạn (review M1).
+		if sess.ExpiresAt != nil && !s.now().Before(*sess.ExpiresAt) {
 			return errNotActive
 		}
 		if sess.Priority != string(api.PRACTICE) || sess.ExtensionMinutes+minutes > sess.MaxExtensionMinutes {

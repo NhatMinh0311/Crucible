@@ -468,12 +468,17 @@ func (d *Driver) MemoryUsage(ctx context.Context, handle string) (int64, error) 
 // Watch theo dõi sự kiện die và oom của container phiên; tự kết nối lại khi luồng sự kiện đứt.
 func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 	out := make(chan driver.Exit, 16)
+	// Kết nối lại luồng sự kiện từ thời điểm sự kiện cuối đã nhận, để container dừng trong lúc luồng đứt vẫn được báo
+	// (review M1, SES-S6). Mốc đầu lấy trước khi trả kênh (trước đối soát) và lùi 5 giây vì đồng hồ của máy phiên có thể
+	// lệch; sự kiện trùng được tầng phiên bỏ qua vì phiên đã kết thúc.
+	since := time.Now().Add(-5 * time.Second)
 	go func() {
 		defer close(out)
 		for ctx.Err() == nil {
 			f := make(client.Filters).Add("type", "container").Add("label", LabelManagedBy+"="+managedBy).
 				Add("event", string(events.ActionDie), string(events.ActionOOM))
-			res := d.cli.Events(ctx, client.EventsListOptions{Filters: f})
+			res := d.cli.Events(ctx, client.EventsListOptions{Filters: f,
+				Since: fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond())})
 		loop:
 			for {
 				select {
@@ -486,6 +491,9 @@ func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
 					}
 					break loop
 				case m := <-res.Messages:
+					if m.TimeNano > 0 {
+						since = time.Unix(0, m.TimeNano)
+					}
 					id, err := uuid.Parse(m.Actor.Attributes[LabelSession])
 					if err != nil || m.Actor.Attributes[LabelRole] != "" {
 						// Container phụ (bộ chuyển tiếp) dừng không phải môi trường của phiên dừng.

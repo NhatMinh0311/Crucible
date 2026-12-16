@@ -15,11 +15,14 @@ import (
 
 // Run nhận lại môi trường sau khởi động rồi chạy các tác vụ định kỳ cho tới khi ctx kết thúc (CR-MOD-M1 mục 10).
 func (s *Service) Run(ctx context.Context) error {
+	// Đăng ký nhận sự kiện container dừng trước khi đối soát: container chết giữa lúc đối soát liệt kê và lúc đăng ký
+	// thì sự kiện không bao giờ tới, phiên hiện READY với container đã chết (review M1, SES-S6). Sự kiện tới trong lúc
+	// đối soát chờ trong kênh và được xử lý sau.
+	exits := s.drv.Watch(ctx)
 	if err := s.Reconcile(ctx); err != nil {
 		return err
 	}
 	s.readyOne.Do(func() { close(s.ready) })
-	exits := s.drv.Watch(ctx)
 	s.RefreshMemory(ctx)
 	s.RunQueue(ctx)
 	timers := time.NewTicker(5 * time.Second)
@@ -58,7 +61,14 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-memory.C:
 			s.RefreshMemory(ctx)
 		case <-sample.C:
-			s.sampleMemory(ctx)
+			// Lấy mẫu gọi Docker Engine của máy phiên cho từng phiên; chạy ngoài vòng Run để không trễ hết hạn, hàng đợi
+			// và sự kiện container dừng (review M1, SES-S3). Lượt trước chưa xong thì bỏ lượt này.
+			if s.sampling.CompareAndSwap(false, true) {
+				s.wg.Go(func() {
+					defer s.sampling.Store(false)
+					s.sampleMemory(ctx)
+				})
+			}
 		case <-cleanup.C:
 			if err := s.store.Cleanup(ctx); err != nil {
 				s.log.Warn("dọn bảng", "err", err)
@@ -135,11 +145,17 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	now := s.now()
 	for _, sess := range active {
+		if sess.Phase == store.PhaseProvisioning {
+			s.failStuckProvision(sess, now)
+			continue
+		}
 		if sess.ExpiresAt == nil || (sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring) {
 			continue
 		}
 		if !now.Before(*sess.ExpiresAt) {
-			s.terminate(ctx, sess.ID, api.EndReasonEXPIRED)
+			s.terminateWhen(ctx, sess.ID, api.EndReasonEXPIRED, func(x *store.Session, now time.Time) bool {
+				return x.ExpiresAt != nil && !now.Before(*x.ExpiresAt)
+			})
 			continue
 		}
 		if !sess.ExpiringNotified && sess.ExpiresAt.Sub(now) <= expiringBefore {
@@ -152,7 +168,9 @@ func (s *Service) Tick(ctx context.Context) {
 		idleAt := last.Add(time.Duration(sess.IdleMinutes) * time.Minute)
 		switch {
 		case !now.Before(idleAt):
-			s.terminate(ctx, sess.ID, api.EndReasonIDLE)
+			s.terminateWhen(ctx, sess.ID, api.EndReasonIDLE, func(x *store.Session, now time.Time) bool {
+				return !now.Before(s.lastActivity(x).Add(time.Duration(x.IdleMinutes) * time.Minute))
+			})
 		case idleAt.Sub(now) <= idleWarnBefore && (sess.IdleWarnedAt == nil || sess.IdleWarnedAt.Before(last)):
 			s.updateActivity(ctx, sess.ID, last, &now)
 			s.notifier.Notify(sess.ID, map[string]any{"type": "warning", "code": "IDLE", "terminateAt": idleAt})
@@ -160,6 +178,23 @@ func (s *Service) Tick(ctx context.Context) {
 			s.updateActivity(ctx, sess.ID, last, nil)
 		}
 	}
+}
+
+// failStuckProvision chuyển FAILED phiên PROVISIONING không còn goroutine dựng và đã quá thời hạn dựng một phút: lần ghi
+// trạng thái cuối của goroutine dựng lỗi thì phiên kẹt mãi, giữ chỗ sức chứa và chặn học viên (review M1, SES-S2).
+func (s *Service) failStuckProvision(sess *store.Session, now time.Time) {
+	if sess.AdmittedAt == nil || now.Sub(*sess.AdmittedAt) < s.opts.ProvisionTimeout+time.Minute {
+		return
+	}
+	s.mu.Lock()
+	_, running := s.provisions[sess.ID]
+	s.mu.Unlock()
+	if running {
+		return
+	}
+	s.log.Warn("phiên kẹt PROVISIONING", "session", sess.ID)
+	s.failProvision(sess.ID, "Dựng môi trường không hoàn tất")
+	s.Kick()
 }
 
 func (s *Service) lastActivity(sess *store.Session) time.Time {
@@ -193,6 +228,10 @@ func (s *Service) markExpiring(ctx context.Context, id uuid.UUID) {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring || sess.ExpiringNotified {
 			return errSkip
 		}
+		// Xét lại trên dòng đã khóa: gia hạn chen vào sau khi Tick đọc danh sách thì không cảnh báo (SES-S1).
+		if sess.ExpiresAt == nil || sess.ExpiresAt.Sub(s.now()) > expiringBefore {
+			return errSkip
+		}
 		sess.Phase, sess.ExpiringNotified = store.PhaseExpiring, true
 		_, err := s.events.Write(ctx, tx, events.SessionExpiring, id.String(), map[string]any{
 			"sessionId": id, "expiresAt": sess.ExpiresAt, "labels": sess.Labels,
@@ -208,8 +247,8 @@ func (s *Service) markExpiring(ctx context.Context, id uuid.UUID) {
 	s.notifier.Notify(id, map[string]any{"type": "expiring", "expiresAt": sess.ExpiresAt})
 }
 
-func (s *Service) terminate(ctx context.Context, id uuid.UUID, reason api.EndReason) {
-	if _, err := s.Terminate(ctx, id, reason); err != nil {
+func (s *Service) terminateWhen(ctx context.Context, id uuid.UUID, reason api.EndReason, guard func(*store.Session, time.Time) bool) {
+	if _, err := s.terminateIf(ctx, id, reason, guard); err != nil {
 		s.log.Error("kết thúc phiên", "session", id, "reason", reason, "err", err)
 	}
 }
@@ -224,12 +263,15 @@ func (s *Service) sampleMemory(ctx context.Context) {
 		if sess.ContainerID == nil || (sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring) {
 			continue
 		}
-		used, err := s.drv.MemoryUsage(ctx, *sess.ContainerID)
+		callCtx, cancel := context.WithTimeout(ctx, sampleCallTimeout)
+		used, err := s.drv.MemoryUsage(callCtx, *sess.ContainerID)
+		cancel()
 		if err != nil || (sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes) {
 			continue
 		}
 		_, err = s.transition(ctx, sess.ID, func(_ pgx.Tx, sess *store.Session) error {
-			if sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
+			// Phiên đã kết thúc trong lúc lấy mẫu: không ghi, để số trong CSDL khớp resourceUsage của sự kiện kết thúc.
+			if !store.Active(sess.Phase) || sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
 				return errSkip
 			}
 			sess.MemoryPeakBytes = &used
