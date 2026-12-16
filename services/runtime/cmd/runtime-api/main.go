@@ -20,6 +20,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -85,15 +86,28 @@ func run(log *slog.Logger) error {
 		Costs:             capacity.Costs{Overhead: cfg.SandboxOverhead, Mirror: cfg.MirrorContainer != ""},
 		LabReservedMemory: cfg.LabReservedMemory,
 	})
+	// Ghi phiên (spec 009): bật khi có S3_ENDPOINT.
+	var recorder *recording.Recorder
+	var signer *recording.Signer
+	if cfg.S3Endpoint != "" {
+		objs, err := recording.NewS3(ctx, cfg.S3Endpoint, cfg.S3Bucket, cfg.S3AccessKey, cfg.S3SecretKey)
+		if err != nil {
+			return err
+		}
+		recorder = &recording.Recorder{Objects: objs, Store: st, Events: events.Writer{Source: cfg.EventsSource}, Log: log}
+		signer = &recording.Signer{Key: cfg.RecordingURLKey, BaseURL: cfg.PublicBaseURL}
+	} else {
+		log.Warn("S3_ENDPOINT trống: tắt ghi phiên (chỉ dành cho máy phát triển)")
+	}
 	term := &terminal.Handler{Store: st, Sessions: sessions, Driver: drv, Events: events.Writer{Source: cfg.EventsSource},
-		OriginPatterns: cfg.AllowedOrigins, Log: log}
+		OriginPatterns: cfg.AllowedOrigins, Log: log, Recorder: recorder}
 	sessions.SetNotifier(term)
 
 	quotas := &quota.Service{Store: st, Sessions: sessions}
 	reservations := &reservation.Service{Store: st, Sessions: sessions, Driver: drv, ImagePrefixes: cfg.ImagePrefixes,
 		AllowedCapabilities: cfg.AllowedCapabilities, Log: log}
 	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, Quotas: quotas, Reservations: reservations,
-		TerminalURL: cfg.TerminalPublicURL}, httpapi.Options{
+		TerminalURL: cfg.TerminalPublicURL, Recordings: recorder, Signer: signer}, httpapi.Options{
 		Authenticate: auth.Middleware(auth.NewVerifier(ctx, cfg.OIDCIssuer, cfg.OIDCJWKSURL, cfg.OIDCAudience)),
 		Terminal:     term,
 		Log:          log,
@@ -111,6 +125,25 @@ func run(log *slog.Logger) error {
 	wg.Go(func() { consumer.Run(bg) })
 	runErr := make(chan error, 1)
 	wg.Go(func() { runErr <- sessions.Run(bg) })
+	if recorder != nil {
+		// Tải phần đến hạn mỗi giây; dừng thì đẩy phần còn đệm (FR-003, FR-005).
+		wg.Go(func() { recorder.Run(bg) })
+		wg.Go(func() {
+			// Ghép bản ghi còn dở của lần chạy trước, rồi xóa bản ghi quá hạn mỗi giờ (FR-005, FR-010).
+			recorder.FinishPending(bg)
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for {
+				v := sessions.Settings(bg)
+				recorder.Expire(bg, v.RecordingExamRetentionDays, v.RecordingRetentionDays)
+				select {
+				case <-bg.Done():
+					return
+				case <-t.C:
+				}
+			}
+		})
+	}
 
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 2 * time.Minute}

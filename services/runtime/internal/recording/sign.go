@@ -28,7 +28,8 @@ var ErrBadSignature = errors.New("đường dẫn hết hạn hoặc chữ ký s
 
 func (s Signer) mac(id uuid.UUID, expires int64) string {
 	m := hmac.New(sha256.New, s.Key)
-	m.Write([]byte(id.String() + "." + strconv.FormatInt(expires, 10)))
+	// Nhãn mục đích tách miền nếu khóa được dùng lại cho chữ ký khác.
+	m.Write([]byte("recording.v1." + id.String() + "." + strconv.FormatInt(expires, 10)))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
@@ -41,7 +42,9 @@ func (s Signer) URL(id uuid.UUID, now time.Time) (string, time.Time) {
 
 // Verify kiểm tra chữ ký và thời hạn; so sánh thời gian hằng.
 func (s Signer) Verify(id uuid.UUID, expires int64, sig string, now time.Time) error {
-	if now.Unix() > expires || !hmac.Equal([]byte(sig), []byte(s.mac(id, expires))) {
+	// expires xa hơn thời hạn cấp (cộng 1 phút lệch đồng hồ) không thể do getRecording tạo.
+	if now.Unix() > expires || expires > now.Add(URLTTL+time.Minute).Unix() ||
+		!hmac.Equal([]byte(sig), []byte(s.mac(id, expires))) {
 		return ErrBadSignature
 	}
 	return nil
