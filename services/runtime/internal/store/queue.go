@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -79,4 +80,40 @@ func ListHoldingReservations(ctx context.Context, q Querier, now time.Time) ([]H
 		err := r.Scan(&h.Ref, &h.Profile, &h.Slots, &h.SlotCost, &h.StartsAt, &h.EndsAt)
 		return h, err
 	})
+}
+
+// CountActive đếm phiên chưa kết thúc theo pha, ưu tiên, mức tài nguyên (chỉ số crucible_sessions).
+func CountActive(ctx context.Context, q Querier) ([]ActiveCount, error) {
+	rows, err := q.Query(ctx, `SELECT phase, priority, profile, count(*) FROM sessions
+		WHERE phase IN ('PENDING', 'PROVISIONING', 'READY', 'EXPIRING') GROUP BY 1, 2, 3`)
+	if err != nil {
+		return nil, fmt.Errorf("đếm phiên: %w", err)
+	}
+	defer rows.Close()
+	var out []ActiveCount
+	for rows.Next() {
+		var c ActiveCount
+		if err := rows.Scan(&c.Phase, &c.Priority, &c.Profile, &c.Count); err != nil {
+			return nil, fmt.Errorf("đếm phiên: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ActiveCount là một dòng của CountActive.
+type ActiveCount struct {
+	Phase, Priority, Profile string
+	Count                    int
+}
+
+// OutboxLag trả tuổi (giây) của sự kiện chưa gửi lâu nhất; 0 khi outbox trống.
+func OutboxLag(ctx context.Context, q Querier) (float64, error) {
+	var lag float64
+	err := q.QueryRow(ctx, `SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::float8
+		FROM crucible_outbox WHERE sent_at IS NULL`).Scan(&lag)
+	if err != nil {
+		return 0, fmt.Errorf("đọc độ trễ outbox: %w", err)
+	}
+	return lag, nil
 }

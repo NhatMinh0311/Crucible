@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
@@ -168,6 +169,7 @@ func (c *Consumer) deliver(ctx context.Context, ch *amqp.Channel, d amqp.Deliver
 		c.Log.ErrorContext(ctx, "chuyển sự kiện vào DLQ", "queue", c.Queue, "type", d.Type, "messageId", d.MessageId,
 			"attempts", attempt+1, "err", err)
 		_ = d.Nack(false, false)
+		metrics.DeadLettered.WithLabelValues(c.Queue).Inc()
 		return
 	}
 	c.Log.WarnContext(ctx, "xử lý sự kiện lỗi, sẽ thử lại", "type", d.Type, "messageId", d.MessageId, "attempt", attempt+1, "err", err)

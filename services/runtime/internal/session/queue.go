@@ -28,6 +28,7 @@ func (s *Service) Kick() {
 // RefreshMemory đọc lại bộ nhớ của máy phiên; lỗi thì giữ giá trị trước (spec 006 mục 6).
 func (s *Service) RefreshMemory(ctx context.Context) {
 	total, err := s.drv.MemoryTotal(ctx)
+	s.labUp.Store(err == nil)
 	if err != nil {
 		s.log.Warn("đọc bộ nhớ của máy phiên", "err", err)
 		return

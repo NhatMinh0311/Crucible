@@ -6,6 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 )
 
 // CR-DOC-03 mục 3.4: thân yêu cầu vượt 1 MiB trả 413 PAYLOAD_TOO_LARGE với mọi Content-Type; body lỗi có traceId
@@ -45,5 +49,18 @@ func TestPayloadTooLargeAndTraceID(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	if rec.Code != http.StatusNotFound || len(body.TraceID) != 32 {
 		t.Errorf("404: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// spec 011 FR-003: chỉ số yêu cầu API mang operationId của hợp đồng, không mang đường dẫn có mã phiên.
+func TestMetricsOperation(t *testing.T) {
+	h, err := NewHandler(Unimplemented{}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("GetSession", "501"))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/sessions/6f1c1c1e-1111-4a4a-8b8b-000000000001", nil))
+	if got := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("GetSession", "501")) - before; got != 1 {
+		t.Errorf("crucible_http_requests_total{operation=GetSession,code=501} tăng %v", got)
 	}
 }

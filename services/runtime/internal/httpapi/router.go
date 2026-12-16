@@ -16,6 +16,7 @@ import (
 	middleware "github.com/oapi-codegen/nethttp-middleware"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
@@ -72,7 +73,7 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 		problem.Write(w, r, err)
 	}
 	apiHandler := api.HandlerWithOptions(
-		api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
+		api.NewStrictHandlerWithOptions(server, []api.StrictMiddlewareFunc{operation}, api.StrictHTTPServerOptions{
 			RequestErrorHandlerFunc:  badRequest,
 			ResponseErrorHandlerFunc: writeErr,
 		}),
@@ -95,7 +96,15 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 	// Tải bản ghi theo đường dẫn có chữ ký: qua bộ kiểm tra yêu cầu nhưng không qua xác thực bằng token (spec 009 FR-007).
 	mux.Handle("GET /v1/recordings/{sessionId}", normalizeJSON(validate(apiHandler)))
 	mux.Handle("/", protected)
-	return trace.Middleware(mux), nil
+	return trace.Middleware(metrics.HTTP(mux)), nil
+}
+
+// operation ghi operationId của hợp đồng cho chỉ số crucible_http_requests_total.
+func operation(f api.StrictHandlerFunc, operationID string) api.StrictHandlerFunc {
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
+		metrics.SetOperation(ctx, operationID)
+		return f(ctx, w, r, req)
+	}
 }
 
 // badRequest trả 413 khi thân yêu cầu vượt giới hạn, 400 VALIDATION_FAILED với lỗi đọc yêu cầu khác.

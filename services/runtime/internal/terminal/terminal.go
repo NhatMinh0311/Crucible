@@ -21,7 +21,11 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+<<<<<<< HEAD
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
+=======
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
+>>>>>>> e3477b9 (runtime-api: chỉ số phiên, sức chứa, lệnh, terminal, HTTP (spec 011))
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
@@ -284,6 +288,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go h.keepAlive(ctx, c, cancel)
+	conns := metrics.TerminalConnections.WithLabelValues(ticket.Mode)
+	conns.Inc()
+	defer conns.Dec()
 	if ticket.Mode == string(api.VIEW) {
 		h.serveViewer(ctx, sess.ID, c)
 		return

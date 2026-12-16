@@ -28,6 +28,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -102,6 +103,8 @@ type Service struct {
 	settings settings.Source
 	kick     chan struct{}
 	memTotal atomic.Int64
+	// labUp: lần đọc bộ nhớ gần nhất của máy phiên thành công (crucible_lab_up).
+	labUp    atomic.Bool
 	ready    chan struct{}
 	readyOne sync.Once
 	sampling atomic.Bool
@@ -326,6 +329,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 	}
 	start := s.now()
 	handle, perr := s.drv.Provision(ctx, spec)
+	provisioned := s.now()
 
 	cleanup := func() {
 		if handle != "" {
@@ -382,6 +386,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 		cleanup()
 		return
 	}
+	metrics.SessionReady.WithLabelValues(sess.Priority).Observe(provisioned.Sub(admittedAt(sess, start)).Seconds())
 	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
 }
 
@@ -650,7 +655,11 @@ func (s *Service) Exec(ctx context.Context, id uuid.UUID, req api.ExecRequest) (
 		delete(s.busy, id)
 		s.mu.Unlock()
 	}()
-	return s.drv.Exec(ctx, *sess.ContainerID, driver.ExecSpec{Purpose: string(req.Purpose), Script: req.Script, Timeout: timeout})
+	start := time.Now()
+	res, err := s.drv.Exec(ctx, *sess.ContainerID, driver.ExecSpec{Purpose: string(req.Purpose), Script: req.Script, Timeout: timeout})
+	metrics.ExecDuration.WithLabelValues(string(req.Purpose), metrics.ExecResult(res.ExitCode, res.TimedOut, err)).
+		Observe(time.Since(start).Seconds())
+	return res, err
 }
 
 // IssueTicket cấp vé terminal cho phiên đang chạy (BR-M1.13); vé chỉ trả về một lần, CSDL lưu mã băm.

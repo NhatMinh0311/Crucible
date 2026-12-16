@@ -174,3 +174,18 @@ func ended(r capacity.Reservation) capacity.Reservation {
 	r.HoldFrom, r.HoldTo = t0.Add(-2*time.Hour), t0.Add(-time.Minute)
 	return r
 }
+
+// spec 011 FR-002: bộ nhớ đặt trước đang giữ chỉ tính phần chưa có phiên dùng, và chỉ trong khung giữ chỗ.
+func TestUsage(t *testing.T) {
+	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	st := capacity.State{Now: now,
+		Active: []capacity.Active{{Bytes: slot}, {Bytes: slot, Reserved: true, ReservationID: "r1"}},
+		Reservations: []capacity.Reservation{
+			{ID: "r1", Slots: 3, SlotCost: slot, HoldFrom: now.Add(-time.Minute), HoldTo: now.Add(time.Hour)},
+			{ID: "r2", Slots: 5, SlotCost: slot, HoldFrom: now.Add(time.Minute), HoldTo: now.Add(time.Hour)},
+		}}
+	used, reserved := st.Usage()
+	if used != 2*slot || reserved != 2*slot {
+		t.Errorf("Usage = %d, %d; mong đợi %d, %d", used, reserved, 2*slot, 2*slot)
+	}
+}
