@@ -15,10 +15,13 @@ func TestParseSSHHost(t *testing.T) {
 		want []string
 	}{
 		{"ssh://crucible@cr-lab", []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10",
 			"--", "crucible@cr-lab", "docker", "system", "dial-stdio"}},
 		{"ssh://crucible@10.77.0.20:2222", []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10",
 			"-p", "2222", "--", "crucible@10.77.0.20", "docker", "system", "dial-stdio"}},
 		{"ssh://cr-lab", []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10",
 			"--", "cr-lab", "docker", "system", "dial-stdio"}},
 	}
 	for _, c := range cases {

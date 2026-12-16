@@ -51,7 +51,10 @@ func parseSSHHost(raw string) (sshTarget, error) {
 
 // args là tham số của ssh. BatchMode không hỏi mật khẩu; StrictHostKeyChecking từ chối máy có khóa lạ (CR-DOC-04 mục 3.4).
 func (t sshTarget) args() []string {
-	a := []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"}
+	// ServerAlive phát hiện kết nối chết sau khoảng 45 giây thay vì chờ TCP hết hạn (15–30 phút), để lời gọi tới máy
+	// phiên không treo vòng xử lý của runtime-api khi mất mạng (review M1). ConnectTimeout giới hạn lúc bắt tay.
+	a := []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10"}
 	if t.port != "" {
 		a = append(a, "-p", t.port)
 	}
