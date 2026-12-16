@@ -59,7 +59,10 @@ func (s *S3) ensureBucket(ctx context.Context) error {
 	}
 	if !ok {
 		if err := s.c.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
-			return fmt.Errorf("tạo bucket %s: %w", s.bucket, err)
+			// Lượt khác vừa tạo bucket: không phải lỗi.
+			if code := minio.ToErrorResponse(err).Code; code != "BucketAlreadyOwnedByYou" && code != "BucketAlreadyExists" {
+				return fmt.Errorf("tạo bucket %s: %w", s.bucket, err)
+			}
 		}
 	}
 	s.ready.Store(true)

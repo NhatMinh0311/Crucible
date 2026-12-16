@@ -60,7 +60,21 @@ type Recorder struct {
 	total atomic.Int64
 	// base là ctx của Run, dùng cho lần tải kích ngay khi đệm của một phiên đạt FlushSize.
 	base atomic.Pointer[context.Context]
+	// uploads giới hạn số lượt tải kích ngay chạy cùng lúc; bg chờ chúng khi dừng.
+	uploads     chan struct{}
+	uploadsOnce sync.Once
+	bg          sync.WaitGroup
+	// lastOK là thời điểm (UnixNano) gần nhất có phần tải lên thành công: kho đã hồi phục thì phiên đang chờ thử lại
+	// được tải ngay thay vì chờ hết khoảng chờ cũ.
+	lastOK atomic.Int64
 }
+
+// MaxRecording là dung lượng đầu ra tối đa ghi cho một phiên. Vượt thì ngừng ghi đầu ra (ghi một dòng báo) nhưng vẫn ghi
+// đầu vào và đổi kích thước, để in tràn không tắt được việc ghi phím gõ của phiên thi (review lần năm PR #81).
+const MaxRecording = 256 << 20
+
+// recordingCap là MaxRecording; kiểm thử đặt giá trị nhỏ hơn.
+var recordingCap int64 = MaxRecording
 
 // eventOverhead là chi phí bộ nhớ cố định của một sự kiện ngoài nội dung (header slice, mảng nền, phần dư khi cấp phát),
 // tính vào trần đệm để trần phản ánh bộ nhớ thật khi sự kiện nhỏ (review lần bốn PR #81).
@@ -97,6 +111,13 @@ type rec struct {
 	total   *atomic.Int64
 	retryAt time.Time
 	wait    time.Duration
+	// failedAt: lần tải lỗi gần nhất; stalled: một lần ghìm tốc độ đã chờ hết thời hạn mà đệm không giảm (kho treo), không
+	// ghìm nữa cho tới khi tải thành công.
+	failedAt time.Time
+	stalled  bool
+	// written: số byte đầu ra đã ghi; capped: đã vượt MaxRecording.
+	written int64
+	capped  bool
 }
 
 // grow cộng delta byte vào đệm của phiên và tổng; gọi khi giữ x.mu.
@@ -232,44 +253,79 @@ func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
 	}
 	x.mu.Lock()
 	// Ghìm tốc độ: kho khỏe mà đệm đã quá nửa trần thì chờ lượt tải (tối đa backpressureWait) thay vì bỏ đầu ra; phiên
-	// in tràn chậm lại theo tốc độ tải. Kho đang lỗi (đang chờ thử lại) thì không chờ, add bỏ phần cũ nhất (FR-003).
-	if base := r.base.Load(); base != nil {
+	// in tràn chậm lại theo tốc độ tải. Kho đang lỗi, đang chờ thử lại, hoặc một lần chờ trước đã hết hạn mà đệm không
+	// giảm (kho treo) thì không chờ; add bỏ phần cũ nhất (FR-003, review lần năm PR #81).
+	if r.base.Load() != nil && x.size >= MaxBuffer/2 && r.healthy(x) {
 		deadline := time.Now().Add(backpressureWait)
-		for x.size >= MaxBuffer/2 && !r.now().Before(x.retryAt) && time.Now().Before(deadline) {
+		for x.size >= MaxBuffer/2 && r.healthy(x) && time.Now().Before(deadline) {
 			if !x.flushing {
-				go func() {
-					if err := r.flush(*base, x, true); err != nil {
-						r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
-					}
-				}()
+				x.mu.Unlock()
+				r.spawn(x, true)
+				x.mu.Lock()
 			}
 			x.mu.Unlock()
 			time.Sleep(2 * time.Millisecond)
 			x.mu.Lock()
 		}
+		if x.size >= MaxBuffer/2 {
+			x.stalled = true
+		}
 	}
 	fn(x, r.now())
 	// Đệm đạt 64 KB thì tải ngay cho riêng phiên này, không chờ nhịp mỗi giây của Run: phiên in hơn 1 MB trong một giây
 	// từng mất đầu ra dù kho khỏe (review lần bốn PR #81, FR-003).
-	kick := x.size >= FlushSize && !x.flushing && !r.now().Before(x.retryAt)
+	kick := x.size >= FlushSize && !x.flushing && r.healthy(x)
 	x.mu.Unlock()
 	if kick {
-		if base := r.base.Load(); base != nil {
-			go func() {
-				if err := r.flush(*base, x, false); err != nil {
-					r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
-				}
-			}()
-		}
+		r.spawn(x, false)
 	}
 	if r.total.Load() > TotalBuffer {
 		r.shrink()
 	}
 }
 
-// Output ghi đầu ra của terminal (sự kiện "o").
+// healthy cho biết được tải hoặc ghìm tốc độ cho phiên: không treo, và đã hết thời gian chờ thử lại hoặc kho đã có phần
+// tải thành công sau lần lỗi của phiên. Gọi khi giữ x.mu.
+func (r *Recorder) healthy(x *rec) bool {
+	if x.stalled {
+		return false
+	}
+	return !r.now().Before(x.retryAt) || r.lastOK.Load() > x.failedAt.UnixNano()
+}
+
+// spawn chạy một lượt tải nền cho phiên, tối đa 8 lượt cùng lúc; đầy thì bỏ (nhịp mỗi giây của Run tải sau).
+func (r *Recorder) spawn(x *rec, force bool) {
+	base := r.base.Load()
+	if base == nil {
+		return
+	}
+	r.uploadsOnce.Do(func() { r.uploads = make(chan struct{}, 8) })
+	select {
+	case r.uploads <- struct{}{}:
+	default:
+		return
+	}
+	r.bg.Go(func() {
+		defer func() { <-r.uploads }()
+		if err := r.flush(*base, x, force); err != nil {
+			r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
+		}
+	})
+}
+
+// Output ghi đầu ra của terminal (sự kiện "o"), tối đa MaxRecording byte mỗi phiên.
 func (r *Recorder) Output(id uuid.UUID, p []byte) {
 	r.record(id, func(x *rec, at time.Time) {
+		if x.capped {
+			return
+		}
+		if x.written+int64(len(p)) > recordingCap {
+			x.capped = true
+			x.add(at, "o", "\r\n[crucible: bản ghi đạt giới hạn 256 MiB, đầu ra sau đây không được ghi]\r\n")
+			r.Log.Warn("bản ghi phiên đạt giới hạn dung lượng", "session", x.id)
+			return
+		}
+		x.written += int64(len(p))
 		if s := x.utf8Text(p); s != "" {
 			x.add(at, "o", s)
 		}
@@ -327,8 +383,9 @@ func castKey(id uuid.UUID) string        { return "recordings/" + id.String() + 
 func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	x.mu.Lock()
 	due := x.size >= FlushSize || (len(x.events) > 0 && r.now().Sub(x.oldest) >= FlushAge)
-	// Sau lần tải lỗi chờ tăng dần (2 giây tới 30 giây) thay vì dựng lại phần mỗi giây; force (ghép, dừng) vẫn thử ngay.
-	if !force && r.now().Before(x.retryAt) {
+	// Sau lần tải lỗi chờ tăng dần (2 giây tới 30 giây) thay vì dựng lại phần mỗi giây, trừ khi kho đã có phần tải thành
+	// công sau lần lỗi đó; force (ghép, dừng) vẫn thử ngay.
+	if !force && r.now().Before(x.retryAt) && r.lastOK.Load() <= x.failedAt.UnixNano() {
 		due = false
 	}
 	if x.flushing || (!due && !force) || (len(x.events) == 0 && x.parts > 0) {
@@ -369,9 +426,11 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	if err != nil {
 		x.wait = min(max(2*x.wait, 2*time.Second), 30*time.Second)
 		x.retryAt = r.now().Add(x.wait)
+		x.failedAt = r.now()
 		return fmt.Errorf("tải phần %d của bản ghi: %w", part, err)
 	}
-	x.wait, x.retryAt = 0, time.Time{}
+	x.wait, x.retryAt, x.stalled = 0, time.Time{}, false
+	r.lastOK.Store(r.now().UnixNano())
 	x.parts = part + 1
 	// Sự kiện mới đến trong lúc tải nằm sau phần đã tải. Sự kiện bị bỏ khỏi đầu hàng đợi trong lúc tải thuộc phần đã tải,
 	// nên chỉ còn n - inFlight sự kiện của phần đó trong hàng đợi (review PR #81: từng xóa nhầm sự kiện mới).
@@ -395,8 +454,15 @@ func (r *Recorder) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			// 8 giây: cộng với 12 giây dừng máy chủ HTTP vẫn trong stop_grace_period 25 giây của compose.
-			fctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			// Chờ các lượt tải nền đang dở (bị hủy cùng ctx) tối đa 2 giây để lượt đẩy cuối không bỏ qua phiên đang tải.
+			waited := make(chan struct{})
+			go func() { r.bg.Wait(); close(waited) }()
+			select {
+			case <-waited:
+			case <-time.After(2 * time.Second):
+			}
+			// 6 giây: cộng 2 giây chờ và 12 giây dừng máy chủ HTTP vẫn trong stop_grace_period 25 giây của compose.
+			fctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 			r.flushAll(fctx, true)
 			cancel()
 			return

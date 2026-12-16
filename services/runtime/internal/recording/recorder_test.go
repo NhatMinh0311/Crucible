@@ -273,6 +273,90 @@ func TestRecorder(t *testing.T) {
 		}
 	})
 
+	t.Run("FR-003 kho treo: chỉ một lần đầu ra chờ, terminal không trễ mỗi lần", func(t *testing.T) {
+		// Review lần năm PR #81: lượt tải treo chưa báo lỗi nên kho vẫn bị coi là khỏe, mỗi lần đầu ra chờ 2 giây.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		clk.t.Store(time.Now().UnixNano())
+		r := newRecorder(t, st, objs, clk)
+		block := make(chan struct{})
+		objs.SetBlock(block)
+		defer func() { objs.SetBlock(nil); close(block) }()
+		rctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go r.Run(rctx)
+		for r.base.Load() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		id := newSession(t, st, "EXAM")
+		r.Output(id, bytes.Repeat([]byte("a"), MaxBuffer/2+1))
+		var slow int
+		for range 20 {
+			start := time.Now()
+			r.Output(id, []byte("phim"))
+			if time.Since(start) > 500*time.Millisecond {
+				slow++
+			}
+		}
+		if slow > 1 {
+			t.Errorf("%d lần đầu ra chờ khi kho treo, mong đợi tối đa 1", slow)
+		}
+	})
+
+	t.Run("FR-003 kho hồi phục: phiên đang chờ thử lại được tải ngay", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		a, b := newSession(t, st, "PRACTICE"), newSession(t, st, "PRACTICE")
+		objs.SetFail(true)
+		r.Output(a, bytes.Repeat([]byte("a"), FlushSize))
+		r.flushAll(ctx, false) // a lỗi, chờ thử lại 2 giây
+		clk.advance(100 * time.Millisecond)
+		objs.SetFail(false)
+		r.Output(b, bytes.Repeat([]byte("b"), FlushSize))
+		r.flushAll(ctx, false) // b tải thành công, rồi a được tải ngay dù chưa hết thời gian chờ
+		r.flushAll(ctx, false)
+		if keys, _ := objs.List(ctx, "recordings/"+a.String()+"/"); len(keys) == 0 {
+			t.Error("phiên chờ thử lại không được tải sau khi kho hồi phục")
+		}
+	})
+
+	t.Run("trần dung lượng bản ghi: ngừng ghi đầu ra, vẫn ghi phím gõ", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		old := recordingCap
+		recordingCap = 100 << 10
+		defer func() { recordingCap = old }()
+		id := newSession(t, st, "EXAM")
+		for range 10 {
+			r.Output(id, bytes.Repeat([]byte("y"), 32<<10))
+		}
+		r.Input(id, []byte("cat /etc/shadow\r"))
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		cast := objs.Bytes(castKey(id))
+		if n := bytes.Count(cast, []byte("y")); n > 100<<10 {
+			t.Errorf("ghi %d byte đầu ra, vượt trần", n)
+		}
+		if !bytes.Contains(cast, []byte("giới hạn 256 MiB")) || !bytes.Contains(cast, []byte("cat /etc/shadow")) {
+			t.Errorf("thiếu dòng báo hoặc phím gõ sau khi vượt trần")
+		}
+	})
+
+	t.Run("FR-003 trần đệm tính cả chi phí cố định của mỗi sự kiện", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		r.Output(id, []byte("k"))
+		before := r.total.Load()
+		for range 100 {
+			r.Output(id, []byte("k"))
+		}
+		if per := (r.total.Load() - before) / 100; per < eventOverhead {
+			t.Errorf("mỗi sự kiện 1 byte chỉ tính %d byte vào đệm", per)
+		}
+	})
+
 	t.Run("FR-005 khởi động lại tiếp tục số thứ tự, ghép bản ghi chưa ghép", func(t *testing.T) {
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r1 := newRecorder(t, st, objs, clk)
