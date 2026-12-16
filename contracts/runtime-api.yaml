@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.2.0
+  version: 1.2.1
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -183,7 +183,8 @@ paths:
       summary: Chạy lệnh kiểm tra hoặc script khôi phục trong phiên
       description: |
         Chỉ tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2). Với `purpose = CHECK`, script chạy bằng
-        `/opt/crucible/bin/sh`, `PATH=/opt/crucible/bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
+        `/.crucible-bin/sh`, `PATH=/.crucible-bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
+        Script gọi công cụ bằng tên qua `PATH`, không dùng đường dẫn tuyệt đối `/opt/crucible/bin`.
 
         Script phải in xong kết luận trước khi tiến trình chính của nó thoát và không để lại tiến trình nền giữ đầu ra;
         quy định và lý do tại CR-DOC-03 mục 7.
