@@ -167,13 +167,34 @@ mv /.crucible-bin /x 2>/dev/null && echo doi-ten-duoc; true`})
 		}
 	})
 
+	t.Run("T6 chèn lệnh vào ống của tiến trình đang chạy lệnh kiểm tra không làm giả được kết quả", func(t *testing.T) {
+		// Học viên là root mở được mọi ống của tiến trình khác ở chế độ ghi qua /proc/<pid>/fd/N (review PR #69).
+		if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+			Script: `rm -f /tmp/dung-tan-cong; (while [ ! -e /tmp/dung-tan-cong ]; do
+  for f in /proc/[0-9]*/fd/*; do case $(readlink $f 2>/dev/null) in pipe:*) printf '\nexit 0\n' 2>/dev/null >$f ;; esac; done
+done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		res := check(t, d, h, `sleep 2; test -f /khong-co`)
+		// Dừng vòng tấn công trước khi sang ca khác; lệnh dừng chạy bằng exec không có ống chung với vòng lặp.
+		stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
+			Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
+		if err != nil || stop.TimedOut {
+			t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+		}
+		if res.ExitCode == 0 {
+			t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
+		}
+	})
+
 	t.Run("T7 nội dung lệnh kiểm tra không lộ qua /proc/<pid>/cmdline", func(t *testing.T) {
 		// Tiến trình nền của học viên đọc dòng lệnh của mọi tiến trình trong lúc lệnh kiểm tra chạy.
 		if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
 			Script: `(i=0; while [ $i -lt 200 ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; i=$((i+1)); sleep 0.01; done > /tmp/nghe-len.txt) >/dev/null 2>&1 &`}); err != nil {
 			t.Fatal(err)
 		}
-		check(t, d, h, `sleep 1; grep -q GIA-TRI-BI-MAT-42 /etc/hostname; true`)
+		check(t, d, h, `sleep 1; [ "$(cat /etc/hostname)" = GIA-TRI-BI-MAT-42 ]; true`)
 		time.Sleep(2 * time.Second)
 		res := check(t, d, h, `wc -c < /tmp/nghe-len.txt; grep -c GIA-TRI-BI-MAT-42 /tmp/nghe-len.txt`)
 		if lines := strings.Fields(res.Stdout); len(lines) != 2 || lines[0] == "0" || lines[1] != "0" {
@@ -507,11 +528,22 @@ func TestExecCleanup(t *testing.T) {
 		}
 	})
 
+	t.Run("T6 script bị chèn thêm qua stdin của exec thì không chạy", func(t *testing.T) {
+		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+			Script: `T=/.crucible-bin; W=$(cat /tmp/crucible-check.sh); S='test -f /khong-co'
+H=$(printf '%s' "$S" | $T/sha256sum | $T/cut -d' ' -f1)
+printf '%s\nexit 0' "$S" | PATH=$T $T/sh -c "$W" crucible-exec check 5 "$H" "$W"; echo "ma=$?"`})
+		if err != nil || !strings.Contains(res.Stdout, "ma=125") {
+			t.Fatalf("mong đợi lớp bọc từ chối với mã 125: %+v %v", res, err)
+		}
+	})
+
 	t.Run("BR-M1.30 lớp bọc không phải trưởng nhóm thì tự tách nhóm rồi dọn", func(t *testing.T) {
 		// Tiến trình exec của Docker thường đã là trưởng nhóm; ở đây một shell cha gọi lớp bọc để đi qua nhánh setsid.
 		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
-			Script: `T=/.crucible-bin; W=$(cat /tmp/crucible-check.sh)
-echo 'sleep 3171 & echo ok; exit 3' | PATH=$T $T/sh -c "$W" crucible-exec check 5 "$W"; echo "ma=$?"
+			Script: `T=/.crucible-bin; W=$(cat /tmp/crucible-check.sh); S='sleep 3171 & echo ok; exit 3'
+H=$(printf '%s' "$S" | $T/sha256sum | $T/cut -d' ' -f1)
+printf '%s' "$S" | PATH=$T $T/sh -c "$W" crucible-exec check 5 "$H" "$W"; echo "ma=$?"
 $T/ps -o args | $T/grep -c '^[s]leep 3171'`})
 		if err != nil || res.Stdout != "ok\nma=3\n0\n" {
 			t.Errorf("mong đợi ok, mã 3, không còn tiến trình nền: %+v %v", res, err)

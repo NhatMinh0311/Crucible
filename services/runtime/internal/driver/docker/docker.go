@@ -296,7 +296,8 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		}
 	}
 	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout)), nil, "/root", spec.SetupTimeout, scriptInput(spec.Setup))
+		setup := saltScript(spec.Setup)
+		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout), setup), nil, "/root", spec.SetupTimeout, scriptInput(setup))
 		if err != nil {
 			return handle, err
 		}
@@ -322,9 +323,11 @@ func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).
 func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (driver.ExecResult, error) {
 	if e.Purpose == driver.PurposeCheck {
-		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout)), nil, "/", e.Timeout, scriptInput(e.Script))
+		script := saltScript(e.Script)
+		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout), script), nil, "/", e.Timeout, scriptInput(script))
 	}
-	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout)), nil, "/root", e.Timeout, scriptInput(e.Script))
+	script := saltScript(e.Script)
+	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout), script), nil, "/root", e.Timeout, scriptInput(script))
 }
 
 func timeoutSeconds(timeout time.Duration) int {
