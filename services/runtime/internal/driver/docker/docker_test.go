@@ -818,6 +818,47 @@ func TestMirrorNetwork(t *testing.T) {
 		}
 	})
 
+	t.Run("BR-M1.12 bộ chuyển tiếp và mạng mồ côi được liệt kê để đối soát xóa", func(t *testing.T) {
+		// Review M1, P2: container phiên không còn (lần xóa trước lỗi giữa chừng) thì bộ chuyển tiếp, mạng riêng ở lại
+		// mãi vì List chỉ trả container phiên.
+		idC := uuid.New()
+		hC, err := provision(t, d, func(s *driver.Spec) { s.SessionID, s.Network = idC, "mirror" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("docker", "rm", "-f", hC).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		orphanNet := "crucible-net-" + uuid.NewString()
+		if out, err := exec.Command("docker", "network", "create", "--internal", "--label", docker.LabelManagedBy+"=runtime-api",
+			"--label", docker.LabelSession+"="+strings.TrimPrefix(orphanNet, "crucible-net-"), orphanNet).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", orphanNet).Run() })
+		list, err := d.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, in := range list {
+			if in.SessionID == idC || in.Handle == "network:"+orphanNet {
+				n++
+				if err := d.Destroy(context.Background(), in.Handle); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if n != 2 {
+			t.Fatalf("mong đợi 2 tài nguyên mồ côi, List trả %d", n)
+		}
+		if networkExists("crucible-net-"+idC.String()) || networkExists(orphanNet) {
+			t.Error("mạng mồ côi còn sau Destroy")
+		}
+		if exec.Command("docker", "inspect", "crucible-mirror-fwd-"+idC.String()).Run() == nil {
+			t.Error("bộ chuyển tiếp mồ côi còn sau Destroy")
+		}
+	})
+
 	t.Run("FR-009 thiếu máy chủ gói thì dựng thất bại và không để lại mạng", func(t *testing.T) {
 		dm := newDriverWith(t, docker.Options{MirrorContainer: "crucible-khong-co-mirror", MirrorNetwork: mirrorNet})
 		id := uuid.New()

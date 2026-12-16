@@ -493,12 +493,20 @@ func (s *stream) Resize(ctx context.Context, cols, rows uint) error {
 }
 
 // Destroy xóa container, bộ chuyển tiếp và mạng riêng của phiên (nếu có); container không còn thì bỏ qua.
+// orphanNetworkPrefix đánh dấu handle của mạng phiên mồ côi (không còn container nào) do List trả về.
+const orphanNetworkPrefix = "network:"
+
 func (d *Driver) Destroy(ctx context.Context, handle string) error {
-	var sessionID uuid.UUID
-	if d.opts.MirrorContainer != "" {
-		if insp, err := d.cli.ContainerInspect(ctx, handle, client.ContainerInspectOptions{}); err == nil && insp.Container.Config != nil {
-			sessionID, _ = uuid.Parse(insp.Container.Config.Labels[LabelSession])
+	if name, ok := strings.CutPrefix(handle, orphanNetworkPrefix); ok {
+		if _, err := d.cli.NetworkRemove(ctx, name, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+			return fmt.Errorf("xóa mạng %s: %w", name, err)
 		}
+		return nil
+	}
+	// Đọc mã phiên để dọn bộ chuyển tiếp, mạng riêng kể cả khi cấu hình máy chủ gói đã bị bỏ sau khi phiên được dựng.
+	var sessionID uuid.UUID
+	if insp, err := d.cli.ContainerInspect(ctx, handle, client.ContainerInspectOptions{}); err == nil && insp.Container.Config != nil {
+		sessionID, _ = uuid.Parse(insp.Container.Config.Labels[LabelSession])
 	}
 	_, err := d.cli.ContainerRemove(ctx, handle, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil && !cerrdefs.IsNotFound(err) {
@@ -590,10 +598,42 @@ func (d *Driver) List(ctx context.Context) ([]driver.Instance, error) {
 		return nil, fmt.Errorf("liệt kê container: %w", err)
 	}
 	var out []driver.Instance
+	// Bộ chuyển tiếp, mạng riêng của phiên được xóa cùng container phiên qua Destroy. Khi container phiên không còn (lần
+	// xóa trước lỗi giữa chừng) thì chúng mồ côi: trả về như môi trường đã dừng để đối soát gọi Destroy (BR-M1.12,
+	// review M1 P2).
+	sessions := map[uuid.UUID]bool{}
+	forwarders := map[uuid.UUID]string{}
+	for _, c := range res.Items {
+		id, err := uuid.Parse(c.Labels[LabelSession])
+		if err != nil {
+			continue
+		}
+		if c.Labels[LabelRole] == roleForwarder {
+			forwarders[id] = c.ID
+		} else if c.Labels[LabelRole] == "" {
+			sessions[id] = true
+		}
+	}
+	for id, h := range forwarders {
+		if !sessions[id] {
+			out = append(out, driver.Instance{SessionID: id, Handle: h})
+		}
+	}
+	nets, err := d.cli.NetworkList(ctx, client.NetworkListOptions{
+		Filters: make(client.Filters).Add("label", LabelManagedBy+"="+managedBy),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("liệt kê mạng: %w", err)
+	}
+	for _, n := range nets.Items {
+		id, err := uuid.Parse(n.Labels[LabelSession])
+		if err == nil && !sessions[id] && forwarders[id] == "" {
+			out = append(out, driver.Instance{SessionID: id, Handle: orphanNetworkPrefix + n.Name})
+		}
+	}
 	for _, c := range res.Items {
 		id, err := uuid.Parse(c.Labels[LabelSession])
 		if err != nil || c.Labels[LabelRole] != "" {
-			// Container phụ được xóa cùng phiên qua Destroy, không phải môi trường của phiên.
 			continue
 		}
 		in := driver.Instance{SessionID: id, Handle: c.ID, Running: c.State == container.StateRunning}
