@@ -565,6 +565,33 @@ func TestToolsVolumeRepaired(t *testing.T) {
 	}
 }
 
+// DRV-N5: đóng kết nối terminal dừng shell trong môi trường; trước đây mỗi lần kết nối lại để lại script, sh, bash.
+func TestTerminalShellStopsOnClose(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() string {
+		return strings.TrimSpace(check(t, d, h, `ps -o args | grep -c '^[b]ash -l'`).Stdout)
+	}
+	for range 3 {
+		st, err := d.Attach(context.Background(), h, 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		_ = st.Close()
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for count() != "0" {
+		if time.Now().After(deadline) {
+			t.Fatalf("còn %s shell sau khi đóng kết nối", count())
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
 func TestExecCleanup(t *testing.T) {
 	d := newDriver(t)
 	h, err := provision(t, d, func(s *driver.Spec) {

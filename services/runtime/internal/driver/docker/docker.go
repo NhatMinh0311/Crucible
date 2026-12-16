@@ -393,7 +393,12 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 
 // shellCommand mở shell đăng nhập: bash nếu có, nếu không thì sh. Dưới gVisor, shell cần PTY tạo bên trong sandbox
 // nên bash chạy qua script -qc khi image có script (gói bsdutils của Ubuntu, Debian) (S1, S4; CR-MOD-M1 mục 6).
-const shellCommand = `if [ -x /bin/bash ]; then
+//
+// Shell ghi PID của chính nó vào /run/crucible/term-<mã> trước khi exec; Docker không dừng exec khi kết nối đóng, nên
+// stream.Close dừng PID này để shell không sống mãi trong môi trường (review M1, DRV-N5). PID đọc bên trong
+// môi trường vì PID do Docker trả không dùng được trong sandbox gVisor.
+const shellCommand = `mkdir -p /run/crucible && echo $$ > "/run/crucible/term-$CRUCIBLE_TERM" 2>/dev/null
+if [ -x /bin/bash ]; then
   if command -v script >/dev/null 2>&1; then exec script -qc "bash -l" /dev/null; fi
   exec /bin/bash -l
 fi
@@ -401,10 +406,11 @@ exec /bin/sh -l`
 
 // Attach mở shell đăng nhập có TTY (shellCommand).
 func (d *Driver) Attach(ctx context.Context, handle string, cols, rows uint) (driver.Stream, error) {
+	token := strings.ReplaceAll(uuid.NewString(), "-", "")
 	created, err := d.cli.ExecCreate(ctx, handle, client.ExecCreateOptions{
 		User: "root", TTY: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
 		ConsoleSize: client.ConsoleSize{Height: rows, Width: cols},
-		Env:         []string{"TERM=xterm-256color"},
+		Env:         []string{"TERM=xterm-256color", "CRUCIBLE_TERM=" + token},
 		WorkingDir:  "/root",
 		Cmd:         []string{"/bin/sh", "-c", shellCommand},
 	})
@@ -417,20 +423,40 @@ func (d *Driver) Attach(ctx context.Context, handle string, cols, rows uint) (dr
 	if err != nil {
 		return nil, fmt.Errorf("gắn shell: %w", err)
 	}
-	return &stream{cli: d.cli, execID: created.ID, resp: attached.HijackedResponse}, nil
+	return &stream{d: d, handle: handle, token: token, execID: created.ID, resp: attached.HijackedResponse}, nil
 }
 
 type stream struct {
-	cli    *client.Client
+	d      *Driver
+	handle string
+	token  string
 	execID string
 	resp   client.HijackedResponse
+	once   sync.Once
 }
 
 func (s *stream) Read(p []byte) (int, error)  { return s.resp.Reader.Read(p) }
 func (s *stream) Write(p []byte) (int, error) { return s.resp.Conn.Write(p) }
-func (s *stream) Close() error                { s.resp.Close(); return nil }
+
+// Close đóng kết nối và dừng shell trong môi trường (shellCommand); việc dừng chạy nền, tối đa 10 giây.
+func (s *stream) Close() error {
+	s.once.Do(func() {
+		s.resp.Close()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			f := "/run/crucible/term-" + s.token
+			// script bỏ qua SIGHUP nên dùng KILL; PTY đóng thì nhân gửi SIGHUP tới bash và tiến trình của nó.
+			stop := `p=$(cat ` + f + ` 2>/dev/null) && [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; rm -f ` + f + `; true`
+			if _, err := s.d.run(ctx, s.handle, []string{toolsDir + "/sh", "-c", stop}, nil, "/", 10*time.Second, nil); err != nil {
+				s.d.log.Debug("dừng shell của terminal", "err", err)
+			}
+		}()
+	})
+	return nil
+}
 func (s *stream) Resize(ctx context.Context, cols, rows uint) error {
-	_, err := s.cli.ExecResize(ctx, s.execID, client.ExecResizeOptions{Height: rows, Width: cols})
+	_, err := s.d.cli.ExecResize(ctx, s.execID, client.ExecResizeOptions{Height: rows, Width: cols})
 	return err
 }
 
