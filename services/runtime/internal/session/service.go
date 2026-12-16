@@ -166,27 +166,31 @@ type CreateResult struct {
 
 // Create ghi phiên PENDING và báo vòng xếp hàng; môi trường được dựng khi phiên được cấp (AC-R1.1, BR-M1.1, BR-M1.26,
 // CR-DOC-03 mục 3.3, CR-MOD-M1 mục 5.2).
-func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
-	env := req.Environment
-	prof, ok := profiles[env.Profile]
-	if !ok {
-		return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED", "Mức tài nguyên không tồn tại")
+// validateEnvironment kiểm tra môi trường của yêu cầu tạo phiên theo cấu hình của bản cài đặt.
+func (s *Service) validateEnvironment(env api.RenderedEnvironment) error {
+	if _, ok := profiles[env.Profile]; !ok {
+		return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED", "Mức tài nguyên không tồn tại")
 	}
 	if !slices.ContainsFunc(s.opts.ImagePrefixes, func(p string) bool { return strings.HasPrefix(env.Image, p) }) {
-		return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
+		return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
 			fmt.Sprintf("Image %s ngoài danh sách cho phép (SESSION_IMAGE_PREFIXES)", env.Image))
 	}
 	if env.Capabilities != nil {
 		for _, c := range *env.Capabilities {
 			if !slices.Contains(s.opts.AllowedCapabilities, c) {
-				return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
+				return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
 					fmt.Sprintf("Capability %s không được cấp ở môi trường này (SESSION_ALLOWED_CAPABILITIES)", c))
 			}
 		}
 	}
 	if _, err := files(env); err != nil {
-		return CreateResult{}, problem.Validation(err.Error())
+		return problem.Validation(err.Error())
 	}
+	return nil
+}
+
+func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
+	env := req.Environment
 	body, err := json.Marshal(req)
 	if err != nil {
 		return CreateResult{}, err
@@ -200,7 +204,7 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 		Image: env.Image, QuotaAccountRef: req.QuotaAccountRef, ReservationRef: req.ReservationRef,
 		RecordInput: req.RecordInput != nil && *req.RecordInput, Labels: map[string]string{}, Environment: envJSON,
 		Phase: store.PhasePending, CreatedAt: now, TTLMinutes: env.TtlMinutes, IdleMinutes: env.IdleMinutes,
-		MaxExtensionMinutes: env.MaxExtensionMinutes, MemoryLimitBytes: prof.memory,
+		MaxExtensionMinutes: env.MaxExtensionMinutes, MemoryLimitBytes: profiles[env.Profile].memory,
 	}
 	if req.Labels != nil {
 		sess.Labels = *req.Labels
@@ -218,6 +222,11 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 			}
 			result.Replayed = true
 			return json.Unmarshal(prev.Response, &result.Session)
+		}
+		// Kiểm tra sau khi tra khóa: gửi lại sau khi danh sách image, capability của bản cài đặt đổi vẫn nhận phản hồi đã
+		// lưu (CR-DOC-03 mục 3.3, review PR #73).
+		if err := s.validateEnvironment(env); err != nil {
+			return err
 		}
 		if err := s.checkQuota(ctx, tx, sess); err != nil {
 			return err

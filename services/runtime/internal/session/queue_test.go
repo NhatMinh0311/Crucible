@@ -217,3 +217,26 @@ func TestLegacySessionCountsCapacity(t *testing.T) {
 		t.Fatalf("phiên thứ hai được cấp khi máy phiên đã hết chỗ: %s", p)
 	}
 }
+
+// CR-DOC-03 mục 3.3: gửi lại createSession cùng khóa sau khi danh sách image của bản cài đặt đổi vẫn nhận phản hồi đã
+// lưu, không bị kiểm tra lại (review PR #73).
+func TestCreateReplayAfterConfigChange(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, testenv.Postgres(t), 10<<30)
+	key := uuid.New()
+	body := api.SessionCreate{OwnerUserId: uuid.New(), Priority: api.PRACTICE, QuotaAccountRef: "class:test",
+		Environment: api.RenderedEnvironment{Image: "img/lab:1", Profile: api.Small, Network: "none", TtlMinutes: 60,
+			IdleMinutes: 30, MaxExtensionMinutes: 30}}
+	first, err := h.svc.Create(ctx, "test", key, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := session.New(h.store, h.drv, slog.Default(), session.Options{EventsSource: "/x", ImagePrefixes: []string{"khac/"}})
+	again, err := changed.Create(ctx, "test", key, body)
+	if err != nil || !again.Replayed || again.Session.Id != first.Session.Id {
+		t.Fatalf("gửi lại cùng khóa: %+v %v", again, err)
+	}
+	if _, err := changed.Create(ctx, "test", uuid.New(), body); err == nil {
+		t.Fatal("khóa mới với image ngoài danh sách phải bị từ chối")
+	}
+}
