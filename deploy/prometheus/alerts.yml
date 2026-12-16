@@ -1,0 +1,107 @@
+# Luật cảnh báo theo CR-DOC-04 mục 7.3 (spec 011 FR-005). Cảnh báo được đánh giá tại Prometheus và hiện trên Grafana.
+# Chưa có luật cho crucible_orphan_resources (#23) và crucible_prepull_pending vì runtime-api chưa phát hai chỉ số này.
+groups:
+  - name: slo
+    rules:
+      # Tỉ lệ phiên luyện tập sẵn sàng quá 5 giây hoặc dựng lỗi; ngân sách lỗi 5%, tiêu hao gấp 14 lần là tỉ lệ lỗi trên 0,7.
+      - record: crucible:session_ready_slow_ratio:rate1h
+        expr: 1 - sum(rate(crucible_session_ready_seconds_bucket{priority="PRACTICE",le="5"}[1h])) / (sum(rate(crucible_session_ready_seconds_count{priority="PRACTICE"}[1h])) + sum(rate(crucible_session_provision_failed_total{priority="PRACTICE"}[1h])))
+      - record: crucible:session_ready_slow_ratio:rate5m
+        expr: 1 - sum(rate(crucible_session_ready_seconds_bucket{priority="PRACTICE",le="5"}[5m])) / (sum(rate(crucible_session_ready_seconds_count{priority="PRACTICE"}[5m])) + sum(rate(crucible_session_provision_failed_total{priority="PRACTICE"}[5m])))
+      # Tỉ lệ lệnh kiểm tra quá 3 giây; ngân sách 5%.
+      - record: crucible:check_slow_ratio:rate1h
+        expr: 1 - sum(rate(crucible_exec_duration_seconds_bucket{purpose="CHECK",le="3"}[1h])) / sum(rate(crucible_exec_duration_seconds_count{purpose="CHECK"}[1h]))
+      - record: crucible:check_slow_ratio:rate5m
+        expr: 1 - sum(rate(crucible_exec_duration_seconds_bucket{purpose="CHECK",le="3"}[5m])) / sum(rate(crucible_exec_duration_seconds_count{purpose="CHECK"}[5m]))
+      # Tỉ lệ yêu cầu API lỗi 5xx (không tính 4xx) của runtime-api; ngân sách 1%.
+      - record: crucible:http_error_ratio:rate1h
+        expr: sum(rate(crucible_http_requests_total{code=~"5.."}[1h])) / sum(rate(crucible_http_requests_total[1h]))
+      - record: crucible:http_error_ratio:rate5m
+        expr: sum(rate(crucible_http_requests_total{code=~"5.."}[5m])) / sum(rate(crucible_http_requests_total[5m]))
+      - alert: SessionReadyErrorBudgetBurn
+        expr: crucible:session_ready_slow_ratio:rate1h > 14 * 0.05 and crucible:session_ready_slow_ratio:rate5m > 14 * 0.05
+        labels: { severity: critical }
+        annotations:
+          summary: Phiên luyện tập sẵn sàng chậm hơn 5 giây hoặc dựng lỗi, tiêu hao ngân sách lỗi gấp 14 lần
+      - alert: CheckErrorBudgetBurn
+        expr: crucible:check_slow_ratio:rate1h > 14 * 0.05 and crucible:check_slow_ratio:rate5m > 14 * 0.05
+        labels: { severity: critical }
+        annotations:
+          summary: Lệnh kiểm tra chậm hơn 3 giây, tiêu hao ngân sách lỗi gấp 14 lần
+      - alert: RuntimeApiErrorBudgetBurn
+        expr: crucible:http_error_ratio:rate1h > 14 * 0.01 and crucible:http_error_ratio:rate5m > 14 * 0.01
+        labels: { severity: critical }
+        annotations:
+          summary: Yêu cầu API của runtime-api lỗi 5xx, tiêu hao ngân sách lỗi gấp 14 lần
+
+  - name: runtime
+    rules:
+      - alert: LabDown
+        expr: crucible_lab_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Máy phiên mất kết nối (runtime-api không gọi được Docker Engine của cr-lab)
+      - alert: RuntimeMetricsUnavailable
+        expr: crucible_metrics_snapshot_error == 1 or up{job="runtime-api"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Không đọc được chỉ số trạng thái của runtime-api
+      - alert: EventsDeadLettered
+        expr: increase(crucible_events_dead_lettered_total[5m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Sự kiện vào dead-letter ở hàng đợi {{ $labels.queue }}"
+      - alert: OutboxLagging
+        expr: crucible_outbox_lag_seconds > 60
+        labels: { severity: warning }
+        annotations:
+          summary: "Outbox của {{ $labels.service }} chậm {{ $value | humanizeDuration }}"
+      - alert: SessionQueueStuck
+        expr: crucible_session_queue_length > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Hàng đợi phiên {{ $labels.priority }} kéo dài quá 5 phút"
+
+  - name: hosts
+    rules:
+      - alert: TargetDown
+        expr: up{job=~"runtime-api|node"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus không lấy được mẫu từ {{ $labels.job }} {{ $labels.instance }}"
+      - alert: LabCpuSaturated
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{instance="cr-lab",mode="idle"}[5m])) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: CPU của cr-lab trên 90% trong 10 phút
+      - alert: DiskAlmostFull
+        expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"} > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Phân vùng {{ $labels.mountpoint }} của {{ $labels.instance }} dùng trên 85%"
+
+  - name: backup
+    rules:
+      # Cộng 15 phút cho thời gian chạy của hai lượt và độ trễ lấy mẫu: một lượt lỗi đơn lẻ không làm cảnh báo kêu.
+      - alert: BackupFailed
+        expr: time() - crucible_backup_last_success_timestamp > 7200 + 900
+        labels: { severity: critical }
+        annotations:
+          summary: "Lần sao lưu CSDL {{ $labels.target }} thành công gần nhất quá 2 giờ"
+      # Theo từng CSDL của dịch vụ backup (BACKUP_DATABASES): CSDL chưa từng sao lưu thành công không có chỉ số.
+      - alert: BackupMissing
+        expr: >-
+          absent(crucible_backup_last_success_timestamp{target="runtime"})
+          or absent(crucible_backup_last_success_timestamp{target="content"})
+          or absent(crucible_backup_last_success_timestamp{target="learning"})
+          or absent(crucible_backup_last_success_timestamp{target="keycloak"})
+        for: 2h
+        labels: { severity: critical }
+        annotations:
+          summary: "CSDL {{ $labels.target }} chưa có lần sao lưu thành công nào"

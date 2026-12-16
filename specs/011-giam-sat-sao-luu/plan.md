@@ -18,9 +18,14 @@
 
 ## 2. Hạ tầng giám sát và sao lưu (pull request thứ hai)
 
-Prometheus, Grafana, Dozzle, `node-exporter` trên `cr-server`, dịch vụ `backup` trong `deploy/compose.yaml`; cấu hình và
-dashboard trong `deploy/prometheus/`, `deploy/grafana/`; luật cảnh báo theo CR-DOC-04 mục 7.3. Ngân sách bộ nhớ của
-`cr-server` được tính lại trước khi thêm dịch vụ (SC-003).
+| Thành phần | Thiết kế |
+|---|---|
+| Prometheus v3.17.0 | `deploy/prometheus/prometheus.yml`: `runtime-api:9464`, `/actuator/prometheus` của M2, M3, node-exporter của hai máy ảo; giữ 7 ngày; luật `alerts.yml` có kiểm thử `alerts_test.yml` chạy bằng `promtool test rules` trong CI |
+| node-exporter v1.13.1 | Container `network_mode: host`, `pid: host`, nghe trên gateway Docker (`DOCKER_GATEWAY_IP`, mặc định `172.17.0.1`) để chỉ container trên máy đọc được; Prometheus gọi qua `host.docker.internal` (`host-gateway`); textfile collector đọc `./backup-metrics` |
+| Grafana 13.3.3 | Đường dẫn con `/grafana/`, tài khoản `admin` (`GRAFANA_ADMIN_PASSWORD`), nguồn dữ liệu và ba dashboard nạp từ `deploy/grafana/`, không sửa được trên giao diện |
+| Dozzle v11.6.3 | `/dozzle/`, `DOZZLE_AUTH_PROVIDER=simple`, `deploy.sh` sinh `secrets/dozzle/users.yml` (bcrypt) từ `DOZZLE_PASSWORD`; thao tác trên container để mặc định tắt |
+| `backup` | Image `images/crucible-backup` (PostgreSQL 18.6 alpine, `mcli`): `pg_dump -Fc` mỗi giờ, `hourly/` giữ 48, `daily/` giữ 14, ghi `crucible_backup_last_success_timestamp` dạng textfile |
+| SLO sẵn sàng | Phần lỗi gồm phiên sẵn sàng quá 5 giây và `crucible_session_provision_failed_total` |
 
 ## 3. Kiểm thử
 

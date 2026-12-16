@@ -10,6 +10,13 @@
 		reverse_proxy keycloak:8080
 	}
 	# Bỏ tiền tố /api/<module>; gồm WebSocket terminal /api/runtime/v1/terminal (CR-DOC-03 mục 6).
+	# Giám sát (spec 011): Grafana phục vụ từ đường dẫn con /grafana, Dozzle với DOZZLE_BASE=/dozzle; không bỏ tiền tố.
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+	handle /dozzle* {
+		reverse_proxy dozzle:8080
+	}
 	handle_path /api/runtime/* {
 		reverse_proxy runtime-api:8081
 	}

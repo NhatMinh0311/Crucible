@@ -84,6 +84,7 @@ jobs:
         include:
           - { dir: crucible-tools, image: crucible/tools }
           - { dir: crucible-mirror, image: crucible/mirror }
+          - { dir: crucible-backup, image: crucible/backup }
           - { dir: lab-ubuntu-nginx, image: crucible-labs/ubuntu-nginx }
     steps:
       - uses: actions/checkout@v4
