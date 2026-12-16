@@ -59,6 +59,12 @@ func newHarnessWith(t *testing.T, pg string, memory int64, mutate func(*session.
 	bg, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { _ = svc.Run(bg); close(done) }()
+	// Chờ đối soát khởi động xong: kiểm thử gọi RunQueue trực tiếp, phiên được cấp trước đó bị đối soát chuyển FAILED.
+	select {
+	case <-svc.Ready():
+	case <-done:
+		t.Fatal("vòng Run dừng trước khi đối soát xong")
+	}
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -129,7 +135,14 @@ func (h *harness) wait(id uuid.UUID, phases ...string) *store.Session {
 			}
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("phiên %s không tới pha %v (đang %s)", id, phases, s.Phase)
+			reason, detail := "", ""
+			if s.EndReason != nil {
+				reason = *s.EndReason
+			}
+			if s.FailureDetail != nil {
+				detail = *s.FailureDetail
+			}
+			h.t.Fatalf("phiên %s không tới pha %v (đang %s, lý do %q, chi tiết %q)", id, phases, s.Phase, reason, detail)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

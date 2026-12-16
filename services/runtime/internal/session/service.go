@@ -100,6 +100,8 @@ type Service struct {
 	settings settings.Source
 	kick     chan struct{}
 	memTotal atomic.Int64
+	ready    chan struct{}
+	readyOne sync.Once
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc
@@ -127,10 +129,14 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 	}
 	return &Service{
 		store: st, drv: drv, log: log, opts: opts, events: events.Writer{Source: opts.EventsSource},
-		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1),
+		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1), ready: make(chan struct{}),
 		provisions: map[uuid.UUID]context.CancelFunc{}, busy: map[uuid.UUID]bool{}, activity: map[uuid.UUID]time.Time{},
 	}
 }
+
+// Ready đóng khi Run đã đối soát xong sau khởi động. Phiên PROVISIONING có trước thời điểm này bị coi là còn sót từ lần
+// chạy trước và chuyển FAILED, nên mọi việc cấp phiên ngoài vòng Run phải chờ Ready.
+func (s *Service) Ready() <-chan struct{} { return s.ready }
 
 // SetNotifier gắn bộ phát khung trạng thái của terminal.
 func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
