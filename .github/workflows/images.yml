@@ -4,6 +4,7 @@ name: Images
 # - Image dịch vụ: tag main-<sha 7 ký tự> mỗi lần merge vào main.
 # - Image bộ công cụ, máy chủ gói, image nền bài lab: tag theo tệp VERSION trong thư mục; tag đã có trên GHCR không bị
 #   ghi đè, muốn đổi nội dung thì tăng VERSION.
+# Tên job có tiền tố "image" để không trùng tên với job của ci.yml nằm trong required checks (web, runtime...).
 # Pull request và chạy tay (workflow_dispatch, mặc định) chỉ build và quét, không đẩy.
 
 on:
@@ -39,7 +40,7 @@ env:
 
 jobs:
   services:
-    name: ${{ matrix.name }}
+    name: image ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -74,7 +75,7 @@ jobs:
           docker push "${{ steps.build.outputs.ref }}"
 
   versioned:
-    name: ${{ matrix.dir }}
+    name: image ${{ matrix.dir }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
