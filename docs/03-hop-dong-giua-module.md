@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.7 |
+| Phiên bản | 1.8 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -77,7 +77,9 @@ dịch vụ trong Keycloak. Scope được cấp cho từng tài khoản dịch 
 
 Người dùng không phải chủ đối tượng nhận 404 giống hệt đối tượng không tồn tại. Ngoài scope của tài khoản dịch vụ, chủ
 phiên được đọc và gia hạn phiên luyện tập của mình (trong `maxExtensionMinutes` do M2 đặt khi tạo phiên), người dùng có
-vai trò `ADMIN` được đọc, gia hạn, kết thúc mọi phiên và thao tác đặt trước, sức chứa (`runtime-api` 1.2.2).
+vai trò `ADMIN` được đọc, gia hạn, kết thúc mọi phiên và thao tác đặt trước, sức chứa (`runtime-api` 1.2.2). Lý do kết
+thúc `ADMIN` chỉ dành cho vai trò `ADMIN`; tài khoản dịch vụ kết thúc phiên với `COMPLETED` hoặc `CANCELLED`
+(`runtime-api` 1.2.3).
 
 ### 3.3. Lặp lại an toàn
 
@@ -365,3 +367,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: mục 4.4 quy định chi tiết công thức biến thể; mục 4.7 chạy `setup` với `sh -e`, `pkill -f`, số tiến trình dưới gVisor, lệnh mạng dùng được; mục 7 chỉ dọn nhóm tiến trình của lệnh kiểm tra |
 | 1.6 | 11/12/2026 | Mục 4.7: `setup` không thoát bị dừng theo `SETUP_TIMEOUT` với lý do `PROVISION_FAILED`, khớp `EndReason` của `runtime-api` |
 | 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2); `runtime.quota.write` nhận tài khoản lớp do M1 tự tạo; mục 7 mã thoát 125. Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
+| 1.8 | 16/12/2026 | Mục 3.2: lý do kết thúc `ADMIN` chỉ dành cho vai trò `ADMIN` (`runtime-api` 1.2.3) |

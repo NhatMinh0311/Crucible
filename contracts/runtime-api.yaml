@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.2.2
+  version: 1.2.3
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -151,8 +151,9 @@ paths:
       operationId: terminateSession
       summary: Kết thúc phiên
       description: >-
-        Scope `runtime.sessions.write` hoặc vai trò `ADMIN`. Idempotent; kết thúc phiên đã kết thúc trả về trạng thái
-        hiện tại.
+        Scope `runtime.sessions.write` hoặc vai trò `ADMIN`. Lý do `ADMIN` chỉ vai trò `ADMIN` dùng được; tài khoản dịch
+        vụ dùng `COMPLETED` hoặc `CANCELLED`, gửi `ADMIN` nhận 403 `FORBIDDEN`. Idempotent; kết thúc phiên đã kết thúc
+        trả về trạng thái hiện tại.
       requestBody:
         required: true
         content:
