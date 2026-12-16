@@ -1,0 +1,78 @@
+package session_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
+)
+
+// hookNotifier gọi hook khi Tick phát khung cho một phiên, mô phỏng yêu cầu HTTP chen vào giữa lượt Tick.
+type hookNotifier struct {
+	mu   sync.Mutex
+	hook func(id uuid.UUID, frame any)
+}
+
+func (n *hookNotifier) Notify(id uuid.UUID, frame any) {
+	n.mu.Lock()
+	h := n.hook
+	n.mu.Unlock()
+	if h != nil {
+		h(id, frame)
+	}
+}
+func (n *hookNotifier) CloseSession(uuid.UUID, string) {}
+
+// Kiểm thử hồi quy của lượt review toàn bộ M1 (16/12/2026) cho vòng đời phiên.
+func TestLifecycleRegressions(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+
+	t.Run("SES-S1 gia hạn chen giữa lượt Tick thì phiên không bị đánh dấu EXPIRING", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		a := h.mustCreate(req{ttl: 30})
+		b := h.mustCreate(req{ttl: 30})
+		h.settle()
+		h.wait(a, store.PhaseReady)
+		h.wait(b, store.PhaseReady)
+		h.clock.advance(26 * time.Minute) // cả hai còn 4 phút, trong ngưỡng cảnh báo 5 phút
+		n := &hookNotifier{}
+		n.hook = func(id uuid.UUID, _ any) {
+			if id == a {
+				n.mu.Lock()
+				n.hook = nil
+				n.mu.Unlock()
+				if _, err := h.svc.Extend(ctx, b, 30); err != nil {
+					t.Errorf("gia hạn: %v", err)
+				}
+			}
+		}
+		h.svc.SetNotifier(n)
+		h.svc.Tick(ctx)
+		s, _ := store.GetSession(ctx, h.store.Pool, b)
+		if s.Phase != store.PhaseReady || s.ExpiringNotified {
+			t.Fatalf("phiên vừa gia hạn còn 34 phút bị đánh dấu %s, expiringNotified=%v", s.Phase, s.ExpiringNotified)
+		}
+	})
+
+	t.Run("SES-M1 phiên hết hạn ghi đúng số phút, không cộng thừa phút xử lý muộn", func(t *testing.T) {
+		h := newManualHarness(t, pg, 10*small)
+		id := h.mustCreate(req{ttl: 1})
+		h.settle()
+		h.wait(id, store.PhaseReady)
+		h.clock.advance(time.Minute + 3*time.Second) // Tick chạy muộn vài giây sau giờ hết hạn
+		h.svc.Tick(ctx)
+		s := h.wait(id, store.PhaseTerminated)
+		if s.UsedMinutes != nil && *s.UsedMinutes != 1 {
+			t.Fatalf("phiên TTL 1 phút ghi %d phút", *s.UsedMinutes)
+		}
+	})
+}
+
+var _ session.Notifier = (*hookNotifier)(nil)

@@ -454,16 +454,32 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, 
 
 // Terminate kết thúc phiên; phiên đã kết thúc trả trạng thái hiện tại (idempotent).
 func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndReason) (*store.Session, error) {
+	return s.terminateIf(ctx, id, reason, nil)
+}
+
+// terminateIf kết thúc phiên khi guard (xét trên dòng đã khóa) đúng; guard nil là luôn kết thúc. Vòng Tick dùng guard
+// để xét lại hết hạn, không hoạt động trên dữ liệu mới nhất: gia hạn hoặc hoạt động chen vào giữa lượt Tick không làm
+// phiên bị kết thúc nhầm (review M1, SES-S1).
+func (s *Service) terminateIf(ctx context.Context, id uuid.UUID, reason api.EndReason, guard func(*store.Session, time.Time) bool) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(tx pgx.Tx, sess *store.Session) error {
 		if !store.Active(sess.Phase) {
 			return errSkip
 		}
 		now := s.now()
+		if guard != nil && !guard(sess, now) {
+			return errSkip
+		}
 		r := string(reason)
-		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &now
+		// Phiên hết hạn kết thúc tại giờ hết hạn, không phải lúc Tick xử lý (trễ tới vài giây, hoặc lâu hơn khi
+		// runtime-api ngừng chạy), để sổ giờ máy không tính thừa (review M1, SES-M1).
+		end := now
+		if reason == api.EndReasonEXPIRED && sess.ExpiresAt != nil && sess.ExpiresAt.Before(now) {
+			end = *sess.ExpiresAt
+		}
+		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &end
 		used := 0
 		if sess.ReadyAt != nil {
-			used = int(math.Ceil(now.Sub(*sess.ReadyAt).Minutes()))
+			used = int(math.Ceil(end.Sub(*sess.ReadyAt).Minutes()))
 		}
 		sess.UsedMinutes = &used
 		if reason == api.EndReasonOUTOFMEMORY {
@@ -472,7 +488,7 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 		if err := s.finish(ctx, tx, sess); err != nil {
 			return err
 		}
-		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": now, "usedMinutes": used, "labels": sess.Labels}
+		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": end, "usedMinutes": used, "labels": sess.Labels}
 		if sess.ReadyAt != nil {
 			data["resourceUsage"] = usage(sess)
 		}
@@ -508,6 +524,11 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 func (s *Service) Extend(ctx context.Context, id uuid.UUID, minutes int) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring {
+			return errNotActive
+		}
+		// Phiên đã quá giờ nhưng Tick chưa xử lý: gia hạn cộng vào giờ cũ vẫn ở quá khứ, phiên bị kết thúc và mất phút
+		// gia hạn (review M1).
+		if sess.ExpiresAt != nil && !s.now().Before(*sess.ExpiresAt) {
 			return errNotActive
 		}
 		if sess.Priority != string(api.PRACTICE) || sess.ExtensionMinutes+minutes > sess.MaxExtensionMinutes {

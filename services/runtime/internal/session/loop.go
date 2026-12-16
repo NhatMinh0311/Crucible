@@ -139,7 +139,9 @@ func (s *Service) Tick(ctx context.Context) {
 			continue
 		}
 		if !now.Before(*sess.ExpiresAt) {
-			s.terminate(ctx, sess.ID, api.EndReasonEXPIRED)
+			s.terminateWhen(ctx, sess.ID, api.EndReasonEXPIRED, func(x *store.Session, now time.Time) bool {
+				return x.ExpiresAt != nil && !now.Before(*x.ExpiresAt)
+			})
 			continue
 		}
 		if !sess.ExpiringNotified && sess.ExpiresAt.Sub(now) <= expiringBefore {
@@ -152,7 +154,9 @@ func (s *Service) Tick(ctx context.Context) {
 		idleAt := last.Add(time.Duration(sess.IdleMinutes) * time.Minute)
 		switch {
 		case !now.Before(idleAt):
-			s.terminate(ctx, sess.ID, api.EndReasonIDLE)
+			s.terminateWhen(ctx, sess.ID, api.EndReasonIDLE, func(x *store.Session, now time.Time) bool {
+				return !now.Before(s.lastActivity(x).Add(time.Duration(x.IdleMinutes) * time.Minute))
+			})
 		case idleAt.Sub(now) <= idleWarnBefore && (sess.IdleWarnedAt == nil || sess.IdleWarnedAt.Before(last)):
 			s.updateActivity(ctx, sess.ID, last, &now)
 			s.notifier.Notify(sess.ID, map[string]any{"type": "warning", "code": "IDLE", "terminateAt": idleAt})
@@ -193,6 +197,10 @@ func (s *Service) markExpiring(ctx context.Context, id uuid.UUID) {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring || sess.ExpiringNotified {
 			return errSkip
 		}
+		// Xét lại trên dòng đã khóa: gia hạn chen vào sau khi Tick đọc danh sách thì không cảnh báo (SES-S1).
+		if sess.ExpiresAt == nil || sess.ExpiresAt.Sub(s.now()) > expiringBefore {
+			return errSkip
+		}
 		sess.Phase, sess.ExpiringNotified = store.PhaseExpiring, true
 		_, err := s.events.Write(ctx, tx, events.SessionExpiring, id.String(), map[string]any{
 			"sessionId": id, "expiresAt": sess.ExpiresAt, "labels": sess.Labels,
@@ -208,8 +216,8 @@ func (s *Service) markExpiring(ctx context.Context, id uuid.UUID) {
 	s.notifier.Notify(id, map[string]any{"type": "expiring", "expiresAt": sess.ExpiresAt})
 }
 
-func (s *Service) terminate(ctx context.Context, id uuid.UUID, reason api.EndReason) {
-	if _, err := s.Terminate(ctx, id, reason); err != nil {
+func (s *Service) terminateWhen(ctx context.Context, id uuid.UUID, reason api.EndReason, guard func(*store.Session, time.Time) bool) {
+	if _, err := s.terminateIf(ctx, id, reason, guard); err != nil {
 		s.log.Error("kết thúc phiên", "session", id, "reason", reason, "err", err)
 	}
 }
