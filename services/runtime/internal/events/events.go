@@ -21,6 +21,7 @@ const (
 	SessionTerminated = "runtime.session.terminated"
 	SessionFailed     = "runtime.session.failed"
 	TerminalConnected = "runtime.terminal.connected"
+	TerminalInputLine = "runtime.terminal.input-line"
 )
 
 // Envelope là sự kiện theo CloudEvents 1.0 dạng JSON có cấu trúc, kèm thuộc tính mở rộng sequence và traceparent.

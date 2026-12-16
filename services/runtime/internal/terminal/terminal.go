@@ -21,6 +21,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
@@ -53,6 +54,10 @@ type Handler struct {
 	Events         events.Writer
 	OriginPatterns []string
 	Log            *slog.Logger
+	// Recorder ghi bản ghi phiên (spec 009); nil thì tắt ghi phiên.
+	Recorder *recording.Recorder
+
+	lineLimit *recording.Limiter
 
 	mu    sync.Mutex
 	rooms map[uuid.UUID]*room
@@ -194,6 +199,16 @@ func (h *Handler) CloseSession(id uuid.UUID, reason string) {
 	}
 	h.ended[id] = now
 	h.mu.Unlock()
+	if h.Recorder != nil {
+		// Ghép bản ghi chạy nền: đẩy phần còn đệm, ghép, phát runtime.recording.available (spec 009 FR-004).
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			if err := h.Recorder.Finish(ctx, id); err != nil {
+				h.Log.Warn("ghép bản ghi phiên", "session", id, "err", err)
+			}
+		}()
+	}
 	conns := h.conns(id)
 	h.mu.Lock()
 	delete(h.rooms, id)
@@ -397,6 +412,10 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 		h.closeShell(id, c, "cannot open shell")
 		return
 	}
+	if h.Recorder != nil {
+		h.Recorder.Resize(id, size.Cols, size.Rows)
+	}
+	var lines recording.Lines // tái dựng dòng lệnh của kết nối này
 	defer func() {
 		if st := current(); st != nil {
 			_ = st.Close()
@@ -410,6 +429,9 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 			n, err := current().Read(buf)
 			if n > 0 {
 				h.broadcast(ctx, id, c, buf[:n])
+				if h.Recorder != nil {
+					h.Recorder.Output(id, buf[:n])
+				}
 			}
 			if err == nil {
 				continue
@@ -438,6 +460,9 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 			// Lỗi ghi khi shell vừa thoát và đang được mở lại thì bỏ khung này, không đóng kết nối; shell hỏng hẳn thì
 			// vòng đọc đầu ra đóng kết nối.
 			_, _ = current().Write(data)
+			if sess.RecordInput {
+				h.recordInput(ctx, sess, &lines, data)
+			}
 		case websocket.MessageText:
 			var m resize
 			if json.Unmarshal(data, &m) == nil && m.Type == "resize" && m.Cols > 0 && m.Rows > 0 {
@@ -445,6 +470,9 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 				size = m
 				smu.Unlock()
 				_ = current().Resize(ctx, m.Cols, m.Rows)
+				if h.Recorder != nil {
+					h.Recorder.Resize(id, m.Cols, m.Rows)
+				}
 			}
 		}
 	}
@@ -457,6 +485,38 @@ func (h *Handler) closeShell(id uuid.UUID, c *websocket.Conn, reason string) {
 		return
 	}
 	_ = c.Close(CloseNoSession, reason)
+}
+
+func (h *Handler) limiter() *recording.Limiter {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lineLimit == nil {
+		h.lineLimit = &recording.Limiter{PerSecond: 5}
+	}
+	return h.lineLimit
+}
+
+// recordInput ghi đầu vào vào bản ghi và phát runtime.terminal.input-line cho từng dòng đã tái dựng, tối đa 5 sự kiện
+// mỗi giây mỗi phiên (spec 009 FR-008, FR-009). Chỉ gọi với phiên recordInput (phiên thi).
+func (h *Handler) recordInput(ctx context.Context, sess *store.Session, lines *recording.Lines, data []byte) {
+	if h.Recorder != nil {
+		h.Recorder.Input(sess.ID, data)
+	}
+	for _, l := range lines.Feed(data, time.Now().UTC()) {
+		if !h.limiter().Allow(sess.ID.String(), l.EnteredAt) {
+			h.Log.Warn("bỏ sự kiện dòng lệnh vượt 5 mỗi giây", "session", sess.ID)
+			continue
+		}
+		err := h.Store.InTx(ctx, func(tx pgx.Tx) error {
+			_, err := h.Events.Write(ctx, tx, events.TerminalInputLine, sess.ID.String(), map[string]any{
+				"sessionId": sess.ID, "line": l.Text, "enteredAt": l.EnteredAt, "pasted": l.Pasted, "labels": sess.Labels,
+			})
+			return err
+		})
+		if err != nil {
+			h.Log.Warn("ghi sự kiện dòng lệnh", "session", sess.ID, "err", err)
+		}
+	}
 }
 
 func (h *Handler) broadcast(ctx context.Context, id uuid.UUID, interactive *websocket.Conn, p []byte) {
