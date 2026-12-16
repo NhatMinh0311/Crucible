@@ -8,6 +8,8 @@
 #   CRUCIBLE_SECRETS_DIR   nơi giữ khóa SSH của runtime-api (mặc định $HOME/.config/crucible)
 #   ADMIN_SSH_PUBKEY       khóa công khai của quản trị viên (mặc định ~/.ssh/id_ed25519.pub hoặc id_rsa.pub)
 #   SERVER_VCPUS, SERVER_MEMORY_MIB, LAB_VCPUS, LAB_MEMORY_MIB
+#                          LAB_MEMORY_MIB mặc định 16 GiB; có thể nâng (ví dụ 20480) khi máy vật lý còn đủ bộ nhớ
+#   TAILSCALE_AUTHKEY      khóa tham gia tailnet cho cr-server (tùy chọn; không đặt thì không tham gia)
 set -euo pipefail
 
 export LIBVIRT_DEFAULT_URI=qemu:///system
@@ -83,6 +85,7 @@ for name in cr-server cr-lab; do
   sed -e "s|@ADMIN_SSH_PUBKEY@|$ADMIN_KEY|" \
       -e "s|@RUNTIME_API_PUBKEY@|$RUNTIME_PUB|" \
       -e "s|@RUNTIME_API_KEY_B64@|$RUNTIME_KEY_B64|" \
+      -e "s|@TAILSCALE_AUTHKEY@|${TAILSCALE_AUTHKEY:-}|" \
       "$HERE/cloud-init/$name.yaml" > "$WORK/$name.yaml"
 done
 
@@ -118,5 +121,6 @@ done
 
 # 8. cr-server chỉ tin khóa máy của cr-lab do máy quản trị đọc qua kết nối quản trị (dựng lại cr-lab thì khóa đổi)
 LAB_HOSTKEY="$(ssh ops@10.77.0.11 cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)"
+# shellcheck disable=SC2029 # khóa máy được chèn từ máy quản trị là có chủ ý
 ssh ops@10.77.0.10 "umask 077; echo 'cr-lab $LAB_HOSTKEY' > ~/.ssh/known_hosts"
 log "Xong: cr-server 10.77.0.10, cr-lab 10.77.0.11 (đăng nhập: ssh ops@<địa chỉ>)"
