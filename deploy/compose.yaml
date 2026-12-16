@@ -1,0 +1,227 @@
+# Dịch vụ trên cr-server (CR-DOC-04 mục 3.5, 5; ADR-0008; spec 008).
+# Chạy bằng deploy.sh trong /opt/crucible; bí mật nằm trong /opt/crucible/.env và /opt/crucible/secrets/.
+# Chỉ Caddy mở cổng ra ngoài; container phiên chạy trên cr-lab, runtime-api điều khiển qua SSH.
+
+name: crucible
+
+x-app: &app
+  restart: unless-stopped
+  stop_grace_period: 25s
+  logging:
+    driver: local
+    options: { max-size: 10m, max-file: "3" }
+
+x-java-health: &java-health
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 60s
+
+services:
+  caddy:
+    <<: *app
+    image: caddy:2.10-alpine
+    environment:
+      CRUCIBLE_DOMAIN: ${CRUCIBLE_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 256m
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    <<: *app
+    image: postgres:18.6-alpine
+    command: ["postgres", "-c", "shared_buffers=256MB"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      RUNTIME_DB_PASSWORD: ${RUNTIME_DB_PASSWORD:?}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:?}
+      LEARNING_DB_PASSWORD: ${LEARNING_DB_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql
+    mem_limit: 1g
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    <<: *app
+    image: rabbitmq:4.3.6-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  seaweedfs:
+    <<: *app
+    image: chrislusf/seaweedfs:4.48
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=8
+    volumes:
+      - ./secrets/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    <<: *app
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: start --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      # Sau Caddy tại https://<tên miền>/auth; token luôn mang iss công khai, dịch vụ gọi nội bộ qua keycloak:8080.
+      KC_HOSTNAME: https://${CRUCIBLE_DOMAIN:?}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=50 -Xms128m -Xmx512m"
+    volumes:
+      - ./secrets/realm-crucible.json:/opt/keycloak/data/import/realm-crucible.json:ro
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  runtime-api:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/runtime-api:${IMAGE_TAG:?}
+    environment:
+      RUNTIME_DRIVER: docker
+      DOCKER_HOST: ssh://crucible@cr-lab
+      SESSION_RUNTIME: runsc
+      DB_URL: postgres://runtime:${RUNTIME_DB_PASSWORD:?}@postgres:5432/runtime?sslmode=disable
+      AMQP_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672/
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      TERMINAL_PUBLIC_URL: wss://${CRUCIBLE_DOMAIN:?}/api/runtime/v1/terminal
+      TERMINAL_ALLOWED_ORIGINS: https://${CRUCIBLE_DOMAIN:?}
+      MIRROR_CONTAINER: crucible-mirror
+      MIRROR_NETWORK: crucible-mirror-net
+      SANDBOX_OVERHEAD_MEMORY: 80MiB
+      LAB_RESERVED_MEMORY: ${LAB_RESERVED_MEMORY:-2GiB}
+      SESSION_ALLOWED_CAPABILITIES: ${SESSION_ALLOWED_CAPABILITIES:-NET_ADMIN}
+    extra_hosts:
+      - "cr-lab:${LAB_HOST_IP:-10.77.0.11}"
+    volumes:
+      - ./secrets/ssh:/home/app/.ssh:ro
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/runtime-api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  content-service:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/content-service:${IMAGE_TAG:?}
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/content
+      DB_USER: content
+      DB_PASSWORD: ${CONTENT_DB_PASSWORD:?}
+      AMQP_HOST: rabbitmq
+      AMQP_USER: ${RABBITMQ_USER:?}
+      AMQP_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_CLIENT_SECRET: ${CONTENT_CLIENT_SECRET:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/token
+      RUNTIME_API_URL: http://runtime-api:8081
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *java-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8082 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  learning-service:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/learning-service:${IMAGE_TAG:?}
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/learning
+      DB_USER: learning
+      DB_PASSWORD: ${LEARNING_DB_PASSWORD:?}
+      AMQP_HOST: rabbitmq
+      AMQP_USER: ${RABBITMQ_USER:?}
+      AMQP_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_CLIENT_SECRET: ${LEARNING_CLIENT_SECRET:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/token
+      RUNTIME_API_URL: http://runtime-api:8081
+      CONTENT_SERVICE_URL: http://content-service:8082
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *java-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8083 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  web:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/web:${IMAGE_TAG:?}
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  rabbitmq-data:
+  seaweedfs-data:
