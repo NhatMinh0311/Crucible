@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
@@ -382,4 +385,21 @@ func TestSlowViewerDoesNotStallStudent(t *testing.T) {
 			t.Errorf("đầu ra thứ %d trễ %v", i, d)
 		}
 	}
+}
+
+// spec 011 FR-002: crucible_terminal_connections theo chế độ tăng khi mở kết nối, giảm khi đóng.
+func TestConnectionsMetric(t *testing.T) {
+	e := newEnv(t)
+	gauge := func(mode string) float64 {
+		return testutil.ToFloat64(metrics.TerminalConnections.WithLabelValues(mode))
+	}
+	// Kết nối của kiểm thử trước đóng không đồng bộ: chờ bộ đếm về 0 rồi mới đo.
+	eventually(t, "kết nối của kiểm thử trước chưa đóng hết", func() bool { return gauge("INTERACTIVE") == 0 && gauge("VIEW") == 0 })
+	inter, view := 0.0, 0.0
+	c := e.dial("interactive")
+	v := e.dial("view")
+	eventually(t, "kết nối chưa được đếm", func() bool { return gauge("INTERACTIVE") == inter+1 && gauge("VIEW") == view+1 })
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	_ = v.Close(websocket.StatusNormalClosure, "")
+	eventually(t, "kết nối đã đóng vẫn được đếm", func() bool { return gauge("INTERACTIVE") == inter && gauge("VIEW") == view })
 }

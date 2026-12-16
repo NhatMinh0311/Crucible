@@ -11,8 +11,10 @@ import (
 
 // Config là cấu hình của runtime-api. Giá trị mặc định trỏ tới dịch vụ phụ thuộc của dev/compose.yaml.
 type Config struct {
-	Driver              string
-	Port                int
+	Driver string
+	Port   int
+	// MetricsPort phục vụ /metrics, chỉ trong mạng nội bộ của compose (spec 011 FR-001); 0 thì tắt.
+	MetricsPort         int
 	DBURL               string
 	AMQPURL             string
 	EventsExchange      string
@@ -73,6 +75,9 @@ func Load() (Config, error) {
 	var err error
 	if c.Port, err = strconv.Atoi(env("PORT", "8081")); err != nil {
 		return c, fmt.Errorf("PORT: %w", err)
+	}
+	if c.MetricsPort, err = strconv.Atoi(env("METRICS_PORT", "9464")); err != nil {
+		return c, fmt.Errorf("METRICS_PORT: %w", err)
 	}
 	if c.SetupTimeout, err = time.ParseDuration(env("SETUP_TIMEOUT", "60s")); err != nil {
 		return c, fmt.Errorf("SETUP_TIMEOUT: %w", err)

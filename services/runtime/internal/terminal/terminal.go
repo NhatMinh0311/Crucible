@@ -21,6 +21,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -312,7 +313,15 @@ func (h *Handler) keepAlive(ctx context.Context, c *websocket.Conn, cancel conte
 	}
 }
 
+// connected tăng crucible_terminal_connections{mode} và trả hàm giảm lại khi kết nối đóng.
+func connected(mode api.TerminalTicketMode) func() {
+	g := metrics.TerminalConnections.WithLabelValues(string(mode))
+	g.Inc()
+	return g.Dec
+}
+
 func (h *Handler) serveViewer(ctx context.Context, id uuid.UUID, c *websocket.Conn) {
+	defer connected(api.VIEW)()
 	v := &viewer{c: c}
 	// Khóa người xem trước khi vào phòng: đầu ra mới phát trong lúc ghi phần phát lại phải chờ, không đến trước.
 	v.mu.Lock()
@@ -361,6 +370,7 @@ type resize struct {
 }
 
 func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *websocket.Conn) {
+	defer connected(api.INTERACTIVE)()
 	id := sess.ID
 	c.SetReadLimit(maxInputFrame)
 	h.mu.Lock()

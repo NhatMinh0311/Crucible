@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.12 |
+| Phiên bản | 1.13 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -421,6 +421,18 @@ Mọi tác vụ chạy trong `runtime-api`.
 | Ghép bản ghi phiên còn dở | 5 phút | Bản ghi của phiên đã kết thúc chưa ghép (lần ghép trước lỗi) |
 | Xóa bản ghi phiên quá hạn | 1 giờ | Theo `recording.*` (mục 6) |
 
+### 10.1. Chỉ số
+
+`runtime-api` phát các chỉ số của CR-DOC-04 mục 7.2 tại `METRICS_PORT` (spec 011). Chỉ số trạng thái (`crucible_sessions`,
+`crucible_session_queue_length`, `crucible_capacity_bytes`, `crucible_capacity_slots`, `crucible_lab_up`,
+`crucible_outbox_lag_seconds`) được đọc lúc Prometheus lấy mẫu trong một transaction chỉ đọc không giữ khóa sức chứa;
+đọc lỗi thì không phát các chuỗi này và `crucible_metrics_snapshot_error` bằng 1. `crucible_lab_up` theo lần đọc bộ nhớ
+của máy phiên gần nhất (10 giây). `crucible_session_ready_seconds` đo từ `admitted_at` tới khi dựng xong môi trường; phiên dựng lỗi hoặc quá hạn được đếm
+bằng `crucible_session_provision_failed_total`. Chuỗi của các bộ đếm và histogram có tập nhãn cố định được tạo sẵn với
+giá trị 0 để `rate()`, `increase()` không bỏ sót mẫu đầu sau khởi động.
+Chỉ số yêu cầu API mang `operationId` của hợp đồng; yêu cầu bị từ chối trước khi tới operation mang `none`. Nhãn
+không chứa mã phiên hay mã người dùng.
+
 ## 11. Kiểm thử
 
 | Mức | Công cụ | Phạm vi |
@@ -479,6 +491,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép, mỗi tiền tố kết thúc bằng `/` (sai thì dịch vụ không khởi động); image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/nhatminh0311/crucible-labs/` |
 | `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` |
 | `PORT` | Cổng HTTP | `8081` |
+| `METRICS_PORT` | Cổng phục vụ `GET /metrics` (Prometheus), chỉ trong mạng nội bộ của compose; Caddy chuyển mọi đường dẫn `/api/runtime/*` tới `PORT` nên chỉ số không đặt ở cổng đó; cổng bị chiếm thì dịch vụ dừng lúc khởi động; `0` thì tắt | `9464` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |
 | `TERMINAL_PUBLIC_URL` | Địa chỉ WebSocket trả trong vé terminal | `ws://localhost:8081/v1/terminal` |
 | `TERMINAL_ALLOWED_ORIGINS` | Origin của giao diện được mở terminal | `localhost:*,127.0.0.1:*` |
@@ -500,3 +513,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.10 | 16/12/2026 | Sửa theo review toàn bộ M1: mục 3.1 tệp đánh dấu của volume bộ công cụ, mục 6 đóng kết nối terminal dừng shell; BR-M1.21: `runtime.quota.write` nhận tài khoản lớp tự tạo làm tài khoản con; tạo đặt trước khóa tài khoản trước tài khoản gốc; kiểm tra giờ máy của tài khoản gốc theo phần trần chưa chia (BR-M1.18) |
 | 1.11 | 16/12/2026 | Sửa theo review toàn bộ M1 (nhóm P2): mục 3.3 đối soát khi khởi động (phiên `PROVISIONING`, container đã dừng, bộ chuyển tiếp và mạng mồ côi); mục 6 terminal; mục 8 truy vết `traceparent`; mục 12 `SESSION_IMAGE_PREFIXES` kết thúc bằng `/` |
 | 1.12 | 16/12/2026 | Ghi phiên (spec 009, #14): mục 6 ghi phiên, tải bản ghi, thời hạn giữ; mục 7 bảng `recordings`; mục 10 tác vụ tải phần, xóa bản ghi quá hạn; mục 12 `S3_*`, `RECORDING_URL_KEY`, `PUBLIC_BASE_URL`; thư viện `minio-go` |
+| 1.13 | 16/12/2026 | Mục 10.1 chỉ số Prometheus (spec 011, #17); mục 12 `METRICS_PORT` |

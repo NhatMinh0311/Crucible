@@ -19,6 +19,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/docker"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
@@ -152,7 +153,19 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 2 * time.Minute}
-	srvErr := make(chan error, 1)
+	srvErr := make(chan error, 2)
+	var metricsSrv *http.Server
+	if cfg.MetricsPort > 0 {
+		// Cổng riêng: Caddy chuyển mọi đường dẫn /api/runtime/* tới cổng API nên /metrics không đặt ở đó (FR-001).
+		metrics.Registry.MustRegister(&metrics.Collector{Source: sessions, Service: "runtime-api", Log: log})
+		metricsSrv = &http.Server{Addr: fmt.Sprintf(":%d", cfg.MetricsPort), Handler: metrics.Handler(),
+			ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				srvErr <- fmt.Errorf("cổng chỉ số: %w", err)
+			}
+		}()
+	}
 	go func() {
 		log.Info("runtime-api lắng nghe", "port", cfg.Port, "driver", cfg.Driver)
 		srvErr <- srv.ListenAndServe()
@@ -169,6 +182,9 @@ func run(log *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	if metricsSrv != nil {
+		_ = metricsSrv.Shutdown(shutdownCtx)
+	}
 	cancelBg()
 	wg.Wait()
 	sessions.Wait()

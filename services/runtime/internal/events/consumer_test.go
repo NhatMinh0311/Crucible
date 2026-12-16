@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -128,6 +131,7 @@ func TestConsumer(t *testing.T) {
 	})
 
 	t.Run("lỗi quá năm lần thử lại thì chuyển runtime.events.dlq", func(t *testing.T) {
+		before := testutil.ToFloat64(metrics.DeadLettered.WithLabelValues("runtime.events"))
 		publish(t, ch, uuid.New(), "content.lab.published", "hong-han", 1)
 		eventually(t, func() bool {
 			q, err := ch.QueueDeclarePassive("runtime.events.dlq", true, false, false, false, amqp.Table{"x-queue-type": "quorum"})
@@ -138,6 +142,9 @@ func TestConsumer(t *testing.T) {
 		r.mu.Unlock()
 		if attempts := 100 - left; attempts != 6 {
 			t.Errorf("số lần xử lý %d, mong đợi 6 (1 lần đầu + 5 lần thử lại)", attempts)
+		}
+		if got := testutil.ToFloat64(metrics.DeadLettered.WithLabelValues("runtime.events")) - before; got != 1 {
+			t.Errorf("spec 011 crucible_events_dead_lettered_total tăng %v, mong đợi 1", got)
 		}
 	})
 }

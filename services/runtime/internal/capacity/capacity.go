@@ -223,3 +223,22 @@ func reservedSlot(st State, p Pending, inUse map[string]int) (Reservation, bool)
 	}
 	return Reservation{}, false
 }
+
+// Usage trả bộ nhớ đã cấp cho phiên đang chạy và bộ nhớ đặt trước đang giữ mà chưa có phiên dùng tại Now (chỉ số
+// crucible_capacity_bytes, spec 011).
+func (st State) Usage() (used, reserved int64) {
+	inUse := map[string]int{}
+	for _, a := range st.Active {
+		used += a.Bytes
+		if a.Reserved {
+			inUse[a.ReservationID]++
+		}
+	}
+	for _, r := range st.Reservations {
+		if st.Now.Before(r.HoldFrom) || !st.Now.Before(r.HoldTo) {
+			continue
+		}
+		reserved += int64(max(0, r.Slots-inUse[r.ID])) * r.SlotCost
+	}
+	return used, reserved
+}
