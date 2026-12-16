@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.7 |
+| Phiên bản | 1.8 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
@@ -45,7 +45,8 @@ phiên bằng Docker với runtime `runc` (CR-DOC-03 mục 2.3).
 Ngân sách bộ nhớ ước tính của `cr-server`: hệ điều hành và Docker 0,5 GB; PostgreSQL 1,0 GB; Keycloak 0,8 GB;
 RabbitMQ, SeaweedFS 0,7 GB; Prometheus, Grafana 0,6 GB; dịch vụ M1–M3 và giao diện 1,6 GB; Caddy, Dozzle 0,1 GB; tổng
 khoảng 5,3 GB. Số đo thực tế (thử nghiệm S5): các dịch vụ ứng dụng và nền tảng dùng khoảng 1,3 GiB khi chạy kiểm tra
-sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 5,25 GiB.
+sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,31 GiB (Prometheus 512 MiB, Grafana
+256 MiB, dịch vụ `backup` 256 MiB, node-exporter, Dozzle mỗi dịch vụ 64 MiB; spec 011 SC-003).
 
 Trên `cr-lab`, hệ điều hành, Docker Engine và máy chủ gói nội bộ chiếm khoảng 1,5 GB; `LAB_RESERVED_MEMORY` đặt 2 GiB.
 Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
@@ -149,6 +150,8 @@ có tệp này từ lần chạy trước không khởi động lại được (
 | `/auth/*` | `keycloak:8080` | Keycloak chạy với `KC_HTTP_RELATIVE_PATH=/auth`, `KC_HOSTNAME=https://<tên miền>/auth`; token mang `iss` công khai |
 | `/api/runtime/*` | `runtime-api:8081` | Bỏ tiền tố; gồm WebSocket terminal |
 | `/api/content/*`, `/api/learning/*` | `content-service:8082`, `learning-service:8083` | Bỏ tiền tố |
+| `/grafana/*` | `grafana:3000` | Grafana phục vụ từ đường dẫn con (`GF_SERVER_SERVE_FROM_SUB_PATH`), đăng nhập bằng tài khoản `admin` |
+| `/dozzle/*` | `dozzle:8080` | `DOZZLE_BASE=/dozzle`, đăng nhập bằng tài khoản `admin` trong `secrets/dozzle/users.yml` |
 | Còn lại | `web:8080` | Ứng dụng một trang |
 
 Dịch vụ không gọi địa chỉ công khai từ bên trong (CA nội bộ của Caddy không được Java và Go tin): khóa công khai và token
@@ -221,9 +224,10 @@ flowchart LR
 
 | Thành phần | Vai trò | Lưu giữ |
 |---|---|---|
-| Prometheus | Metric của dịch vụ và hai máy ảo (`node-exporter`); đánh giá luật cảnh báo | 7 ngày |
-| Grafana | Dashboard; đăng nhập qua Keycloak; gửi cảnh báo tới kênh chat của nhóm | |
-| Dozzle | Xem log của container trên `cr-server` (chỉ đọc) | Theo `log-opts` của Docker |
+| Prometheus | Metric của dịch vụ và hai máy ảo (`node-exporter`); đánh giá luật cảnh báo (`deploy/prometheus/alerts.yml`, kiểm thử luật trong `alerts_test.yml` chạy ở CI) | 7 ngày, volume `prometheus-data` |
+| Grafana | Dashboard lưu trong kho mã (`deploy/grafana/`); đăng nhập bằng tài khoản `admin`, mật khẩu `GRAFANA_ADMIN_PASSWORD` trong `.env`; hiện cảnh báo của Prometheus. Đăng nhập qua Keycloak và gửi cảnh báo tới kênh chat của nhóm là hướng phát triển | Volume `grafana-data` |
+| Dozzle | Xem log của container trên `cr-server` (chỉ đọc: thao tác dừng, khởi động lại, shell để mặc định tắt); socket Docker gắn chỉ đọc vẫn cho gọi mọi API nên Dozzle chỉ mở qua Caddy với tài khoản `admin`, mật khẩu `DOZZLE_PASSWORD` (`deploy.sh` băm bcrypt vào `secrets/dozzle/users.yml`) | Theo `log-opts` của Docker |
+| node-exporter | Chỉ số máy của `cr-server` (container `network_mode: host`, nghe trên gateway Docker `DOCKER_GATEWAY_IP`, mặc định `172.17.0.1`, để chỉ container trên máy đọc được) và `cr-lab` (gói của Ubuntu, `ufw` chỉ nhận 9100 từ `cr-server`); textfile collector trên `cr-server` đọc `/opt/crucible/backup-metrics` | |
 
 ### 7.2. Chỉ số nghiệp vụ
 
@@ -290,6 +294,44 @@ flowchart LR
 
 Diễn tập khôi phục PostgreSQL từ bản `pg_dump` gần nhất vào một máy chủ PostgreSQL mới được thực hiện ít nhất một lần
 trước khi bảo vệ, có biên bản ghi thời gian thực tế.
+
+
+### 8.1. Dịch vụ `backup`
+
+Image `ghcr.io/nhatminh0311/crucible/backup` (`images/crucible-backup/`) chạy `pg_dump -Fc` cho các CSDL `runtime`,
+`content`, `learning`, `keycloak` mỗi giờ (lượt đầu khi khởi động) và tải lên SeaweedFS:
+
+| Loại | Đường dẫn trong bucket `backups` | Giữ |
+|---|---|---|
+| Theo giờ | `hourly/<csdl>/<yyyymmddThhmmssZ>.dump` (giờ UTC) | 48 bản mới nhất |
+| Theo ngày | `daily/<csdl>/<yyyymmdd>.dump`, chép từ lượt thành công đầu tiên của mỗi ngày UTC | 14 bản mới nhất |
+
+Mỗi CSDL sao lưu thành công ghi `crucible_backup_last_success_timestamp{target="<csdl>"}` vào
+`/opt/crucible/backup-metrics`, node-exporter của `cr-server` đọc qua textfile collector; cảnh báo "Sao lưu thất bại"
+dựa trên chỉ số này. Chạy một lượt ngay: `docker compose run --rm backup once`.
+
+### 8.2. Khôi phục PostgreSQL
+
+Khôi phục một CSDL từ bản theo giờ mới nhất vào máy chủ PostgreSQL đích (ví dụ `postgres` mới sau khi mất volume),
+chạy trên `cr-server` trong `/opt/crucible`:
+
+```bash
+set -a; . ./.env; set +a
+DB=runtime
+docker compose run --rm --entrypoint sh -e DB="$DB" backup -c '
+  mcli alias set s3 http://seaweedfs:8333 "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null
+  key=$(mcli ls "s3/backups/hourly/$DB/" | awk "{print \$NF}" | sort | tail -1)
+  mcli cp --quiet "s3/backups/hourly/$DB/$key" /tmp/db.dump >/dev/null
+  pg_restore -h postgres -U postgres -d "$DB" --clean --if-exists --no-owner /tmp/db.dump && echo "đã khôi phục $key"'
+```
+
+CSDL đích phải tồn tại (`postgres/` của `deploy/` tạo các CSDL và người dùng khi khởi tạo volume mới). Sau khi khôi
+phục, khởi động lại dịch vụ dùng CSDL đó. Bản sao lưu nằm trên SeaweedFS của chính `cr-server`, nên bản theo ngày phải
+được chép ra máy vật lý (`mcli mirror s3/backups/daily <thư mục>`) để còn dùng được khi mất cả máy ảo.
+
+Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu): sao lưu, xoay vòng (giữ 2 bản theo giờ khi đặt
+`KEEP_HOURLY=2`), khôi phục vào máy chủ PostgreSQL mới đủ dữ liệu trong 3 giây. Biên bản diễn tập trên môi trường chuẩn
+với dữ liệu thật được ghi tại đây trước khi bảo vệ.
 
 ## 9. Đo yêu cầu chất lượng
 
@@ -366,3 +408,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.5 | 16/12/2026 | Triển khai (spec 008): `infra/push-deploy.sh`, định tuyến của Caddy, Keycloak tại `/auth`, máy chủ gói chạy bằng systemd trên `cr-lab`, đổi bộ nhớ máy ảo đã dựng; số đo thử nghiệm S5: chi phí gVisor 80 MiB, sức chứa, bộ nhớ của `cr-server` |
 | 1.6 | 16/12/2026 | Mục 3: `sshd` của `cr-lab` dùng `MaxStartups 200:30:400` theo thử nghiệm S3 |
 | 1.7 | 16/12/2026 | Mục 7.2: `crucible_capacity_bytes`, trạng thái `free` của `crucible_capacity_slots`, nhãn `purpose` của `crucible_exec_duration_seconds`, chỉ số yêu cầu API của `runtime-api` (spec 011) |
+| 1.8 | 17/12/2026 | Giám sát và sao lưu (spec 011, #17): ngân sách bộ nhớ của `cr-server`, mục 3.5 định tuyến `/grafana`, `/dozzle`; mục 7.1 thành phần; mục 8.1 dịch vụ `backup`, mục 8.2 khôi phục |
