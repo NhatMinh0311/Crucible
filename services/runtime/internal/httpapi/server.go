@@ -121,6 +121,10 @@ func (s *Server) TerminateSession(ctx context.Context, req api.TerminateSessionR
 	if !p.HasScope(auth.ScopeSessionsWrite) && !p.HasRole(auth.RoleAdmin) {
 		return nil, problem.ErrForbidden
 	}
+	// Lý do ADMIN ghi nhận quản trị viên kết thúc phiên; tài khoản dịch vụ dùng COMPLETED, CANCELLED (runtime-api 1.2.3).
+	if api.EndReason(req.Body.Reason) == api.EndReasonADMIN && !p.HasRole(auth.RoleAdmin) {
+		return nil, problem.New(http.StatusForbidden, "FORBIDDEN", "Lý do ADMIN chỉ dành cho vai trò ADMIN")
+	}
 	sess, err := s.Sessions.Terminate(ctx, req.SessionId, api.EndReason(req.Body.Reason))
 	if err != nil {
 		return nil, err
