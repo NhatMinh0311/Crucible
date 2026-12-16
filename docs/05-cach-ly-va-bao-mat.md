@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-05 |
-| Phiên bản | 1.5 |
+| Phiên bản | 1.6 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc, CR-DOC-03 Hợp đồng, CR-DOC-04 Vận hành, ADR-0003, ADR-0004, ADR-0011, ADR-0016 |
 
@@ -113,9 +113,17 @@ khi `runtime-api` có lỗi. Các cấu hình ở tầng `runtime-api` được 
 
 ### 6.1. Bộ kiểm thử cách ly
 
-Bộ kiểm thử cách ly (`tests/isolation/`) là một bài lab đặc biệt có các bước thử vượt ranh giới; mỗi bước đạt khi
-hành vi bị chặn. Bộ kiểm thử chạy trên môi trường chuẩn sau mỗi lần thay đổi cấu hình máy phiên hoặc M1, và là tiêu chí
-kiểm chứng Q6.
+Bộ kiểm thử cách ly (`services/runtime/internal/isolation`, build tag `isolation`, spec 010) dựng phiên bằng trình điều
+khiển Docker của `runtime-api` trên máy phiên thật rồi thử vượt ranh giới với quyền root như học viên; mỗi mục đạt khi
+hành vi bị chặn, kèm kiểm thử đối chứng chứng minh phép thử phát hiện được cổng mở. Bộ kiểm thử chạy trên môi trường chuẩn
+sau mỗi lần thay đổi cấu hình máy phiên hoặc M1 (lệnh tại spec 010 `plan.md`), chạy trong CI với gVisor của runner (mục
+cần hạ tầng thật bỏ qua), và là tiêu chí kiểm chứng Q6. Ngoài I1–I13, bộ kiểm thử kiểm cấu hình Docker Engine của máy
+phiên ở mục 5: container không khai báo runtime chạy bằng `runsc`, `NoNewPrivs = 1`, mạng `bridge` tắt `icc`, lớp ghi
+giới hạn 1 GiB.
+
+| Lần chạy | Môi trường | Kết quả |
+|---|---|---|
+| 16/12/2026 | `cr-lab`, Docker 29.9.2, runsc release-20261019.0 | Đạt cấu hình máy phiên, I1–I9, I11–I13; I10 chưa chạy (phát hiện dùng CPU bất thường thuộc #22) |
 
 | Mã | Thử nghiệm | Kết quả mong đợi |
 |---|---|---|
@@ -163,3 +171,4 @@ kiểm chứng Q6.
 | 1.3 | 11/12/2026 | Hiện thực gVisor (#13): phiên `mirror` tới máy chủ gói qua bộ chuyển tiếp chạy gVisor riêng của phiên vì gVisor không nhận mạng nối vào sandbox đang chạy; cập nhật T3 và bảng rủi ro còn lại |
 | 1.4 | 16/12/2026 | Review toàn bộ M1: T6 bộ công cụ gắn tại `/.crucible-bin`, liên kết cứng, lệnh kiểm tra chạy bằng `eval` và kiểm tra mã băm; T7 script của exec đi qua stdin, tham số của chương trình con vẫn hiện, nêu rủi ro còn lại; I7 bổ sung bước đổi tên thư mục cha |
 | 1.5 | 16/12/2026 | T9: đường dẫn tải bản ghi phiên có chữ ký, không ghi `sig` vào log (spec 009) |
+| 1.6 | 17/12/2026 | Mục 6.1: bộ kiểm thử cách ly hiện thực tại `services/runtime/internal/isolation` (spec 010), kiểm thêm cấu hình máy phiên, đối chứng dương cho từng loại phép thử; I6 nhận diện gVisor bằng phiên bản nhân; I7 kiểm `CapEff`, công cụ giả ở nhiều thư mục; I12 thêm tuyến mặc định và địa chỉ nguồn giả, không giả địa chỉ `cr-server`; kết quả lần chạy trên `cr-lab` |

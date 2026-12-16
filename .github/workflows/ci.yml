@@ -166,6 +166,10 @@ jobs:
         env:
           TEST_SESSION_RUNTIME: runsc
         run: go test -race -count=1 -timeout 10m ./internal/driver/...
+      - name: Bộ kiểm thử cách ly với gVisor (spec 010; mục cần hạ tầng thật bỏ qua)
+        env:
+          TEST_SESSION_RUNTIME: runsc
+        run: go test -tags isolation -count=1 -timeout 10m -v ./internal/isolation/
 
   content:
     name: content
