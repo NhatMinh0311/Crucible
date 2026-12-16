@@ -156,9 +156,6 @@ func checkBudget(ctx context.Context, tx pgx.Tx, root string, month time.Time, e
 
 // Create tạo đặt trước (spec 006 FR-012, FR-013), có khóa lặp lại an toàn.
 func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, body api.ReservationCreate) (api.Reservation, error) {
-	if err := s.validate(body); err != nil {
-		return api.Reservation{}, err
-	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return api.Reservation{}, err
@@ -176,6 +173,10 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, body
 				return errReuse
 			}
 			return json.Unmarshal(prev.Response, &out)
+		}
+		// Kiểm tra sau khi tra khóa: yêu cầu gửi lại sau khi giờ bắt đầu đã qua vẫn nhận phản hồi đã lưu.
+		if err := s.validate(body); err != nil {
+			return err
 		}
 		if err := store.LockCapacity(ctx, tx); err != nil {
 			return err
