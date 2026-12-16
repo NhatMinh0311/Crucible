@@ -59,7 +59,7 @@ Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
 | Lối vào | Caddy tại `cr-server`, cổng 443; định tuyến `/api/<module>`, `/auth`, terminal WebSocket, giao diện |
 | Chứng chỉ | CA nội bộ của Caddy (`tls internal`); chứng chỉ CA được nhập vào trình duyệt của người dùng |
 | Truy cập từ xa | Tailscale trên `cr-server`; thành viên trong tailnet truy cập giao diện, Grafana, Dozzle qua tên MagicDNS |
-| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP; `sshd` nhận tới 200 kết nối đang bắt tay (`MaxStartups 200:30:400`) vì `runtime-api` mở một kết nối SSH cho mỗi lời gọi Docker (thử nghiệm S3) |
+| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP; `sshd` nhận tới 200 kết nối đang bắt tay (`MaxStartups 200:30:400`) vì mỗi exec, terminal của `runtime-api` mở một kết nối SSH mới (thử nghiệm S3). Máy đã dựng trước thay đổi này: ghi `/etc/ssh/sshd_config.d/50-crucible.conf` như cloud-init rồi `systemctl reload ssh` |
 | Mạng của phiên | Mạng Docker trên `cr-lab`; `default-address-pools` dải `172.30.0.0/16`, mỗi mạng một khối `/28` (CR-MOD-M1 mục 3.2) |
 
 ### 3.4. Dựng môi trường chuẩn
