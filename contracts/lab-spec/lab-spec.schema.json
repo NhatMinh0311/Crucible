@@ -340,7 +340,7 @@
           "required": ["run"],
           "properties": {
             "run": {
-              "description": "Mẫu. Chạy bằng /.crucible-bin/sh với PATH chỉ gồm /.crucible-bin; gọi công cụ bằng tên, không dùng đường dẫn /opt/crucible/bin. Mã thoát 0 là đạt.",
+              "description": "Mẫu. Chạy bằng /.crucible-bin/sh với PATH chỉ gồm /.crucible-bin; gọi công cụ bằng tên (đường dẫn cũ /opt/crucible/bin không còn). Mã thoát 0 là đạt.",
               "type": "string",
               "minLength": 1,
               "maxLength": 4096

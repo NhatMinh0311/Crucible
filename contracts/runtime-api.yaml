@@ -184,7 +184,7 @@ paths:
       description: |
         Chỉ tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2). Với `purpose = CHECK`, script chạy bằng
         `/.crucible-bin/sh`, `PATH=/.crucible-bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
-        Script gọi công cụ bằng tên qua `PATH`, không dùng đường dẫn tuyệt đối `/opt/crucible/bin`.
+        Script gọi công cụ bằng tên qua `PATH`; đường dẫn cũ `/opt/crucible/bin` không còn tồn tại.
 
         Script phải in xong kết luận trước khi tiến trình chính của nó thoát và không để lại tiến trình nền giữ đầu ra;
         quy định và lý do tại CR-DOC-03 mục 7.
