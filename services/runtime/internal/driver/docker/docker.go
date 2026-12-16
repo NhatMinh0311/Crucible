@@ -542,23 +542,14 @@ func (d *Driver) List(ctx context.Context) ([]driver.Instance, error) {
 func tarFiles(files []driver.File) (io.Reader, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	dirs := map[string]bool{}
 	now := time.Now()
 	for _, f := range files {
 		p := path.Clean(f.Path)
 		if !path.IsAbs(p) || p == "/" {
 			return nil, fmt.Errorf("đường dẫn tệp phải tuyệt đối: %q", f.Path)
 		}
-		var parents []string
-		for dir := path.Dir(p); dir != "/" && !dirs[dir]; dir = path.Dir(dir) {
-			parents = append([]string{dir}, parents...)
-		}
-		for _, dir := range parents {
-			dirs[dir] = true
-			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: strings.TrimPrefix(dir, "/") + "/", Mode: 0o755, ModTime: now}); err != nil {
-				return nil, err
-			}
-		}
+		// Không ghi mục thư mục: tar giải nén đổi quyền của thư mục đã có theo mục đó (/tmp 1777 thành 755, /root 700
+		// thành 755, review M1 DRV-N3); tar của BusyBox tự tạo thư mục cha còn thiếu.
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: strings.TrimPrefix(p, "/"),
 			Mode: int64(f.Mode.Perm()), Size: int64(len(f.Content)), ModTime: now}); err != nil {
 			return nil, err

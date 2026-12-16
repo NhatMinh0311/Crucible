@@ -510,6 +510,25 @@ func TestToolsMountCannotBeRenamed(t *testing.T) {
 	}
 }
 
+// DRV-N3: ghi tệp của bài lab không đổi quyền của thư mục cha đã có (/tmp phải giữ 1777, /root giữ 700).
+func TestFilesKeepParentModes(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, func(s *driver.Spec) {
+		s.Files = []driver.File{
+			{Path: "/tmp/goi-y.txt", Content: "a", Mode: 0o644},
+			{Path: "/root/a/b/c.txt", Content: "b", Mode: 0o600},
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := check(t, d, h, `stat -c '%a %n' /tmp /root /root/a/b /root/a/b/c.txt`)
+	want := "1777 /tmp\n700 /root\n755 /root/a/b\n600 /root/a/b/c.txt\n"
+	if res.Stdout != want {
+		t.Fatalf("quyền sau khi ghi tệp:\n%s\nmong đợi:\n%s", res.Stdout, want)
+	}
+}
+
 func TestExecCleanup(t *testing.T) {
 	d := newDriver(t)
 	h, err := provision(t, d, func(s *driver.Spec) {
