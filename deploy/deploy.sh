@@ -30,7 +30,8 @@ finish() {
 [ "$(stat -c %a .env)" = 600 ] || die ".env phải có quyền 600"
 required=(CRUCIBLE_DOMAIN POSTGRES_PASSWORD RUNTIME_DB_PASSWORD CONTENT_DB_PASSWORD LEARNING_DB_PASSWORD
   KEYCLOAK_DB_PASSWORD RABBITMQ_USER RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD CONTENT_CLIENT_SECRET
-  LEARNING_CLIENT_SECRET RUNTIME_CLIENT_SECRET DEMO_USERS_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY RECORDING_URL_KEY)
+  LEARNING_CLIENT_SECRET RUNTIME_CLIENT_SECRET DEMO_USERS_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY RECORDING_URL_KEY
+  GRAFANA_ADMIN_PASSWORD DOZZLE_PASSWORD)
 set -a
 # shellcheck disable=SC1091 # .env chỉ có trên cr-server
 . ./.env
@@ -59,6 +60,17 @@ render() { # $1=mẫu $2=đích $3=chủ sở hữu
 render keycloak/realm-crucible.json secrets/realm-crucible.json "$KEYCLOAK_UID"
 render seaweedfs/s3.json secrets/s3.json 0
 
+# Tài khoản Dozzle (mật khẩu băm bcrypt) và thư mục chỉ số sao lưu (người dùng postgres, uid 70, của image backup ghi;
+# node-exporter đọc).
+DOZZLE_IMAGE=amir20/dozzle:v11.6.3
+users="$(mktemp)"
+docker run --rm "$DOZZLE_IMAGE" generate admin --password "$DOZZLE_PASSWORD" --name Admin > "$users" ||
+  die "không tạo được tài khoản Dozzle"
+sudo install -d -m 700 secrets/dozzle
+sudo install -m 600 "$users" secrets/dozzle/users.yml
+rm -f "$users"
+sudo install -d -m 755 -o 70 -g 70 backup-metrics
+
 # Khóa SSH của runtime-api (cloud-init đặt tại ssh/runtime-api) và khóa máy của cr-lab (create-vms.sh ghi vào
 # known_hosts của ops) được chép cho người dùng của container.
 [ -f ssh/runtime-api ] || die "thiếu khóa ssh/runtime-api (infra/cloud-init/cr-server.yaml)"
@@ -73,7 +85,8 @@ log "Kéo image $TAG"
 export IMAGE_TAG="$TAG"
 # CRUCIBLE_NO_PULL=1: dùng image đã nạp sẵn trên máy (thử trước khi image được đẩy lên GHCR).
 if [ "${CRUCIBLE_NO_PULL:-}" = 1 ]; then
-  docker compose pull --quiet caddy postgres rabbitmq seaweedfs keycloak || finish pull-failed
+  docker compose pull --quiet caddy postgres rabbitmq seaweedfs keycloak prometheus node-exporter grafana dozzle backup ||
+    finish pull-failed
 else
   docker compose pull --quiet || finish pull-failed
 fi
