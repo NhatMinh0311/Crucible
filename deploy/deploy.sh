@@ -66,13 +66,8 @@ sudo install -m 600 -o "$APP_UID" -g "$APP_UID" ssh/runtime-api secrets/ssh/runt
 sudo install -m 600 -o "$APP_UID" -g "$APP_UID" ssh/config secrets/ssh/config
 grep '^cr-lab ' ~/.ssh/known_hosts | sudo install -m 600 -o "$APP_UID" -g "$APP_UID" /dev/stdin secrets/ssh/known_hosts
 
-# 2. Tag và image: kéo trước, lỗi thì dừng khi chưa đổi gì
+# 2. Image: kéo trước, lỗi thì dừng khi chưa đổi gì (Compose ưu tiên biến của shell hơn .env)
 log "Kéo image $TAG"
-if grep -q '^IMAGE_TAG=' .env; then
-  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" .env
-else
-  printf 'IMAGE_TAG=%s\n' "$TAG" >> .env
-fi
 export IMAGE_TAG="$TAG"
 # CRUCIBLE_NO_PULL=1: dùng image đã nạp sẵn trên máy (thử trước khi image được đẩy lên GHCR).
 if [ "${CRUCIBLE_NO_PULL:-}" = 1 ]; then
@@ -81,7 +76,13 @@ else
   docker compose pull --quiet || finish pull-failed
 fi
 
-# 3. Khởi động; Compose chỉ tạo lại dịch vụ có image hoặc cấu hình thay đổi
+# 3. Ghi tag vào .env để lệnh docker compose về sau dùng đúng phiên bản; khởi động, Compose chỉ tạo lại dịch vụ có
+#    image hoặc cấu hình thay đổi
+if grep -q '^IMAGE_TAG=' .env; then
+  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" .env
+else
+  printf 'IMAGE_TAG=%s\n' "$TAG" >> .env
+fi
 log "Khởi động dịch vụ"
 docker compose up -d --wait --wait-timeout 600 --remove-orphans || finish up-failed
 docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile > /dev/null || finish caddy-failed

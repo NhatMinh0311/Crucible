@@ -15,11 +15,15 @@ http() { curl -fsS --max-time 30 --cacert caddy-root.crt --resolve "$CRUCIBLE_DO
 step() { printf -- '--- %s\n' "$*"; }
 fail() { printf 'THẤT BẠI: %s\n' "$*" >&2; exit 1; }
 
+# Thử lại trong 60 giây: ngay sau khi Caddy nạp lại cấu hình hoặc dịch vụ vừa khởi động có thể trả 503 thoáng qua.
+retry() { local i; for i in $(seq 30); do "$@" > /dev/null 2>&1 && return 0; sleep 2; done; "$@" > /dev/null; }
+up() { http "$1" | jq -e '.status == "UP"'; }
+
 step "healthz"
-http "$BASE/" > /dev/null || fail "web"
-http "$BASE/api/runtime/healthz" > /dev/null || fail "runtime-api"
-http "$BASE/api/content/actuator/health" | jq -e '.status == "UP"' > /dev/null || fail "content-service"
-http "$BASE/api/learning/actuator/health" | jq -e '.status == "UP"' > /dev/null || fail "learning-service"
+retry http "$BASE/" || fail "web"
+retry http "$BASE/api/runtime/healthz" || fail "runtime-api"
+retry up "$BASE/api/content/actuator/health" || fail "content-service"
+retry up "$BASE/api/learning/actuator/health" || fail "learning-service"
 issuer="$(http "$BASE/auth/realms/crucible/.well-known/openid-configuration" | jq -r .issuer)"
 [ "$issuer" = "$BASE/auth/realms/crucible" ] || fail "issuer của Keycloak là $issuer"
 
