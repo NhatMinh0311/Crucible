@@ -51,7 +51,7 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | Lệnh | Theo image (`tini -- sleep infinity`); PID 1 là tiến trình khởi tạo do M1 chèn (`Init`, BR-M1.31); terminal và lệnh kiểm tra đều đi qua exec |
 | Giới hạn | `Memory` bằng `MemorySwap` = bộ nhớ của mức tài nguyên + `SANDBOX_OVERHEAD_MEMORY` (giới hạn áp dụng cho cả sandbox gVisor, CR-DOC-04 mục 10); `NanoCPUs` theo mức tài nguyên; `PidsLimit` 512; lớp ghi của hệ thống tệp gốc tối đa 1 GiB do cấu hình runtime `runsc` của máy phiên (CR-DOC-04 mục 3.4) |
 | Bảo mật | Bộ capability mặc định của Docker, `CapAdd` theo BR-M1.26; `no-new-privileges`; không gắn socket Docker, không gắn thư mục của máy |
-| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (M1 chạy lớp bọc và lệnh kiểm tra từ đây) và `/opt/crucible/bin` (tương thích) (ADR-0011, CR-DOC-05 T6) |
+| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6) |
 | Mạng | `none`, hoặc mạng riêng của phiên với `network: mirror` (mục 3.2) |
 | Khởi động lại | Không (`RestartPolicy: no`): vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox; nếu khởi động lại, container thành môi trường mới trống trong khi phiên vẫn tiếp tục (BR-M1.17) |
 | Tên máy | `lab` |

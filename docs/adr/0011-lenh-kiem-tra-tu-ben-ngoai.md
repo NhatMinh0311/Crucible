@@ -11,8 +11,8 @@ Học viên có quyền root trong môi trường nên có thể thay `curl`, `g
 
 ## Quyết định
 - M1 gắn vào mỗi container phiên một volume chỉ đọc tại `/.crucible-bin` chứa BusyBox, `curl`, `jq` liên kết tĩnh.
-  Điểm gắn nằm ngay dưới `/` để học viên không đổi tên được thư mục chứa nó; lệnh BusyBox là liên kết cứng. Volume
-  cũng được gắn tại `/opt/crucible/bin` để tương thích, M1 không chạy gì từ đường dẫn này (sửa đổi 16/12/2026).
+  Điểm gắn nằm ngay dưới `/` để học viên không đổi tên được thư mục chứa nó; lệnh BusyBox là liên kết cứng. Đường dẫn
+  cũ `/opt/crucible/bin` không còn được gắn: học viên đổi tên được thư mục cha của nó (sửa đổi 16/12/2026).
 - Lệnh kiểm tra được M2 gửi qua `runtime-api`, chạy bằng exec với `/.crucible-bin/sh`, `PATH=/.crucible-bin`, biến
   môi trường rỗng, không nạp tệp cấu hình shell; nội dung script đi qua stdin của exec (kèm mã băm có muối trong tham số),
   chạy bằng `eval` trong shell con của lớp bọc, không nằm trong dòng lệnh. Vì học viên là `root` cùng uid với lệnh kiểm

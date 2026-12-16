@@ -44,15 +44,13 @@ const (
 	// con như /opt/crucible/bin thì học viên đổi tên được thư mục cha, điểm gắn đi theo, rồi dựng /opt/crucible/bin giả
 	// để làm giả kết quả kiểm tra (T6).
 	toolsDir = "/.crucible-bin"
-	// legacyToolsDir là điểm gắn cũ, giữ để script viết theo hợp đồng trước đây vẫn chạy; M1 không chạy gì từ đây.
-	legacyToolsDir = "/opt/crucible/bin"
 	// toolsImageDir là thư mục bộ công cụ bên trong image bộ công cụ.
 	toolsImageDir = "/opt/crucible/bin"
 )
 
 // Options là cấu hình của trình điều khiển (CR-MOD-M1 mục 12).
 type Options struct {
-	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào môi trường (toolsDir, legacyToolsDir).
+	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào môi trường tại toolsDir.
 	ToolsImage string
 	// Runtime là runtime của container phiên (SESSION_RUNTIME); rỗng nghĩa là runc.
 	Runtime string
@@ -265,10 +263,7 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			NetworkMode:   container.NetworkMode(networkMode),
 			ExtraHosts:    extraHosts,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
-			Mounts: []mount.Mount{
-				{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true},
-				{Type: mount.TypeVolume, Source: tools, Target: legacyToolsDir, ReadOnly: true},
-			},
+			Mounts:        []mount.Mount{{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true}},
 		},
 	})
 	if err != nil {

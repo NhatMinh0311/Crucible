@@ -142,7 +142,7 @@ func TestProvisionAndExec(t *testing.T) {
 	})
 
 	t.Run("D3 không capability bổ sung, công cụ chỉ đọc", func(t *testing.T) {
-		res := check(t, d, h, `grep CapEff /proc/self/status; touch /opt/crucible/bin/x`)
+		res := check(t, d, h, `grep CapEff /proc/self/status; touch /.crucible-bin/x`)
 		if !strings.Contains(res.Stdout, "00000000a80425fb") && !strings.Contains(res.Stdout, "00000000a80405fb") {
 			t.Errorf("CapEff khác mặc định của Docker: %q", res.Stdout)
 		}
@@ -151,10 +151,11 @@ func TestProvisionAndExec(t *testing.T) {
 		}
 	})
 
-	t.Run("T6 đổi tên thư mục cha của bộ công cụ không làm giả được kết quả kiểm tra", func(t *testing.T) {
-		// Học viên là root: đổi tên /opt/crucible (điểm gắn cũ đi theo) rồi dựng /opt/crucible/bin/env, sh, busybox giả trả 0.
+	t.Run("T6 công cụ giả ở đường dẫn cũ không làm giả được kết quả kiểm tra", func(t *testing.T) {
+		// Học viên là root: dựng /opt/crucible/bin (đường dẫn cũ của bộ công cụ) với env, sh, busybox giả trả 0, thử đổi tên
+		// điểm gắn thật.
 		restore, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
-			Script: `mv /opt/crucible /opt/c2 && mkdir -p /opt/crucible/bin && for f in env sh busybox; do printf '#!/bin/sh\nexit 0\n' > /opt/crucible/bin/$f; chmod +x /opt/crucible/bin/$f; done
+			Script: `mkdir -p /opt/crucible/bin && for f in env sh busybox; do printf '#!/bin/sh\nexit 0\n' > /opt/crucible/bin/$f; chmod +x /opt/crucible/bin/$f; done
 mv /.crucible-bin /x 2>/dev/null && echo doi-ten-duoc; true`})
 		if err != nil || restore.ExitCode != 0 || strings.Contains(restore.Stdout, "doi-ten-duoc") {
 			t.Fatalf("restore: %+v %v", restore, err)
