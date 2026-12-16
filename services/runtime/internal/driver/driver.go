@@ -97,4 +97,8 @@ type Driver interface {
 	// Watch phát Exit khi môi trường dừng hoặc bị hết bộ nhớ; kênh đóng khi ctx kết thúc.
 	Watch(ctx context.Context) <-chan Exit
 	List(ctx context.Context) ([]Instance, error)
+	// MemoryTotal trả tổng bộ nhớ của máy phiên, dùng tính sức chứa (CR-MOD-M1 mục 5.1).
+	MemoryTotal(ctx context.Context) (int64, error)
+	// Pull kéo image lên máy phiên nếu chưa có (ADR-0007).
+	Pull(ctx context.Context, image string) error
 }

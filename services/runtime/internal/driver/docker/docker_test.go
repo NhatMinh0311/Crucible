@@ -663,3 +663,25 @@ func TestMirrorNetwork(t *testing.T) {
 		}
 	})
 }
+
+// CR-MOD-M1 mục 5.1: bộ nhớ của máy phiên đọc từ docker info; ADR-0007: kéo sẵn image.
+func TestMemoryTotalAndPull(t *testing.T) {
+	d := newDriver(t)
+	ctx := context.Background()
+	t.Run("bộ nhớ của máy phiên", func(t *testing.T) {
+		total, err := d.MemoryTotal(ctx)
+		if err != nil || total < 256<<20 {
+			t.Fatalf("MemoryTotal = %d, %v", total, err)
+		}
+	})
+	t.Run("ADR-0007 kéo image đã có trả về ngay", func(t *testing.T) {
+		if err := d.Pull(ctx, labImage); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("ADR-0007 image không tồn tại báo lỗi", func(t *testing.T) {
+		if err := d.Pull(ctx, "registry.invalid/crucible/khong-co:1"); err == nil {
+			t.Fatal("mong đợi lỗi")
+		}
+	})
+}

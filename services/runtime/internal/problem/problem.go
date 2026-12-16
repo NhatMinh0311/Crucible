@@ -12,6 +12,8 @@ type Error struct {
 	Status int
 	Code   string
 	Detail string
+	// Capacity là trường mở rộng của CAPACITY_UNAVAILABLE (CR-DOC-03 mục 3.4).
+	Capacity any
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Detail }
@@ -35,12 +37,13 @@ func Validation(detail string) *Error {
 }
 
 type body struct {
-	Type    string `json:"type"`
-	Title   string `json:"title"`
-	Status  int    `json:"status"`
-	Code    string `json:"code"`
-	Detail  string `json:"detail,omitempty"`
-	TraceID string `json:"traceId,omitempty"`
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	Status   int    `json:"status"`
+	Code     string `json:"code"`
+	Detail   string `json:"detail,omitempty"`
+	TraceID  string `json:"traceId,omitempty"`
+	Capacity any    `json:"capacity,omitempty"`
 }
 
 // Write ghi lỗi dạng application/problem+json. Lỗi không phải *Error được trả thành 500 INTERNAL.
@@ -52,10 +55,11 @@ func Write(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.Status)
 	_ = json.NewEncoder(w).Encode(body{
-		Type:   "about:blank",
-		Title:  http.StatusText(p.Status),
-		Status: p.Status,
-		Code:   p.Code,
-		Detail: p.Detail,
+		Type:     "about:blank",
+		Title:    http.StatusText(p.Status),
+		Status:   p.Status,
+		Code:     p.Code,
+		Detail:   p.Detail,
+		Capacity: p.Capacity,
 	})
 }
