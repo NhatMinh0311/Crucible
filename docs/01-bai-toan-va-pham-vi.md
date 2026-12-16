@@ -224,7 +224,7 @@ tiến trình của container) thuộc cấu hình triển khai, không có trê
 | `cpuAbuse.ratio` | Ngưỡng dùng CPU bất thường so với giới hạn CPU | 0,9 | 0,5–1,0 | M1 | AC-R5.1 |
 | `cpuAbuse.windowMinutes` | Cửa sổ tính trung bình để phát hiện (phút) | 10 | 5–60 | M1 | AC-R5.1 |
 | `cpuAbuse.graceMinutes` | Thời gian từ cảnh báo tới khi kết thúc phiên luyện tập (phút) | 5 | 1–30 | M1 | AC-R5.1 |
-| `recording.examRetentionDays` | Thời hạn giữ bản ghi phiên thi tính từ khi phiên kết thúc (ngày) | 60 | 7–365 | M1 | R10, L08 |
+| `recording.examRetentionDays` | Thời hạn giữ bản ghi phiên thi tính từ khi phiên kết thúc (ngày) | 60 | 30–365 | M1 | R10, L08, L13 |
 | `recording.retentionDays` | Thời hạn giữ bản ghi phiên luyện tập, bài tập (ngày) | 15 | 1–180 | M1 | R10, L08 |
 | `grading.backgroundIntervalMinutes` | Chu kỳ chấm ngầm lượt thi (phút) | 2 | 1–10 | M2 | C15 |
 | `publish.memoryWarningRatio` | Ngưỡng cảnh báo bộ nhớ cao nhất so với giới hạn khi kiểm thử xuất bản | 0,8 | 0,5–0,95 | M2 | AC-C1.8 |
@@ -245,7 +245,7 @@ Thời điểm có hiệu lực:
 | `quota.default*` | Khi tạo tài khoản hạn mức mới của giảng viên |
 | `answer.defaultMaxTries`, `choice.defaultMaxTries` | Khi xuất bản phiên bản bài lab không khai báo `maxTries`; phiên bản đã xuất bản không đổi |
 | `reservation.maxCapacityRatio` | Với đặt trước mới; đặt trước đã tạo được giữ |
-| `recording.*` | Ở lần xóa bản ghi định kỳ kế tiếp, áp dụng cho cả bản ghi đã có |
+| `recording.*` | Ở lần xóa bản ghi định kỳ kế tiếp, áp dụng cho cả bản ghi đã có; giảm giá trị xóa ngay bản ghi đã quá hạn mới, không hoàn tác được. Cận dưới 30 ngày của `recording.examRetentionDays` bảo đảm bản ghi thi còn trong thời hạn phúc khảo (`regrade.defaultWindowDays` tối đa 30 ngày sau công bố) |
 | Tham số còn lại | Với thao tác mới trong vòng 60 giây sau khi sửa |
 
 ## 6. Ngoài phạm vi

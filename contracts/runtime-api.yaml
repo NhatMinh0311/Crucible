@@ -301,7 +301,8 @@ paths:
       summary: Tải bản ghi phiên theo đường dẫn có chữ ký
       description: >-
         Không dùng token: quyền tải nằm trong chữ ký do `getRecording` cấp (HMAC của mã phiên và thời điểm hết hạn).
-        Hết hạn hoặc sai chữ ký trả 403. Nội dung là asciicast v2.
+        Chữ ký được kiểm trước khi tra bản ghi: hết hạn hoặc sai chữ ký trả 403 kể cả với phiên không tồn tại; 404 chỉ
+        trả khi chữ ký đúng mà bản ghi không còn. Nội dung là asciicast v2, tải về như tệp đính kèm.
       security: []
       parameters:
         - name: expires
