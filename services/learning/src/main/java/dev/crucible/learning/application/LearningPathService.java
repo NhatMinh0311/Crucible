@@ -280,6 +280,23 @@ public class LearningPathService {
             throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể tạo lượt làm bài luyện tập");
         }
 
+        // Tra cứu Idempotency-Key ngay sau khi khóa class_members (CR-DOC-03 mục 3.3)
+        if (idempotencyKey != null) {
+            Optional<LearningAttemptEntity> byKeyOpt = learningAttemptRepository
+                    .findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+            if (byKeyOpt.isPresent()) {
+                LearningAttemptEntity existing = byKeyOpt.get();
+                if (existing.getContextType() != AttemptContextType.PRACTICE
+                        || !item.getId().equals(existing.getContextId())) {
+                    throw ProblemException.unprocessable(
+                            "IDEMPOTENCY_KEY_REUSED",
+                            "Khóa Idempotency-Key đã được sử dụng cho yêu cầu khác"
+                    );
+                }
+                return toLearningAttemptResponse(existing, item.getId(), classId);
+            }
+        }
+
         if (item.getPrerequisiteItemId() != null) {
             LearningPathItemEntity prerequisite = learningPathItemRepository.findById(item.getPrerequisiteItemId())
                     .orElse(null);
@@ -320,6 +337,12 @@ public class LearningPathService {
             );
         }
 
+        // Phòng vệ lớp 2: nếu M2 trả lại attemptId đã có trong CSDL -> trả nguyên bản ghi hiện có, không ghi đè
+        Optional<LearningAttemptEntity> existingOpt = learningAttemptRepository.findById(attemptId);
+        if (existingOpt.isPresent()) {
+            return toLearningAttemptResponse(existingOpt.get(), item.getId(), classId);
+        }
+
         LearningAttemptEntity entity = new LearningAttemptEntity(
                 attemptId,
                 createdAttempt.getSessionId(),
@@ -332,6 +355,7 @@ public class LearningPathService {
                 createdAttempt.getVersionId(),
                 nextAttemptNumber
         );
+        entity.setIdempotencyKey(idempotencyKey);
         if (createdAttempt.getMaxScore() != null) {
             entity.setMaxScore(createdAttempt.getMaxScore());
         }
@@ -348,17 +372,23 @@ public class LearningPathService {
             throw ex;
         }
 
+        return toLearningAttemptResponse(saved, item.getId(), classId);
+    }
+
+    private static LearningAttemptResponse toLearningAttemptResponse(LearningAttemptEntity entity,
+                                                                     UUID itemId,
+                                                                     UUID classId) {
         LearningAttemptResponse response = new LearningAttemptResponse(
-                saved.getAttemptId(),
-                item.getId(),
+                entity.getAttemptId(),
+                itemId,
                 classId,
-                saved.getLabId(),
-                saved.getAttemptNumber(),
-                LearningAttemptResponse.StateEnum.fromValue(saved.getState().name()),
-                saved.getStartedAt().atOffset(ZoneOffset.UTC)
+                entity.getLabId(),
+                entity.getAttemptNumber(),
+                LearningAttemptResponse.StateEnum.fromValue(entity.getState().name()),
+                entity.getStartedAt().atOffset(ZoneOffset.UTC)
         );
-        response.setSessionId(saved.getSessionId());
-        response.setVersionId(saved.getVersionId());
+        response.setSessionId(entity.getSessionId());
+        response.setVersionId(entity.getVersionId());
         return response;
     }
 

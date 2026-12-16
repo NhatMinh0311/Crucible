@@ -105,6 +105,9 @@ public class LearningAttemptEntity {
     @Column(name = "recording_available", nullable = false)
     private boolean recordingAvailable = false;
 
+    @Column(name = "idempotency_key")
+    private UUID idempotencyKey;
+
     public LearningAttemptEntity() {
     }
 
@@ -362,5 +365,13 @@ public class LearningAttemptEntity {
 
     public void setRecordingAvailable(boolean recordingAvailable) {
         this.recordingAvailable = recordingAvailable;
+    }
+
+    public UUID getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(UUID idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 }

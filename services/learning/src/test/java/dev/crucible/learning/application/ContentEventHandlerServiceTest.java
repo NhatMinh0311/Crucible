@@ -1,9 +1,14 @@
 package dev.crucible.learning.application;
 
+import dev.crucible.learning.domain.AssignmentEntity;
+import dev.crucible.learning.domain.AssignmentExtensionEntity;
 import dev.crucible.learning.domain.AttemptContextType;
+import dev.crucible.learning.domain.LatePolicy;
 import dev.crucible.learning.domain.LearningAttemptEntity;
 import dev.crucible.learning.domain.LearningAttemptState;
 import dev.crucible.learning.domain.PublishedLabEntity;
+import dev.crucible.learning.infrastructure.persistence.AssignmentExtensionRepository;
+import dev.crucible.learning.infrastructure.persistence.AssignmentRepository;
 import dev.crucible.learning.infrastructure.persistence.LearningAttemptRepository;
 import dev.crucible.learning.infrastructure.persistence.PublishedLabRepository;
 import dev.crucible.platform.events.EventEnvelope;
@@ -37,6 +42,12 @@ class ContentEventHandlerServiceTest {
 
     @Mock
     private LearningAttemptRepository learningAttemptRepository;
+
+    @Mock
+    private AssignmentRepository assignmentRepository;
+
+    @Mock
+    private AssignmentExtensionRepository assignmentExtensionRepository;
 
     @InjectMocks
     private ContentEventHandlerService handlerService;
@@ -200,5 +211,107 @@ class ContentEventHandlerServiceTest {
 
         assertThat(handlerService.handleEvent(event)).isFalse();
         verify(learningAttemptRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("AC_L1_4 BR_M3_04: Nhận content.attempt.graded cho bài tập nộp muộn 1 ngày tự tính late_days và final_score sau phạt")
+    void handleAttemptGraded_assignmentLateSubmission_appliesPenalty_AC_L1_4() {
+        UUID attemptId = UUID.randomUUID();
+        UUID assignmentId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        UUID labId = UUID.randomUUID();
+
+        OffsetDateTime dueAt = OffsetDateTime.parse("2026-12-10T16:59:00Z");
+        OffsetDateTime submittedLateAt = dueAt.plusHours(3); // muộn 3 giờ -> 1 ngày muộn
+
+        AssignmentEntity assignment = new AssignmentEntity(
+                classId, labId, null, "BT1", null, dueAt.toInstant(), 3,
+                LatePolicy.ALLOW_LATE, new BigDecimal("0.2000"), 3
+        );
+        assignment.setId(assignmentId);
+
+        LearningAttemptEntity attempt = new LearningAttemptEntity(
+                attemptId, UUID.randomUUID(), userId, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + assignmentId, assignmentId, labId, UUID.randomUUID(), 1
+        );
+        attempt.setSubmittedAt(submittedLateAt.toInstant());
+
+        EventEnvelope<Map<String, Object>> event = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                submittedLateAt.plusMinutes(1), attemptId.toString(), 2L, null, "application/json",
+                Map.of(
+                        "attemptId", attemptId.toString(),
+                        "score", 95,
+                        "maxScore", 100,
+                        "gradedAt", submittedLateAt.plusMinutes(1).toString(),
+                        "adjusted", false
+                )
+        );
+
+        when(inboxGuard.accept(event)).thenReturn(true);
+        when(learningAttemptRepository.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(assignmentRepository.findById(assignmentId)).thenReturn(Optional.of(assignment));
+        when(assignmentExtensionRepository.findByAssignmentIdAndUserId(assignmentId, userId)).thenReturn(Optional.empty());
+
+        boolean processed = handlerService.handleEvent(event);
+
+        assertThat(processed).isTrue();
+        assertThat(attempt.getState()).isEqualTo(LearningAttemptState.GRADED);
+        assertThat(attempt.getLateDays()).isEqualTo(1);
+        assertThat(attempt.getRawScore()).isEqualByComparingTo("95");
+        assertThat(attempt.getFinalScore()).isEqualByComparingTo("76.00");
+    }
+
+    @Test
+    @DisplayName("AC_L1_4 BR_M3_04: Sự kiện content.attempt.graded đến trước tác vụ tự nộp chặn mốc nộp bằng effective_deadline (không cộng dư 1 ngày)")
+    void handleAttemptGraded_beforeAutoSubmit_clampsSubmittedAtToEffectiveDeadline_AC_L1_4() {
+        UUID attemptId = UUID.randomUUID();
+        UUID assignmentId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID labId = UUID.randomUUID();
+
+        OffsetDateTime dueAt = OffsetDateTime.parse("2026-12-15T10:00:00Z");
+        OffsetDateTime effectiveDeadline = dueAt.plusDays(2); // ALLOW_LATE maxLateDays = 2
+        OffsetDateTime gradedAfterDeadline = effectiveDeadline.plusSeconds(45);
+
+        AssignmentEntity assignment = new AssignmentEntity(
+                classId, labId, null, "BT nộp muộn", null, dueAt.toInstant(), 2,
+                LatePolicy.ALLOW_LATE, new BigDecimal("0.2000"), 2
+        );
+        assignment.setId(assignmentId);
+
+        LearningAttemptEntity attempt = new LearningAttemptEntity(
+                attemptId, UUID.randomUUID(), userId, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + assignmentId, assignmentId, labId, UUID.randomUUID(), 1
+        );
+        attempt.setEffectiveDeadline(effectiveDeadline.toInstant());
+        // submittedAt đang null vì sự kiện chấm đến trước AutoSubmitAssignmentsTask
+
+        EventEnvelope<Map<String, Object>> event = new EventEnvelope<>(
+                "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.graded",
+                gradedAfterDeadline, attemptId.toString(), 2L, null, "application/json",
+                Map.of(
+                        "attemptId", attemptId.toString(),
+                        "score", 100,
+                        "maxScore", 100,
+                        "gradedAt", gradedAfterDeadline.toString(),
+                        "adjusted", false
+                )
+        );
+
+        when(inboxGuard.accept(event)).thenReturn(true);
+        when(learningAttemptRepository.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(assignmentRepository.findById(assignmentId)).thenReturn(Optional.of(assignment));
+        when(assignmentExtensionRepository.findByAssignmentIdAndUserId(assignmentId, userId)).thenReturn(Optional.empty());
+
+        boolean processed = handlerService.handleEvent(event);
+
+        assertThat(processed).isTrue();
+        assertThat(attempt.getState()).isEqualTo(LearningAttemptState.GRADED);
+        assertThat(attempt.getSubmittedAt()).isEqualTo(effectiveDeadline.toInstant());
+        assertThat(attempt.getLateDays()).isEqualTo(2);
+        assertThat(attempt.getFinalScore()).isEqualByComparingTo("60.00");
     }
 }
