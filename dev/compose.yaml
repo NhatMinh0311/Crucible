@@ -99,6 +99,8 @@ services:
     profiles: [runtime]
     build: ../services/runtime
     image: crucible/runtime-api:dev
+    # Cần socket Docker của máy (chủ sở hữu root); image mặc định chạy bằng người dùng app.
+    user: root
     environment:
       RUNTIME_DRIVER: docker
       DB_URL: postgres://runtime:${RUNTIME_DB_PASSWORD:?}@postgres:5432/runtime?sslmode=disable
