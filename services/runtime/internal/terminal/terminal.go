@@ -57,6 +57,8 @@ type Handler struct {
 	mu    sync.Mutex
 	rooms map[uuid.UUID]*room
 	ended map[uuid.UUID]time.Time
+	// senders: hàng đợi gửi khung trạng thái của từng phiên, chạy nền theo đúng thứ tự gọi.
+	senders map[uuid.UUID]chan func()
 	// joined chạy sau khi người xem vào phòng, trước khi ghi phần phát lại; chỉ kiểm thử đặt.
 	joined func()
 }
@@ -116,18 +118,60 @@ func writeJSON(ctx context.Context, c *websocket.Conn, v any) error {
 	return c.Write(ctx, websocket.MessageText, b)
 }
 
-// Notify gửi khung trạng thái tới mọi kết nối của phiên. Việc ghi chạy nền: Notify được gọi từ vòng Run của
-// session.Service, một kết nối chậm (ghi tới 5 giây mỗi khung) không được làm chậm vòng đó.
+// sendQueue là số khung chờ gửi tối đa của một phiên; đầy thì khung mới bị bỏ (khung trạng thái thưa, vài giây một
+// khung, nên chỉ đầy khi kết nối treo).
+const sendQueue = 64
+
+// enqueue đưa việc gửi vào hàng đợi của phiên; last đóng hàng đợi sau việc này. Gửi chạy nền để kết nối chậm không làm
+// chậm vòng Run của session.Service, và tuần tự để khung tới đúng thứ tự gọi (review PR #74).
+func (h *Handler) enqueue(id uuid.UUID, f func(), last bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ch, ok := h.senders[id]
+	if !ok {
+		if _, ended := h.ended[id]; ended && !last {
+			return
+		}
+		if h.senders == nil {
+			h.senders = map[uuid.UUID]chan func(){}
+		}
+		ch = make(chan func(), sendQueue)
+		h.senders[id] = ch
+		go func() {
+			for f := range ch {
+				f()
+			}
+		}()
+	}
+	select {
+	case ch <- f:
+	default:
+		h.Log.Warn("bỏ khung trạng thái vì hàng đợi gửi đầy", "session", id)
+	}
+	if last {
+		close(ch)
+		delete(h.senders, id)
+	}
+}
+
+// Notify gửi khung trạng thái tới mọi kết nối của phiên.
 func (h *Handler) Notify(id uuid.UUID, frame any) {
 	conns := h.conns(id)
 	if len(conns) == 0 {
 		return
 	}
-	go func() {
+	h.enqueue(id, func() {
 		for _, c := range conns {
 			_ = writeJSON(context.Background(), c, frame)
 		}
-	}()
+	}, false)
+}
+
+func (h *Handler) isEnded(id uuid.UUID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.ended[id]
+	return ok
 }
 
 // CloseSession gửi khung closing rồi đóng mọi kết nối của phiên đã kết thúc. Phòng bị xóa và phiên được đánh dấu đã
@@ -149,15 +193,13 @@ func (h *Handler) CloseSession(id uuid.UUID, reason string) {
 	h.mu.Lock()
 	delete(h.rooms, id)
 	h.mu.Unlock()
-	// Ghi khung closing và đóng kết nối chạy nền như Notify; phòng đã xóa nên khung Notify chạy sau không còn đích.
-	if len(conns) > 0 {
-		go func() {
-			for _, c := range conns {
-				_ = writeJSON(context.Background(), c, map[string]any{"type": "closing", "reason": reason})
-				_ = c.Close(CloseEnded, reason)
-			}
-		}()
-	}
+	// Ghi khung closing và đóng kết nối sau các khung đang chờ của phiên; Notify gọi sau đó bị bỏ vì phiên đã kết thúc.
+	h.enqueue(id, func() {
+		for _, c := range conns {
+			_ = writeJSON(context.Background(), c, map[string]any{"type": "closing", "reason": reason})
+			_ = c.Close(CloseEnded, reason)
+		}
+	}, true)
 }
 
 // Shutdown báo mọi kết nối máy chủ đang dừng (mã 4010) để giao diện kết nối lại.
@@ -277,7 +319,11 @@ func (h *Handler) serveViewer(ctx context.Context, id uuid.UUID, c *websocket.Co
 		h.mu.Unlock()
 	}()
 	if len(replay) > 0 {
-		_ = c.Write(ctx, websocket.MessageBinary, replay)
+		// Có thời hạn như các lần ghi của broadcast: broadcast chờ v.mu, nên người xem không đọc làm đứng đầu ra của học
+		// viên nếu lần ghi này chờ vô hạn (review PR #74). Hết hạn thì thư viện đóng kết nối người xem.
+		wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_ = c.Write(wctx, websocket.MessageBinary, replay)
+		cancel()
 	}
 	v.mu.Unlock()
 	// Kết nối xem không gửi dữ liệu vào terminal; vòng đọc chỉ để xử lý ping và đóng kết nối.
@@ -364,13 +410,13 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 				continue
 			}
 			if ctx.Err() != nil || !errors.Is(err, io.EOF) || restarts >= maxShellRestarts {
-				_ = c.Close(CloseNoSession, "shell closed")
+				h.closeShell(id, c, "shell closed")
 				return
 			}
 			restarts++
 			_ = current().Close()
 			if err := open(); err != nil {
-				_ = c.Close(CloseNoSession, "cannot open shell")
+				h.closeShell(id, c, "cannot open shell")
 				return
 			}
 		}
@@ -397,6 +443,15 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 			}
 		}
 	}
+}
+
+// closeShell đóng kết nối tương tác khi shell không mở lại được. Phiên đã kết thúc thì để CloseSession gửi closing và
+// đóng với mã 1000: shell hỏng lúc đó do container đang bị xóa, không phải lỗi môi trường (review PR #74).
+func (h *Handler) closeShell(id uuid.UUID, c *websocket.Conn, reason string) {
+	if h.isEnded(id) {
+		return
+	}
+	_ = c.Close(CloseNoSession, reason)
 }
 
 func (h *Handler) broadcast(ctx context.Context, id uuid.UUID, interactive *websocket.Conn, p []byte) {

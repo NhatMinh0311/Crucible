@@ -3,6 +3,7 @@ package terminal
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -55,12 +56,16 @@ func (s *stream) input() string {
 // shells mở shell giả, có thể chậm để mô phỏng exec mới.
 type shells struct {
 	*fake.Driver
+	fail    atomic.Bool // Attach lỗi, như khi container đang bị xóa
 	delay   time.Duration
 	mu      sync.Mutex
 	streams []*stream
 }
 
 func (d *shells) Attach(context.Context, string, uint, uint) (driver.Stream, error) {
+	if d.fail.Load() {
+		return nil, io.ErrClosedPipe
+	}
 	time.Sleep(d.delay)
 	r, w := io.Pipe()
 	s := &stream{r: r, out: w}
@@ -254,4 +259,64 @@ func TestNotifyDoesNotBlock(t *testing.T) {
 		t.Errorf("Notify, CloseSession chặn %v", d)
 	}
 	_ = c.CloseNow()
+}
+
+// CR-DOC-03 mục 6: phiên kết thúc thì giao diện nhận closing rồi mã 1000, kể cả khi container bị xóa ngay sau đó làm
+// shell không mở lại được (review PR #74: từng đóng bằng 4004).
+func TestCloseSessionCodeWhenShellDies(t *testing.T) {
+	for range 20 {
+		e := newEnv(t)
+		c := e.dial("interactive")
+		eventually(t, "shell chưa mở", func() bool { return e.drv.count() == 1 })
+		e.h.CloseSession(e.id, "EXPIRED")
+		e.drv.fail.Store(true)
+		_ = e.drv.last().Close() // container bị xóa
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var frames []string
+		var err error
+		for {
+			var b []byte
+			_, b, err = c.Read(ctx)
+			if err != nil {
+				break
+			}
+			frames = append(frames, string(b))
+		}
+		cancel()
+		if websocket.CloseStatus(err) != CloseEnded || len(frames) == 0 || !strings.Contains(frames[len(frames)-1], "closing") {
+			t.Fatalf("mong đợi closing rồi 1000, nhận khung %v, lỗi %v", frames, err)
+		}
+	}
+}
+
+// Khung trạng thái tới đúng thứ tự gọi Notify (review PR #74).
+func TestNotifyOrder(t *testing.T) {
+	e := newEnv(t)
+	c := e.dial("interactive")
+	eventually(t, "shell chưa mở", func() bool { return e.drv.count() == 1 })
+	const n = 50
+	for i := range n {
+		e.h.Notify(e.id, map[string]any{"type": "status", "i": i})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for want := 0; want < n; {
+		typ, b, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("sau %d khung: %v", want, err)
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var m struct {
+			I int `json:"i"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.I != want {
+			t.Fatalf("khung thứ %d mang số %d", want, m.I)
+		}
+		want++
+	}
 }
