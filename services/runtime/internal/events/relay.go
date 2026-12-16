@@ -192,16 +192,32 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 			}
 		}
 		if len(retry) > 0 {
-			var dropped int
-			err := tx.QueryRow(ctx, `WITH u AS (UPDATE crucible_outbox SET attempts = attempts + 1,
+			rows, err := tx.Query(ctx, `UPDATE crucible_outbox SET attempts = attempts + 1,
 					next_attempt_at = now() + make_interval(secs => LEAST($2 * power(2, attempts), 3600)),
 					sent_at = CASE WHEN created_at < now() - interval '7 days' THEN now() END
-				WHERE id = ANY($1) RETURNING sent_at) SELECT count(*) FROM u WHERE sent_at IS NOT NULL`,
-				retry, r.ReturnRetry.Seconds()).Scan(&dropped)
+				WHERE id = ANY($1) RETURNING id, type, sent_at IS NOT NULL`, retry, r.ReturnRetry.Seconds())
 			if err != nil {
 				return err
 			}
-			r.Log.Warn("sự kiện chưa có hàng đợi nhận, thử lại sau", "count", len(retry)-dropped, "dropped", dropped)
+			dropped := 0
+			for rows.Next() {
+				var id uuid.UUID
+				var typ string
+				var gaveUp bool
+				if err := rows.Scan(&id, &typ, &gaveUp); err != nil {
+					rows.Close()
+					return err
+				}
+				if gaveUp {
+					dropped++
+					r.Log.Error("bỏ sự kiện không có hàng đợi nhận sau 7 ngày", "id", id, "type", typ)
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			r.Log.Warn("sự kiện chưa có hàng đợi nhận, thử lại sau", "count", len(retry)-dropped)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET sent_at = now() WHERE id = ANY($1)`, delivered); err != nil {
 			return err

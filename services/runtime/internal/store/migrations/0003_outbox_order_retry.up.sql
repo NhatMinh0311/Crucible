@@ -7,4 +7,5 @@ ALTER TABLE crucible_outbox ADD COLUMN position bigserial;
 ALTER TABLE crucible_outbox ADD COLUMN next_attempt_at timestamptz;
 ALTER TABLE crucible_outbox ADD COLUMN attempts integer NOT NULL DEFAULT 0;
 DROP INDEX crucible_outbox_unsent;
-CREATE INDEX crucible_outbox_unsent ON crucible_outbox (position) WHERE sent_at IS NULL;
+-- Khớp ORDER BY attempts > 0, position của relay: sự kiện chưa từng bị trả về đứng trước.
+CREATE INDEX crucible_outbox_unsent ON crucible_outbox ((attempts > 0), position) WHERE sent_at IS NULL;
