@@ -58,9 +58,9 @@ func TestMetricsOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("GetSession", "501"))
+	before := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("getSession", "501"))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/sessions/6f1c1c1e-1111-4a4a-8b8b-000000000001", nil))
-	if got := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("GetSession", "501")) - before; got != 1 {
-		t.Errorf("crucible_http_requests_total{operation=GetSession,code=501} tăng %v", got)
+	if got := testutil.ToFloat64(metrics.HTTPRequests.WithLabelValues("getSession", "501")) - before; got != 1 {
+		t.Errorf("crucible_http_requests_total{operation=getSession,code=501} tăng %v", got)
 	}
 }

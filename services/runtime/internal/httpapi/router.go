@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
@@ -102,7 +103,8 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 // operation ghi operationId của hợp đồng cho chỉ số crucible_http_requests_total.
 func operation(f api.StrictHandlerFunc, operationID string) api.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
-		metrics.SetOperation(ctx, operationID)
+		// Mã sinh truyền tên hàm Go (GetSession); operationId của hợp đồng viết thường chữ đầu (getSession).
+		metrics.SetOperation(ctx, strings.ToLower(operationID[:1])+operationID[1:])
 		return f(ctx, w, r, req)
 	}
 }

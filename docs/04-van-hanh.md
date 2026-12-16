@@ -229,11 +229,12 @@ flowchart LR
 
 | Chỉ số | Loại | Nhãn | Dùng cho |
 |---|---|---|---|
-| `crucible_session_ready_seconds` | Histogram | `priority` | Q1, Q2 |
+| `crucible_session_ready_seconds` | Histogram | `priority`; từ lúc cấp chỗ tới khi dựng xong môi trường | Q1, Q2 |
+| `crucible_session_provision_failed_total` | Counter | `priority`; phiên dựng lỗi hoặc quá hạn, tính vào phần lỗi của SLO sẵn sàng | Q1 |
 | `crucible_sessions` | Gauge | `phase`, `priority`, `profile` | Sức chứa |
 | `crucible_session_queue_length` | Gauge | `priority` | Q2, AC-R2.1 |
 | `crucible_capacity_bytes` | Gauge | `state` (`total`: bộ nhớ dành cho phiên; `used`: đã cấp cho phiên đang chạy; `reserved`: đặt trước đang giữ mà chưa có phiên dùng) | Q3, AC-R2.2 |
-| `crucible_capacity_slots` | Gauge | `profile`, `state` (`total`, `free`), quy từ `crucible_capacity_bytes` theo chi phí phiên `network: none`; số chỗ đã dùng đọc từ `crucible_sessions` | Q3, AC-R2.2 |
+| `crucible_capacity_slots` | Gauge | `profile`, `state` (`total`, `free`), quy từ `crucible_capacity_bytes` theo chi phí phiên `network: none`; số chỗ đã dùng đọc từ `crucible_sessions`. `free` chỉ trừ đặt trước đang trong khung giữ chỗ, trong khi việc cấp phiên còn xét đặt trước sắp tới trong thời gian dự kiến của phiên (BR-M1.6), nên phiên vẫn có thể phải chờ khi `free` lớn hơn 0 | Q3, AC-R2.2 |
 | `crucible_lab_up` | Gauge | | Q4 |
 | `crucible_prepull_pending` | Gauge | | Image cần kéo sẵn chưa có trên máy phiên |
 | `crucible_orphan_resources` | Gauge | `kind` (`container`, `network`) | Q5 |

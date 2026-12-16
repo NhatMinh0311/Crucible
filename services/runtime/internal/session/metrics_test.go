@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
@@ -97,10 +101,35 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("crucible_session_ready_seconds ghi %d lần, mong đợi 2", got)
 		}
 
+		var em dto.Metric
+		execCount := func() uint64 {
+			_ = metrics.ExecDuration.WithLabelValues("CHECK", "ok").(prometheus.Histogram).Write(&em)
+			return em.GetHistogram().GetSampleCount()
+		}
+		execBefore := execCount()
+		if _, err := h.svc.Exec(ctx, a, api.ExecRequest{Purpose: api.CHECK, Script: "true", TimeoutSeconds: 5}); err != nil {
+			t.Fatal(err)
+		}
+		if got := execCount() - execBefore; got != 1 {
+			t.Errorf("crucible_exec_duration_seconds{purpose=CHECK,result=ok} ghi %d lần, mong đợi 1", got)
+		}
+
 		h.drv.SetMemory(0, errors.New("mất kết nối"))
 		h.svc.RefreshMemory(ctx)
 		if up, _ := gauge(t, reg, "crucible_lab_up", map[string]string{}); up != 0 {
 			t.Errorf("máy phiên mất kết nối mà crucible_lab_up = %v", up)
+		}
+	})
+
+	t.Run("spec 011 phiên dựng lỗi được đếm vào crucible_session_provision_failed_total", func(t *testing.T) {
+		h := newHarnessWith(t, pg, 2*small, func(o *session.Options) { o.ProvisionTimeout = 100 * time.Millisecond })
+		h.drv.SetProvisionDelay(time.Second)
+		before := testutil.ToFloat64(metrics.ProvisionFailed.WithLabelValues("PRACTICE"))
+		id := h.mustCreate(req{})
+		h.settle()
+		h.wait(id, store.PhaseFailed)
+		if got := testutil.ToFloat64(metrics.ProvisionFailed.WithLabelValues("PRACTICE")) - before; got != 1 {
+			t.Errorf("crucible_session_provision_failed_total tăng %v, mong đợi 1", got)
 		}
 	})
 

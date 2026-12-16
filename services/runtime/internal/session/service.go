@@ -344,6 +344,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			cleanup()
 			return
 		}
+		metrics.ProvisionFailed.WithLabelValues(sess.Priority).Inc()
 		detail := "Lỗi hệ thống khi dựng môi trường"
 		var pe *driver.ProvisionError
 		switch {
@@ -380,6 +381,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			// Không ghi được READY dù đã thử lại: chuyển FAILED để phiên không kẹt PROVISIONING, giữ chỗ và chặn
 			// học viên (review M1, SES-S2).
 			log.Error("ghi READY", "err", err)
+			metrics.ProvisionFailed.WithLabelValues(sess.Priority).Inc()
 			s.failProvision(id, "Lỗi hệ thống khi ghi trạng thái phiên")
 			s.Kick()
 		}

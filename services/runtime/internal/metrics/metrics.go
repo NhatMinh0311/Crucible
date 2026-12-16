@@ -22,6 +22,10 @@ var (
 		Name: "crucible_session_ready_seconds", Help: "Thời gian từ lúc phiên được cấp chỗ tới READY.",
 		Buckets: []float64{0.5, 1, 2, 3, 5, 8, 15, 30, 60, 120},
 	}, []string{"priority"})
+	// ProvisionFailed: phiên dựng môi trường lỗi hoặc quá hạn; cộng vào phần lỗi của SLO sẵn sàng (Q1).
+	ProvisionFailed = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crucible_session_provision_failed_total", Help: "Phiên dựng môi trường không thành công.",
+	}, []string{"priority"})
 	// ExecDuration: thời gian lệnh chạy trong môi trường (AC-C2.3). Biên 3 giây trùng SLO của lệnh kiểm tra.
 	ExecDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "crucible_exec_duration_seconds", Help: "Thời gian chạy lệnh trong môi trường.",
@@ -47,9 +51,19 @@ var (
 
 func init() {
 	Registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		SessionReady, ExecDuration, TerminalConnections, DeadLettered, HTTPRequests, HTTPDuration)
+		SessionReady, ProvisionFailed, ExecDuration, TerminalConnections, DeadLettered, HTTPRequests, HTTPDuration)
+	// Tạo sẵn chuỗi với giá trị 0: rate(), increase() trong luật cảnh báo không bỏ sót mẫu đầu tiên sau khởi động.
 	for _, m := range []string{"INTERACTIVE", "VIEW"} {
 		TerminalConnections.WithLabelValues(m)
+	}
+	for _, p := range Priorities {
+		SessionReady.WithLabelValues(p)
+		ProvisionFailed.WithLabelValues(p)
+	}
+	for _, purpose := range []string{"CHECK", "RESTORE"} {
+		for _, result := range []string{"ok", "failed", "timeout", "error"} {
+			ExecDuration.WithLabelValues(purpose, result)
+		}
 	}
 }
 

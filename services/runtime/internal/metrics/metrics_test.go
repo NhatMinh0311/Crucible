@@ -16,7 +16,7 @@ import (
 func TestHTTP(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/sessions" {
-			metrics.SetOperation(r.Context(), "createSession")
+			metrics.SetOperation(r.Context(), "createSession") // router đổi tên Go sang operationId
 			w.WriteHeader(http.StatusCreated)
 			return
 		}

@@ -21,15 +21,15 @@ func admittedAt(sess *store.Session, fallback time.Time) time.Time {
 	return fallback
 }
 
-// Snapshot đọc trạng thái cho chỉ số tính lúc lấy mẫu (spec 011 FR-002). Đọc trong một transaction chỉ đọc, không giữ
-// khóa sức chứa nên không chặn vòng xếp hàng.
+// Snapshot đọc trạng thái cho chỉ số tính lúc lấy mẫu (spec 011 FR-002). Đọc trong một transaction chỉ đọc, REPEATABLE
+// READ để ba truy vấn cùng một ảnh chụp, không giữ khóa sức chứa nên không chặn vòng xếp hàng.
 func (s *Service) Snapshot(ctx context.Context) (metrics.Snapshot, error) {
 	out := metrics.Snapshot{LabUp: s.labUp.Load(), SlotCost: map[string]int64{}}
 	for _, p := range metrics.Profiles {
 		out.SlotCost[p] = s.costs.Session(p, "none")
 	}
 	var st capacity.State
-	err := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		counts, err := store.CountActive(ctx, tx)
 		if err != nil {
 			return err

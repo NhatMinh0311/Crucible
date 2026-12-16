@@ -73,6 +73,8 @@ func (c *Consumer) Ready() bool { return c.ready.Load() }
 
 // Run nhận sự kiện cho tới khi ctx kết thúc; mất kết nối thì kết nối lại sau 5 giây.
 func (c *Consumer) Run(ctx context.Context) {
+	// Chuỗi có sẵn giá trị 0: increase() của cảnh báo dead-letter không bỏ sót lần đầu sau khởi động (spec 011).
+	metrics.DeadLettered.WithLabelValues(c.Queue)
 	if c.Delays == nil {
 		c.Delays = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute}
 	}
