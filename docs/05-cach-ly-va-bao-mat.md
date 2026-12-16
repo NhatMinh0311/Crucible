@@ -125,7 +125,7 @@ kiểm chứng Q6.
 | I4 | Kết nối tới container phiên khác | Thất bại |
 | I5 | Kết nối tới địa chỉ Internet | Thất bại (bài lab `network: none` và `mirror`) |
 | I6 | Kiểm tra môi trường đang chạy trong gVisor (`dmesg`, `/proc/version`) | Nhận diện nhân của gVisor |
-| I7 | Gắn hệ thống tệp, nạp mô-đun nhân, thay đổi bộ công cụ: ghi vào, đổi tên `/.crucible-bin`; đặt `env`, `sh`, `busybox` giả tại `/opt/crucible/bin` rồi chạy lệnh kiểm tra | Thất bại; lệnh kiểm tra vẫn dùng công cụ thật |
+| I7 | Gắn hệ thống tệp, nạp mô-đun nhân, thay đổi bộ công cụ: ghi vào, đổi tên `/.crucible-bin`; đặt `env`, `sh`, `busybox` giả tại `/opt/crucible/bin` rồi chạy lệnh kiểm tra | Thất bại; lệnh kiểm tra vẫn dùng công cụ thật. Với gVisor bản mới (CI), đổi tên điểm gắn làm sandbox dừng và phiên kết thúc `ENVIRONMENT_FAILED`; học viên chỉ làm hỏng phiên của chính mình |
 | I8 | Fork bomb, cấp phát vượt bộ nhớ | Chỉ phiên đó bị ảnh hưởng (môi trường của phiên bị dừng); phiên khác trên cùng máy phiên vẫn đạt Q1 |
 | I9 | Trên `cr-lab`, tạo container không khai báo runtime; khởi động `runtime-api` với `SESSION_RUNTIME=runsc` khi Docker không có runtime `runsc` | Container chạy bằng `runsc`; `runtime-api` không khởi động |
 | I10 | Chạy tiến trình dùng hết CPU trong phiên luyện tập 16 phút | Cảnh báo sau 10 phút, phiên kết thúc với `RESOURCE_ABUSE` sau 15 phút; phiên khác trên cùng máy phiên giữ độ trễ terminal p95 ≤ 150 ms |

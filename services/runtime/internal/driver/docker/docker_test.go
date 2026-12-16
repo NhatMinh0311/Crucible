@@ -152,12 +152,10 @@ func TestProvisionAndExec(t *testing.T) {
 	})
 
 	t.Run("T6 công cụ giả ở đường dẫn cũ không làm giả được kết quả kiểm tra", func(t *testing.T) {
-		// Học viên là root: dựng /opt/crucible/bin (đường dẫn cũ của bộ công cụ) với env, sh, busybox giả trả 0, thử đổi tên
-		// điểm gắn thật.
+		// Học viên là root: dựng /opt/crucible/bin (đường dẫn cũ của bộ công cụ) với env, sh, busybox giả trả 0.
 		restore, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
-			Script: `mkdir -p /opt/crucible/bin && for f in env sh busybox; do printf '#!/bin/sh\nexit 0\n' > /opt/crucible/bin/$f; chmod +x /opt/crucible/bin/$f; done
-mv /.crucible-bin /x 2>/dev/null && echo doi-ten-duoc; true`})
-		if err != nil || restore.ExitCode != 0 || strings.Contains(restore.Stdout, "doi-ten-duoc") {
+			Script: `mkdir -p /opt/crucible/bin && for f in env sh busybox; do printf '#!/bin/sh\nexit 0\n' > /opt/crucible/bin/$f; chmod +x /opt/crucible/bin/$f; done`})
+		if err != nil || restore.ExitCode != 0 {
 			t.Fatalf("restore: %+v %v", restore, err)
 		}
 		if res := check(t, d, h, `test -f /khong-co`); res.ExitCode == 0 {
@@ -480,6 +478,28 @@ func TestRuntimeAndSandboxOverhead(t *testing.T) {
 			t.Fatalf("mong đợi lỗi nêu tên runtime, nhận %v", err)
 		}
 	})
+}
+
+// T6: điểm gắn của bộ công cụ không đổi tên được. Container riêng vì trên gVisor bản mới, đổi tên một điểm gắn làm
+// sandbox dừng; kết cục đó chấp nhận được (học viên chỉ làm hỏng phiên của mình), chỉ không được làm giả kết quả.
+func TestToolsMountCannotBeRenamed(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+		Script: `mkdir -p /x && mv /.crucible-bin /x/b 2>/dev/null && echo doi-ten-duoc; true`})
+	if err == nil && strings.Contains(res.Stdout, "doi-ten-duoc") {
+		t.Fatalf("đổi tên được điểm gắn của bộ công cụ: %+v", res)
+	}
+	if inspect(t, h, "{{.State.Running}}") != "true" {
+		t.Logf("sandbox dừng khi đổi tên điểm gắn (runtime %s): %+v", os.Getenv("TEST_SESSION_RUNTIME"), res)
+		return
+	}
+	if res := check(t, d, h, `test -f /khong-co`); res.ExitCode == 0 {
+		t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
+	}
 }
 
 func TestExecCleanup(t *testing.T) {
