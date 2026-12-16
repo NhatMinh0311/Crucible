@@ -38,3 +38,10 @@ CREATE TABLE IF NOT EXISTS shedlock (
     locked_at TIMESTAMPTZ NOT NULL,
     locked_by VARCHAR(255) NOT NULL
 );
+
+ALTER TABLE learning_attempts
+    ADD COLUMN IF NOT EXISTS idempotency_key UUID;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_learning_attempts_user_idempotency
+    ON learning_attempts (user_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;

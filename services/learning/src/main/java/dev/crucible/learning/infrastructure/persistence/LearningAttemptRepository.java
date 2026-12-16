@@ -10,9 +10,12 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface LearningAttemptRepository extends JpaRepository<LearningAttemptEntity, UUID> {
+
+    Optional<LearningAttemptEntity> findByUserIdAndIdempotencyKey(UUID userId, UUID idempotencyKey);
 
     List<LearningAttemptEntity> findByContextTypeAndContextIdAndUserId(AttemptContextType contextType,
                                                                        UUID contextId,

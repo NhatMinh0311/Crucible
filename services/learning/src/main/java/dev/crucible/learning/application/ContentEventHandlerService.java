@@ -205,8 +205,16 @@ public class ContentEventHandlerService {
                 .map(AssignmentExtensionEntity::getExtendedDueAt)
                 .orElse(null);
         Instant baseDueAt = AssignmentScoringPolicy.computeBaseDueAt(assignment.getDueAt(), extendedDueAt);
-        Instant submittedAt = attempt.getSubmittedAt() != null ? attempt.getSubmittedAt() : attempt.getGradedAt();
-        int lateDays = AssignmentScoringPolicy.calculateLateDays(submittedAt, baseDueAt);
+        Instant effectiveSubmittedAt = attempt.getSubmittedAt() != null ? attempt.getSubmittedAt() : attempt.getGradedAt();
+        // Chặn mốc nộp tại effective_deadline (không có bài làm hợp lệ nào sau effective_deadline),
+        // tránh tính dư 1 ngày muộn dù content.attempt.graded đến trước hay sau tác vụ nộp tự động (BR-M3.04, AC-L1.4).
+        if (effectiveSubmittedAt != null
+                && attempt.getEffectiveDeadline() != null
+                && effectiveSubmittedAt.isAfter(attempt.getEffectiveDeadline())) {
+            effectiveSubmittedAt = attempt.getEffectiveDeadline();
+            attempt.setSubmittedAt(effectiveSubmittedAt);
+        }
+        int lateDays = AssignmentScoringPolicy.calculateLateDays(effectiveSubmittedAt, baseDueAt);
         BigDecimal finalScore = AssignmentScoringPolicy.calculateFinalScore(
                 rawScore, lateDays, assignment.getLatePenaltyPerDay()
         );

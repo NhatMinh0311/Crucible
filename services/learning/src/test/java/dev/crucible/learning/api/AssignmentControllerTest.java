@@ -411,4 +411,56 @@ class AssignmentControllerTest {
 
         verify(learningAttemptRepository, never()).saveAndFlush(any());
     }
+
+    @Test
+    @DisplayName("BR_M3_03 CR-DOC-03 mục 3.3: Gửi lại cùng Idempotency-Key khi maxAttempts=1 hoặc sau hạn cuối trả nguyên lượt đã lưu; tái sử dụng cho bài khác trả 422 IDEMPOTENCY_KEY_REUSED")
+    void startAttempt_idempotencyKeyLookupBeforeLimitAndDeadline_BR_M3_03() throws Exception {
+        UUID assignmentId = UUID.randomUUID();
+        UUID otherAssignmentId = UUID.randomUUID();
+        UUID labId = UUID.randomUUID();
+        UUID existingAttemptId = UUID.randomUUID();
+        UUID clientKey = UUID.randomUUID();
+
+        // Bài tập maxAttempts = 1 và đã quá hạn nộp
+        AssignmentEntity assignment = new AssignmentEntity(
+                classId, labId, null, "BT 1 lượt", null,
+                Instant.now().minus(1, ChronoUnit.HOURS), 1, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        );
+        assignment.setId(assignmentId);
+        AssignmentEntity otherAssignment = new AssignmentEntity(
+                classId, labId, null, "BT khác", null,
+                Instant.now().plus(2, ChronoUnit.DAYS), 2, LatePolicy.REJECT, BigDecimal.ZERO, 0
+        );
+        otherAssignment.setId(otherAssignmentId);
+        ClassMemberEntity student = new ClassMemberEntity(sampleClazz, userId, ClassRole.STUDENT, "20220001", "SV", "sv@hust.edu.vn");
+
+        LearningAttemptEntity existing = new LearningAttemptEntity(
+                existingAttemptId, UUID.randomUUID(), userId, classId,
+                AttemptContextType.ASSIGNMENT, "assignment:" + assignmentId, assignmentId, labId, UUID.randomUUID(), 1
+        );
+        existing.setIdempotencyKey(clientKey);
+        existing.setEffectiveDeadline(assignment.getDueAt());
+
+        when(userContext.requireUserId()).thenReturn(userId);
+        when(userContext.hasRole("ADMIN")).thenReturn(false);
+        when(assignmentRepository.findById(assignmentId)).thenReturn(Optional.of(assignment));
+        when(assignmentRepository.findById(otherAssignmentId)).thenReturn(Optional.of(otherAssignment));
+        when(classRepository.findById(classId)).thenReturn(Optional.of(sampleClazz));
+        when(classMemberRepository.findByClazzIdAndUserIdForUpdate(classId, userId)).thenReturn(Optional.of(student));
+        when(learningAttemptRepository.findByUserIdAndIdempotencyKey(userId, clientKey)).thenReturn(Optional.of(existing));
+
+        // 1) Gửi lại cùng khóa cho đúng bài tập dù maxAttempts=1 và đã quá hạn -> 201 trả đúng lượt cũ, không gọi M2
+        mockMvc.perform(post("/v1/assignments/{assignmentId}/attempts", assignmentId)
+                        .header("Idempotency-Key", clientKey.toString()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attemptId").value(existingAttemptId.toString()))
+                .andExpect(jsonPath("$.attemptNumber").value(1));
+        verify(attemptsApi, never()).createAttempt(any(), any());
+
+        // 2) Tái sử dụng cùng Idempotency-Key cho bài tập khác -> 422 IDEMPOTENCY_KEY_REUSED
+        mockMvc.perform(post("/v1/assignments/{assignmentId}/attempts", otherAssignmentId)
+                        .header("Idempotency-Key", clientKey.toString()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
 }

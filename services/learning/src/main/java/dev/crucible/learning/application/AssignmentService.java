@@ -417,6 +417,27 @@ public class AssignmentService {
             throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể tạo lượt làm bài tập");
         }
 
+        // Tra cứu Idempotency-Key NGAY SAU khi khóa class_members và TRƯỚC khi kiểm tra hạn nộp / max_attempts
+        // để lần gửi lại ở lượt cuối cùng (maxAttempts = 1) hoặc sau finalCutoffAt vẫn trả nguyên lượt đã tạo (BR-M3.03, CR-DOC-03 mục 3.3).
+        if (idempotencyKey != null) {
+            Optional<LearningAttemptEntity> byKeyOpt = learningAttemptRepository
+                    .findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+            if (byKeyOpt.isPresent()) {
+                LearningAttemptEntity existing = byKeyOpt.get();
+                if (existing.getContextType() != AttemptContextType.ASSIGNMENT
+                        || !assignmentId.equals(existing.getContextId())) {
+                    throw ProblemException.unprocessable(
+                            "IDEMPOTENCY_KEY_REUSED",
+                            "Khóa Idempotency-Key đã được sử dụng cho yêu cầu khác"
+                    );
+                }
+                Instant fallbackCutoff = existing.getEffectiveDeadline() != null
+                        ? existing.getEffectiveDeadline()
+                        : assignment.getDueAt();
+                return toAssignmentAttemptResponse(existing, assignmentId, assignment.getClassId(), fallbackCutoff);
+            }
+        }
+
         Instant extendedDueAt = assignmentExtensionRepository
                 .findByAssignmentIdAndUserId(assignmentId, userId)
                 .map(AssignmentExtensionEntity::getExtendedDueAt)
@@ -476,24 +497,10 @@ public class AssignmentService {
             );
         }
 
-        // Lặp lại yêu cầu cùng Idempotency-Key (CR-DOC-03 mục 3.3, BR-M3.03): M2 trả lại lượt cũ -> trả nguyên bản ghi hiện có, không ghi đè
+        // Phòng vệ lớp 2: nếu M2 vẫn trả về attemptId đã có trong CSDL -> trả nguyên bản ghi hiện có, không ghi đè
         Optional<LearningAttemptEntity> existingOpt = learningAttemptRepository.findById(attemptId);
         if (existingOpt.isPresent()) {
-            LearningAttemptEntity existing = existingOpt.get();
-            Instant effectiveDeadline = existing.getEffectiveDeadline() != null ? existing.getEffectiveDeadline() : finalCutoffAt;
-            AssignmentAttemptResponse existingResp = new AssignmentAttemptResponse(
-                    existing.getAttemptId(),
-                    assignmentId,
-                    assignment.getClassId(),
-                    existing.getLabId(),
-                    existing.getAttemptNumber(),
-                    AssignmentAttemptResponse.StateEnum.fromValue(existing.getState().name()),
-                    existing.getStartedAt().atOffset(ZoneOffset.UTC),
-                    effectiveDeadline.atOffset(ZoneOffset.UTC)
-            );
-            existingResp.setSessionId(existing.getSessionId());
-            existingResp.setVersionId(existing.getVersionId());
-            return existingResp;
+            return toAssignmentAttemptResponse(existingOpt.get(), assignmentId, assignment.getClassId(), finalCutoffAt);
         }
 
         LearningAttemptEntity entity = new LearningAttemptEntity(
@@ -509,6 +516,7 @@ public class AssignmentService {
                 nextAttemptNumber
         );
         entity.setEffectiveDeadline(finalCutoffAt);
+        entity.setIdempotencyKey(idempotencyKey);
         if (createdAttempt.getMaxScore() != null) {
             entity.setMaxScore(createdAttempt.getMaxScore());
         }
@@ -525,18 +533,26 @@ public class AssignmentService {
             throw ex;
         }
 
+        return toAssignmentAttemptResponse(saved, assignmentId, assignment.getClassId(), finalCutoffAt);
+    }
+
+    private static AssignmentAttemptResponse toAssignmentAttemptResponse(LearningAttemptEntity entity,
+                                                                         UUID assignmentId,
+                                                                         UUID classId,
+                                                                         Instant fallbackDeadline) {
+        Instant effectiveDeadline = entity.getEffectiveDeadline() != null ? entity.getEffectiveDeadline() : fallbackDeadline;
         AssignmentAttemptResponse response = new AssignmentAttemptResponse(
-                saved.getAttemptId(),
+                entity.getAttemptId(),
                 assignmentId,
-                assignment.getClassId(),
-                saved.getLabId(),
-                saved.getAttemptNumber(),
-                AssignmentAttemptResponse.StateEnum.fromValue(saved.getState().name()),
-                saved.getStartedAt().atOffset(ZoneOffset.UTC),
-                finalCutoffAt.atOffset(ZoneOffset.UTC)
+                classId,
+                entity.getLabId(),
+                entity.getAttemptNumber(),
+                AssignmentAttemptResponse.StateEnum.fromValue(entity.getState().name()),
+                entity.getStartedAt().atOffset(ZoneOffset.UTC),
+                effectiveDeadline.atOffset(ZoneOffset.UTC)
         );
-        response.setSessionId(saved.getSessionId());
-        response.setVersionId(saved.getVersionId());
+        response.setSessionId(entity.getSessionId());
+        response.setVersionId(entity.getVersionId());
         return response;
     }
 

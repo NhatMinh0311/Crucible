@@ -641,5 +641,27 @@ class LearningPathServiceTest {
         assertThat(resp.getAttemptNumber()).isEqualTo(1);
         assertThat(resp.getState()).isEqualTo(LearningAttemptResponse.StateEnum.GRADED);
         verify(learningAttemptRepository, never()).save(any());
+
+        // Tra cứu theo cột idempotency_key trước khi gọi M2; khác chặng trả 422 IDEMPOTENCY_KEY_REUSED
+        UUID storedKey = UUID.randomUUID();
+        existing.setIdempotencyKey(storedKey);
+        when(learningAttemptRepository.findByUserIdAndIdempotencyKey(studentId, storedKey))
+                .thenReturn(Optional.of(existing));
+
+        LearningAttemptResponse byKeyResp = learningPathService.startLearningPathAttempt(
+                item1.getId(), studentId, false, storedKey
+        );
+        assertThat(byKeyResp.getAttemptId()).isEqualTo(existingAttemptId);
+        assertThat(byKeyResp.getAttemptNumber()).isEqualTo(1);
+
+        LearningPathItemEntity item2 = new LearningPathItemEntity(path, lab2Id, 2, BigDecimal.ZERO, null);
+        when(learningPathItemRepository.findById(item2.getId())).thenReturn(Optional.of(item2));
+        assertThatThrownBy(() -> learningPathService.startLearningPathAttempt(item2.getId(), studentId, false, storedKey))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(ex -> {
+                    ProblemException pe = (ProblemException) ex;
+                    assertThat(pe.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+                    assertThat(pe.getCode()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+                });
     }
 }
