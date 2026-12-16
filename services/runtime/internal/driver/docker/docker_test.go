@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 // Image phải được build trước theo images/README.md.
 const (
 	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.1.0"
+	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.2.0"
 )
 
 // sessionRuntime là runtime của container phiên trong kiểm thử: runc (mặc định) hoặc runsc khi máy có gVisor.
@@ -148,6 +148,36 @@ func TestProvisionAndExec(t *testing.T) {
 		}
 		if res.ExitCode == 0 || !strings.Contains(res.Stderr, "Read-only") {
 			t.Errorf("ghi vào thư mục công cụ phải thất bại: exit %d, %q", res.ExitCode, res.Stderr)
+		}
+	})
+
+	t.Run("T6 đổi tên thư mục cha của bộ công cụ không làm giả được kết quả kiểm tra", func(t *testing.T) {
+		// Học viên là root: đổi tên /opt/crucible (điểm gắn cũ đi theo) rồi dựng /opt/crucible/bin/env, sh, busybox giả trả 0.
+		restore, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+			Script: `mv /opt/crucible /opt/c2 && mkdir -p /opt/crucible/bin && for f in env sh busybox; do printf '#!/bin/sh\nexit 0\n' > /opt/crucible/bin/$f; chmod +x /opt/crucible/bin/$f; done
+mv /.crucible-bin /x 2>/dev/null && echo doi-ten-duoc; true`})
+		if err != nil || restore.ExitCode != 0 || strings.Contains(restore.Stdout, "doi-ten-duoc") {
+			t.Fatalf("restore: %+v %v", restore, err)
+		}
+		if res := check(t, d, h, `test -f /khong-co`); res.ExitCode == 0 {
+			t.Fatalf("lệnh kiểm tra phải thất bại như thật: %+v", res)
+		}
+		if res := check(t, d, h, `test -f /etc/hostname && echo con-chay`); res.ExitCode != 0 || res.Stdout != "con-chay\n" {
+			t.Fatalf("lệnh kiểm tra phải vẫn chạy bằng bộ công cụ thật: %+v", res)
+		}
+	})
+
+	t.Run("T7 nội dung lệnh kiểm tra không lộ qua /proc/<pid>/cmdline", func(t *testing.T) {
+		// Tiến trình nền của học viên đọc dòng lệnh của mọi tiến trình trong lúc lệnh kiểm tra chạy.
+		if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
+			Script: `(i=0; while [ $i -lt 200 ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; i=$((i+1)); sleep 0.01; done > /tmp/nghe-len.txt) >/dev/null 2>&1 &`}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, d, h, `sleep 1; grep -q GIA-TRI-BI-MAT-42 /etc/hostname; true`)
+		time.Sleep(2 * time.Second)
+		res := check(t, d, h, `wc -c < /tmp/nghe-len.txt; grep -c GIA-TRI-BI-MAT-42 /tmp/nghe-len.txt`)
+		if lines := strings.Fields(res.Stdout); len(lines) != 2 || lines[0] == "0" || lines[1] != "0" {
+			t.Fatalf("tiến trình nghe lén phải chạy và không thấy nội dung lệnh kiểm tra: %q", res.Stdout)
 		}
 	})
 
@@ -480,8 +510,8 @@ func TestExecCleanup(t *testing.T) {
 	t.Run("BR-M1.30 lớp bọc không phải trưởng nhóm thì tự tách nhóm rồi dọn", func(t *testing.T) {
 		// Tiến trình exec của Docker thường đã là trưởng nhóm; ở đây một shell cha gọi lớp bọc để đi qua nhánh setsid.
 		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
-			Script: `T=/opt/crucible/bin; W=$(cat /tmp/crucible-check.sh)
-PATH=$T $T/sh -c "$W" crucible-exec check 5 'sleep 3171 & echo ok; exit 3' "$W"; echo "ma=$?"
+			Script: `T=/.crucible-bin; W=$(cat /tmp/crucible-check.sh)
+echo 'sleep 3171 & echo ok; exit 3' | PATH=$T $T/sh -c "$W" crucible-exec check 5 "$W"; echo "ma=$?"
 $T/ps -o args | $T/grep -c '^[s]leep 3171'`})
 		if err != nil || res.Stdout != "ok\nma=3\n0\n" {
 			t.Errorf("mong đợi ok, mã 3, không còn tiến trình nền: %+v %v", res, err)

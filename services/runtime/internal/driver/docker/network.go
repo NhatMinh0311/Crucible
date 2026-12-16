@@ -83,7 +83,7 @@ func (d *Driver) startForwarder(ctx context.Context, id uuid.UUID, sessionNet st
 		Config: &container.Config{
 			Image: d.toolsImage,
 			User:  "65534:65534",
-			Cmd: []string{toolsDir + "/crucible-relay", "-listen", ":" + port,
+			Cmd: []string{toolsImageDir + "/crucible-relay", "-listen", ":" + port,
 				"-target", net.JoinHostPort(mirrorIP.String(), port)},
 			Labels: map[string]string{
 				LabelSession: id.String(), LabelManagedBy: managedBy, LabelRole: roleForwarder,

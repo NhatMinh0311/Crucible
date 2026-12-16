@@ -34,13 +34,25 @@ const (
 	LabelSession   = "crucible.dev/session"
 	LabelManagedBy = "crucible.dev/managed-by"
 	managedBy      = "runtime-api"
-	toolsDir       = "/opt/crucible/bin"
 	pidsLimit      = 512
+)
+
+// Thư mục của bộ công cụ kiểm tra (ADR-0011, CR-DOC-03 mục 7).
+const (
+	// toolsDir là điểm gắn mà M1 dùng để chạy lớp bọc, lệnh kiểm tra và giải nén tệp. Nằm ngay dưới / nên chính nó là
+	// điểm gắn: học viên là root trong môi trường cũng không đổi tên, gắn đè hay xóa được (EBUSY). Đặt trong thư mục
+	// con như /opt/crucible/bin thì học viên đổi tên được thư mục cha, điểm gắn đi theo, rồi dựng /opt/crucible/bin giả
+	// để làm giả kết quả kiểm tra (T6).
+	toolsDir = "/.crucible-bin"
+	// legacyToolsDir là điểm gắn cũ, giữ để script viết theo hợp đồng trước đây vẫn chạy; M1 không chạy gì từ đây.
+	legacyToolsDir = "/opt/crucible/bin"
+	// toolsImageDir là thư mục bộ công cụ bên trong image bộ công cụ.
+	toolsImageDir = "/opt/crucible/bin"
 )
 
 // Options là cấu hình của trình điều khiển (CR-MOD-M1 mục 12).
 type Options struct {
-	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào /opt/crucible/bin.
+	// ToolsImage là image bộ công cụ kiểm tra gắn chỉ đọc vào môi trường (toolsDir, legacyToolsDir).
 	ToolsImage string
 	// Runtime là runtime của container phiên (SESSION_RUNTIME); rỗng nghĩa là runc.
 	Runtime string
@@ -175,7 +187,7 @@ func (d *Driver) ensureTools(ctx context.Context) (string, error) {
 	created, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:  d.toolsImage,
-			Cmd:    []string{toolsDir + "/cp", "-a", toolsDir + "/.", "/out/"},
+			Cmd:    []string{toolsImageDir + "/cp", "-a", toolsImageDir + "/.", "/out/"},
 			Labels: map[string]string{LabelManagedBy: managedBy},
 		},
 		HostConfig: &container.HostConfig{
@@ -253,7 +265,10 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 			NetworkMode:   container.NetworkMode(networkMode),
 			ExtraHosts:    extraHosts,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
-			Mounts:        []mount.Mount{{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true}},
+			Mounts: []mount.Mount{
+				{Type: mount.TypeVolume, Source: tools, Target: toolsDir, ReadOnly: true},
+				{Type: mount.TypeVolume, Source: tools, Target: legacyToolsDir, ReadOnly: true},
+			},
 		},
 	})
 	if err != nil {
@@ -281,7 +296,7 @@ func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error
 		}
 	}
 	if strings.TrimSpace(spec.Setup) != "" {
-		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout), spec.Setup), nil, "/root", spec.SetupTimeout, nil)
+		res, err := d.run(ctx, handle, execCommand(modeSetup, timeoutSeconds(spec.SetupTimeout)), nil, "/root", spec.SetupTimeout, scriptInput(spec.Setup))
 		if err != nil {
 			return handle, err
 		}
@@ -307,9 +322,9 @@ func (d *Driver) setupLogTail(ctx context.Context, handle string) string {
 // Exec chạy lệnh kiểm tra hoặc script khôi phục (CR-DOC-03 mục 7).
 func (d *Driver) Exec(ctx context.Context, handle string, e driver.ExecSpec) (driver.ExecResult, error) {
 	if e.Purpose == driver.PurposeCheck {
-		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout), e.Script), nil, "/", e.Timeout, nil)
+		return d.run(ctx, handle, execCommand(modeCheck, timeoutSeconds(e.Timeout)), nil, "/", e.Timeout, scriptInput(e.Script))
 	}
-	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout), e.Script), nil, "/root", e.Timeout, nil)
+	return d.run(ctx, handle, execCommand(modeRestore, timeoutSeconds(e.Timeout)), nil, "/root", e.Timeout, scriptInput(e.Script))
 }
 
 func timeoutSeconds(timeout time.Duration) int {
