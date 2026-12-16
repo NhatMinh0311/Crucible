@@ -91,8 +91,14 @@ jobs:
           CRUCIBLE_DOMAIN=crucible.local CONTENT_CLIENT_SECRET=c LEARNING_CLIENT_SECRET=l RUNTIME_CLIENT_SECRET=r \
             DEMO_USERS_PASSWORD=p envsubst '${CRUCIBLE_DOMAIN} ${CONTENT_CLIENT_SECRET} ${LEARNING_CLIENT_SECRET} ${RUNTIME_CLIENT_SECRET} ${DEMO_USERS_PASSWORD}' \
             < deploy/keycloak/realm-crucible.json | jq empty
+      - name: Cấu hình Prometheus, luật cảnh báo và kiểm thử luật (spec 011)
+        run: |
+          docker run --rm --entrypoint /bin/sh -v "$PWD/deploy/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 \
+            -c 'cd /etc/prometheus && promtool check config prometheus.yml && promtool test rules alerts_test.yml'
+      - name: Dashboard Grafana là JSON hợp lệ
+        run: for f in deploy/grafana/dashboards/*.json; do jq -e '.uid and .title and (.panels | length > 0)' "$f" > /dev/null; done
       - name: shellcheck
-        run: shellcheck deploy/*.sh infra/*.sh
+        run: shellcheck deploy/*.sh infra/*.sh images/crucible-backup/backup.sh
 
   dev-env:
     name: dev-env
