@@ -3,6 +3,7 @@
 #   /opt/crucible/deploy.sh <tag>        tag: main-<sha 7 ký tự> hoặc phiên bản phát hành
 # Chạy bằng tài khoản quản trị ops trong /opt/crucible (nơi infra/push-deploy.sh đặt thư mục deploy/ và .env).
 # Quay lui: chạy lại với tag thành công trước đó trong deploy.log.
+# CRUCIBLE_NO_PULL=1 bỏ qua kéo image của ứng dụng (đã nạp bằng docker load).
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")"
@@ -73,7 +74,12 @@ else
   printf 'IMAGE_TAG=%s\n' "$TAG" >> .env
 fi
 export IMAGE_TAG="$TAG"
-docker compose pull --quiet || finish pull-failed
+# CRUCIBLE_NO_PULL=1: dùng image đã nạp sẵn trên máy (thử trước khi image được đẩy lên GHCR).
+if [ "${CRUCIBLE_NO_PULL:-}" = 1 ]; then
+  docker compose pull --quiet caddy postgres rabbitmq seaweedfs keycloak || finish pull-failed
+else
+  docker compose pull --quiet || finish pull-failed
+fi
 
 # 3. Khởi động; Compose chỉ tạo lại dịch vụ có image hoặc cấu hình thay đổi
 log "Khởi động dịch vụ"
