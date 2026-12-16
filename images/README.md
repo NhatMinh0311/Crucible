@@ -6,6 +6,10 @@
 | `crucible-mirror/` | `ghcr.io/nhatminh0311/crucible/mirror:1.0.0` | Máy chủ gói nội bộ (apt-cacher-ng) cho phiên `network: mirror`: chỉ phục vụ kho Ubuntu, Debian khai báo trong `acng.conf`, từ chối địa chỉ khác và `CONNECT` (CR-MOD-M1 mục 3.2; CR-DOC-05 I11) |
 | `lab-ubuntu-nginx/` | `ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0` | Image nền bài lab: Ubuntu 24.04, nginx, BusyBox, công cụ quản trị; PID 1 là `tini` chạy `sleep infinity` |
 
+Phiên bản của mỗi image nằm trong tệp `VERSION` của thư mục. Khi merge vào `main`, workflow `images.yml` build, quét và
+đẩy image lên GHCR nếu tag chưa có; tag đã đẩy không bị ghi đè, đổi nội dung image thì tăng `VERSION` cùng các giá trị
+mặc định tham chiếu tới nó (`TOOLS_IMAGE`, ví dụ trong `contracts/lab-spec/examples/`).
+
 Build trên máy phát triển (`runtime-api` dùng đúng các tên này):
 
 ```bash
