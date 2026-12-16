@@ -232,6 +232,16 @@ printf 'GIA-TRI-BI-%s\n' MAT-42 > /tmp/mau; wc -c < /tmp/nghe-len.txt; grep -c -
 		}
 	})
 
+	t.Run("bên gọi hủy lệnh kiểm tra không bị báo là quá hạn", func(t *testing.T) {
+		// Review M1, P2: yêu cầu HTTP bị ngắt làm ctx bị hủy; run() từng trả timedOut = true như lệnh quá hạn.
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		res, err := d.Exec(ctx, h, driver.ExecSpec{Purpose: driver.PurposeCheck, Script: "sleep 3", Timeout: 10 * time.Second})
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("mong đợi lỗi hủy, nhận %+v %v", res, err)
+		}
+	})
+
 	t.Run("D4 quá hạn và cắt đầu ra", func(t *testing.T) {
 		start := time.Now()
 		res, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeCheck, Script: "sleep 20", Timeout: time.Second})

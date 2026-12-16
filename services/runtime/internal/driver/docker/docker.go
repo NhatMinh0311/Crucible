@@ -380,6 +380,11 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 		}
 	case <-runCtx.Done():
 		attached.Close()
+		// Bên gọi hủy (yêu cầu HTTP bị ngắt, dịch vụ dừng) không phải lệnh quá hạn: báo lỗi thay vì kết quả không đạt
+		// với timedOut = true (review M1, P2).
+		if err := ctx.Err(); err != nil {
+			return driver.ExecResult{}, fmt.Errorf("chờ exec: %w", err)
+		}
 		return driver.ExecResult{ExitCode: -1, TimedOut: true, Stdout: stdout.String(), Stderr: stderr.String(),
 			Duration: time.Since(start)}, nil
 	}
