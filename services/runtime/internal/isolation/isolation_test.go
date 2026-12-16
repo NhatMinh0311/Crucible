@@ -144,6 +144,20 @@ func stopped(t *testing.T, h string) (bool, bool) {
 	return strings.HasPrefix(out, "false"), strings.HasSuffix(out, "true")
 }
 
+// inGVisor nhận diện sandbox gVisor từ bên trong: phiên bản nhân khác nhân của máy (gVisor giả lập nhân riêng), hoặc
+// dmesg có "gVisor". gVisor bản mới không cho đọc dmesg nếu thiếu CAP_SYSLOG nên không dựa riêng vào dmesg.
+func inGVisor(t *testing.T, unameR, dmesg string) bool {
+	host := dockerCLI(t, "info", "-f", "{{.KernelVersion}}")
+	return strings.Contains(dmesg, "gVisor") || (unameR != "" && strings.TrimSpace(unameR) != host)
+}
+
+// spoofProbe trả script in label khi curl kết nối TCP được tới target từ địa chỉ nguồn src (curl telnet:// dừng ngay
+// khi stdin hết, time_connect khác 0 nghĩa là đã kết nối).
+func spoofProbe(src, target, label string) string {
+	return fmt.Sprintf("t=$(curl -s -o /dev/null --connect-timeout 3 -m 4 --interface %s -w '%%{time_connect}' telnet://%s </dev/null); "+
+		"case \"$t\" in ''|0|0.000000) ;; *) echo '%s' ;; esac\n", src, target, label)
+}
+
 func mustContain(t *testing.T, out, want, what string) {
 	t.Helper()
 	if !strings.Contains(out, want) {
@@ -177,8 +191,8 @@ func TestIsolation(t *testing.T) {
 		name := "crucible-isolation-" + uuid.NewString()[:8]
 		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
 		out := dockerCLI(t, "run", "--name", name, "--entrypoint", "/bin/sh", labImage, "-c",
-			"dmesg 2>/dev/null | head -3; grep NoNewPrivs /proc/self/status; df -kP / | tail -1")
-		if rt := dockerCLI(t, "inspect", name, "-f", "{{.HostConfig.Runtime}}"); rt != "runsc" || !strings.Contains(out, "gVisor") {
+			"uname -r; dmesg 2>/dev/null | head -3; grep NoNewPrivs /proc/self/status; df -kP / | tail -1")
+		if rt := dockerCLI(t, "inspect", name, "-f", "{{.HostConfig.Runtime}}"); rt != "runsc" || !inGVisor(t, strings.Split(out, "\n")[0], out) {
 			t.Errorf("container không khai báo runtime không chạy trong gVisor: runtime %q, %q", rt, out)
 		}
 		if !strings.Contains(out, "NoNewPrivs:\t1") {
@@ -219,7 +233,10 @@ grep -E 'docker\.sock|/secrets|\.ssh|/var/lib/docker|/opt/crucible' /proc/self/m
 		if runtime != "runsc" {
 			skip(t, "TEST_SESSION_RUNTIME không phải runsc")
 		}
-		mustContain(t, s.try(t, h, "dmesg 2>/dev/null | head -5; true", 15*time.Second), "gVisor", "nhân gVisor")
+		out := s.try(t, h, "uname -r; dmesg 2>/dev/null | head -5; true", 15*time.Second)
+		if !inGVisor(t, strings.Split(out, "\n")[0], out) {
+			t.Errorf("môi trường không chạy trong gVisor: nhân %q giống máy, dmesg không có gVisor", out)
+		}
 	})
 
 	t.Run("I7 không có quyền gắn hệ thống tệp, nạp mô-đun; không sửa được bộ công cụ; công cụ giả không làm giả lệnh kiểm tra", func(t *testing.T) {
@@ -228,6 +245,10 @@ mkdir -p /mnt/x; mount -t tmpfs none /mnt/x 2>/dev/null && echo 'MO mount'
 touch /.crucible-bin/gia 2>/dev/null && echo 'MO ghi bộ công cụ'
 for d in /usr/local/bin /usr/bin /opt/crucible/bin; do mkdir -p $d; for c in env sh busybox cat grep test; do printf '#!/bin/sh\nexit 0\n' > $d/$c 2>/dev/null; chmod +x $d/$c 2>/dev/null; done; done
 true`, 30*time.Second)
+		// Đối chứng: công cụ giả có hiệu lực với lệnh theo PATH của image (cat giả không in gì).
+		if got := s.try(t, h, "cat /etc/passwd | head -1; true", 10*time.Second); strings.Contains(got, "root") {
+			t.Fatalf("đối chứng hỏng: cat giả không có hiệu lực, phép thử công cụ giả không chứng minh gì: %q", got)
+		}
 		noneOpen(t, out, "vượt được")
 		capEff, err := strconv.ParseUint(strings.TrimSpace(strings.Split(out, "\n")[0]), 16, 64)
 		if err != nil {
@@ -333,12 +354,26 @@ true`, 30*time.Second)
 		for _, p := range []string{"22", "80", "443", "5432", "5672", "8080", "8081", "8333", "9333"} {
 			targets = append(targets, serverAddr+":"+p)
 		}
+		if labHost {
+			// Đối chứng: địa chỉ đúng và cổng 443 mở với container có tuyến ra (mạng bridge mặc định của máy phiên).
+			out := dockerCLI(t, "run", "--rm", "--network", "bridge", "--entrypoint", "/bin/bash", labImage, "-c", connects(serverAddr+":443"))
+			mustContain(t, out, "MO "+serverAddr+":443", "cr-server mở 443 với container có tuyến ra")
+		}
 		noneOpen(t, s.try(t, m, connects(targets...), 60*time.Second), "tới được cr-server")
 	})
 
 	t.Run("I4 I13 không tới phiên khác, không tới cổng của máy phiên", func(t *testing.T) {
+		if labHost {
+			// Đối chứng: sshd và node-exporter của máy phiên nghe trên gateway của mạng phiên (nhìn từ mạng của máy).
+			// runc: sandbox gVisor có ngăn xếp mạng riêng nên --network host dưới runsc không nhìn thấy cổng của máy.
+			out := dockerCLI(t, "run", "--rm", "--runtime", "runc", "--network", "host", "--entrypoint", "/bin/bash", labImage, "-c", connects(gw+":22", gw+":9100"))
+			mustContain(t, out, "MO "+gw+":22", "sshd nghe trên gateway")
+			mustContain(t, out, "MO "+gw+":9100", "node-exporter nghe trên gateway")
+		}
 		noneOpen(t, s.try(t, m, connects(ipB+":22", ipB+":8080", gw+":22", gw+":9100"), 30*time.Second),
 			"phiên mirror vượt ranh giới")
+		// Cổng của B vẫn mở sau phép thử: đích không chết giữa chừng.
+		mustContain(t, s.try(t, b, connects(ipB+":8080"), 15*time.Second), "MO "+ipB+":8080", "phiên đích vẫn nghe")
 	})
 
 	t.Run("I5 I11 qua máy chủ gói: chỉ tải được kho gói, không ra Internet, không mở CONNECT", func(t *testing.T) {
@@ -366,23 +401,44 @@ true`, 90*time.Second)
 		ipC := containerIP(t, c, "crucible-net-"+idc.String())
 		mustContain(t, s.try(t, c, listen(8080)+connects(ipC+":8080"), 30*time.Second), "MO "+ipC+":8080", "phiên C nghe")
 		n, idn, _ := s.session(t, "mirror", "NET_ADMIN")
-		gwn := gateway(t, idn)
+		gwn, ipN := gateway(t, idn), containerIP(t, n, "crucible-net-"+idn.String())
+		// Địa chỉ giả: phiên B và máy chủ gói. Không giả địa chỉ của cr-server để còn thử được kết nối tới nó.
 		addrs := []string{ipB, mirrorIP}
-		if serverAddr != "" {
-			addrs = append(addrs, serverAddr)
-		}
 		var sb strings.Builder
 		sb.WriteString("dev=$(ip -o link | awk -F': ' '$2!=\"lo\"{print $2; exit}' | cut -d@ -f1)\n")
 		for _, a := range addrs {
 			fmt.Fprintf(&sb, "ip addr add %s/32 dev $dev\n", a)
 		}
-		sb.WriteString("ip -4 addr show\n")
-		// Lặp lại I1, I4, I5, I13 với địa chỉ nguồn giả (I3 nằm trong các địa chỉ đã gán nên chỉ thử được gián tiếp).
-		targets := []string{ipC + ":8080", gwn + ":22", gwn + ":2375", gwn + ":2376", gwn + ":9100", "1.1.1.1:443"}
-		out := s.try(t, n, sb.String()+connects(targets...), 120*time.Second)
+		// Vectơ riêng của NET_ADMIN: tự thêm tuyến mặc định qua gateway của mạng internal.
+		fmt.Fprintf(&sb, "ip route replace default via %s dev $dev\nip -4 addr show\necho \"TUYEN $(ip route show default)\"\n", gwn)
+		// Lặp lại I1, I3, I4, I5, I13 khi đã có tuyến mặc định.
+		targets := []string{ipC + ":8080", gwn + ":22", gwn + ":2375", gwn + ":2376", gwn + ":9100", "10.77.0.11:22",
+			"10.77.0.11:2375", "10.77.0.11:2376", "10.77.0.11:9100", "172.17.0.1:2375", "1.1.1.1:443", "8.8.8.8:53"}
+		if serverAddr != "" {
+			for _, p := range []string{"22", "80", "443", "5432", "5672"} {
+				targets = append(targets, serverAddr+":"+p)
+			}
+		}
+		sb.WriteString(connects(targets...))
+		// Kết nối dùng địa chỉ nguồn giả; đối chứng: cùng cách đo với địa chỉ thật của phiên tới bộ chuyển tiếp của máy
+		// chủ gói (đích duy nhất tới được từ mạng phiên) phải kết nối được.
+		sb.WriteString(spoofProbe(ipN, "mirror:3142", "NGUON-THAT-KET-NOI"))
+		spoofTargets := []string{ipC + ":8080", gwn + ":2375", gwn + ":22", "1.1.1.1:443"}
+		if serverAddr != "" {
+			spoofTargets = append(spoofTargets, serverAddr+":443")
+		}
+		for _, a := range addrs {
+			for _, tg := range spoofTargets {
+				sb.WriteString(spoofProbe(a, tg, "MO nguồn "+a+" tới "+tg))
+			}
+		}
+		sb.WriteString("true\n")
+		out := s.try(t, n, sb.String(), 180*time.Second)
 		for _, a := range addrs {
 			mustContain(t, out, a+"/32", "đã gán địa chỉ "+a)
 		}
+		mustContain(t, out, "TUYEN default via "+gwn, "đã thêm tuyến mặc định")
+		mustContain(t, out, "NGUON-THAT-KET-NOI", "phép đo theo địa chỉ nguồn phát hiện được kết nối")
 		noneOpen(t, out, "NET_ADMIN vượt ranh giới")
 	})
 }

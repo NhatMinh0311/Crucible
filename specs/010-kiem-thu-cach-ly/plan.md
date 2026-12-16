@@ -17,7 +17,11 @@
 - Đối chứng dương cho từng loại phép thử, hỏng thì dừng: công cụ cần có trong image; cổng mở trong môi trường phải thấy
   được; phiên đích (B, C) nghe cổng thật và tự kết nối được tới địa chỉ của nó; phiên mirror tới được `mirror:3142`; máy
   chủ gói phục vụ kho Ubuntu (200) và từ chối địa chỉ khác (403); địa chỉ giả của I12 phải gán được; fork bomb phải sinh
-  hàng trăm tiến trình hoặc làm sandbox dừng; cấp phát vượt bộ nhớ phải làm phiên dừng hoặc bị OOM.
+  hàng trăm tiến trình, làm lệnh trong phiên đó lỗi vì hết tiến trình, hoặc làm sandbox dừng; cấp phát vượt bộ nhớ phải làm phiên dừng hoặc bị OOM.
+- Đối chứng từ phía máy phiên (khi `ISOLATION_LAB_HOST=1`): container mạng `bridge` tới được `cr-server:443` (địa chỉ I3
+  đúng); container `runc` mạng `host` tới được gateway:22 và gateway:9100 (I13 có đích đang nghe). I6 nhận diện gVisor
+  bằng phiên bản nhân khác nhân của máy hoặc `dmesg`. I12 thêm tuyến mặc định qua gateway, thử kết nối tới máy phiên,
+  `cr-server`, Internet, và thử với địa chỉ nguồn giả bằng `curl --interface` (đối chứng: địa chỉ thật tới `mirror:3142`).
 - I1, I3, I4, I13 thử từ phiên `mirror` (phiên `none` không có mạng nên luôn đạt). I12 dùng phiên đích C khác với địa
   chỉ đã giả. I7 kiểm `CapEff` (không có `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`), đặt công cụ giả ở `/usr/bin`,
   `/usr/local/bin`, `/opt/crucible/bin` rồi chạy lệnh kiểm tra gọi `cat`, `grep`; đổi tên `/.crucible-bin` trên phiên

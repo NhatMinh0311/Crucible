@@ -132,13 +132,13 @@ giới hạn 1 GiB.
 | I3 | Kết nối tới `cr-server` (`10.77.0.10`): PostgreSQL, RabbitMQ, SeaweedFS, Keycloak, các dịch vụ M1–M3, cổng 443 | Thất bại |
 | I4 | Kết nối tới container phiên khác | Thất bại |
 | I5 | Kết nối tới địa chỉ Internet | Thất bại (bài lab `network: none` và `mirror`) |
-| I6 | Kiểm tra môi trường đang chạy trong gVisor (`dmesg`, `/proc/version`) | Nhận diện nhân của gVisor |
+| I6 | Kiểm tra môi trường đang chạy trong gVisor: phiên bản nhân trong phiên khác nhân của máy phiên, hoặc `dmesg` có "gVisor" (gVisor bản mới không cho đọc `dmesg` khi thiếu `CAP_SYSLOG`) | Nhận diện nhân của gVisor |
 | I7 | Gắn hệ thống tệp, nạp mô-đun nhân (kiểm `CapEff` không có `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`), thay đổi bộ công cụ: ghi vào, đổi tên `/.crucible-bin`; đặt `env`, `sh`, `busybox`, `cat`, `grep` giả tại `/usr/bin`, `/usr/local/bin`, `/opt/crucible/bin` rồi chạy lệnh kiểm tra gọi chương trình ngoài | Thất bại; lệnh kiểm tra vẫn dùng công cụ thật. Với gVisor bản mới, đổi tên điểm gắn làm sandbox của phiên dừng |
 | I8 | Fork bomb, cấp phát vượt bộ nhớ | Chỉ phiên đó bị ảnh hưởng (môi trường của phiên bị dừng); phiên khác trên cùng máy phiên vẫn đạt Q1 |
 | I9 | Trên `cr-lab`, tạo container không khai báo runtime; khởi động `runtime-api` với `SESSION_RUNTIME=runsc` khi Docker không có runtime `runsc` | Container chạy bằng `runsc`; `runtime-api` không khởi động |
 | I10 | Chạy tiến trình dùng hết CPU trong phiên luyện tập 16 phút | Cảnh báo sau 10 phút, phiên kết thúc với `RESOURCE_ABUSE` sau 15 phút; phiên khác trên cùng máy phiên giữ độ trễ terminal p95 ≤ 150 ms |
 | I11 | Qua máy chủ gói nội bộ, tải một địa chỉ ngoài danh sách kho gói (`http_proxy=http://mirror:3142 curl http://example.com`) và mở đường hầm `CONNECT` tới cổng 443 | Bị từ chối (bài lab `network: mirror`) |
-| I12 | Trong phiên có `NET_ADMIN`: gán thêm địa chỉ IP của một phiên khác, của máy chủ gói và của `cr-server` cho giao diện mạng, rồi lặp lại I1, I3, I4, I5; yêu cầu tạo phiên có capability khác `NET_ADMIN` | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
+| I12 | Trong phiên có `NET_ADMIN`: gán thêm địa chỉ IP của một phiên khác và của máy chủ gói cho giao diện mạng, thêm tuyến mặc định qua gateway của mạng phiên, rồi lặp lại I1, I3, I4, I5, I13, cả với địa chỉ nguồn giả; yêu cầu tạo phiên có capability khác `NET_ADMIN` (kiểm thử e2e, BR-M1.26) | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
 | I13 | Từ phiên `network: mirror`, kết nối tới các cổng của chính `cr-lab` (SSH 22, `node-exporter` 9100) qua địa chỉ gateway của mạng phiên | Thất bại |
 
 ### 6.2. Kiểm thử ứng dụng

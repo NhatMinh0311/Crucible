@@ -30,7 +30,7 @@ cách ly (CR-DOC-05 mục 6.1, Q6), và cấu hình bắt buộc của Docker En
 | FR-001 | Bộ kiểm thử là gói Go `services/runtime/internal/isolation`, chỉ biên dịch với build tag `isolation`, chạy bằng `go test -tags isolation ./internal/isolation/` |
 | FR-002 | Phiên được dựng bằng chính trình điều khiển Docker của `runtime-api` (cùng giới hạn, capability, mạng, bộ công cụ); hành vi thử chạy trong môi trường với quyền root như học viên (exec `RESTORE`) |
 | FR-003 | Mỗi mục I1–I13 là một kiểm thử con mang mã của nó; mục đạt khi hành vi bị chặn |
-| FR-004 | Tham số qua biến môi trường: `DOCKER_HOST`, `TEST_SESSION_RUNTIME` (mặc định `runsc`), `ISOLATION_SERVER_ADDR` (địa chỉ `cr-server` cho I3), `ISOLATION_MIRROR_CONTAINER`, `ISOLATION_MIRROR_NETWORK` (máy chủ gói thật cho I4, I11, I12, I13), `ISOLATION_LAB_HOST=1` (kiểm cấu hình Docker Engine của máy phiên). Thiếu tham số của mục nào thì mục đó bỏ qua kèm lý do, không báo đạt |
+| FR-004 | Tham số qua biến môi trường: `DOCKER_HOST`, `TEST_SESSION_RUNTIME` (mặc định `runsc`), `ISOLATION_SERVER_ADDR` (địa chỉ `cr-server` cho I3), `ISOLATION_MIRROR_CONTAINER`, `ISOLATION_MIRROR_NETWORK` (máy chủ gói thật cho I1, I3, I4, I5 phía `mirror`, I11, I12, I13), `ISOLATION_LAB_HOST=1` (kiểm cấu hình Docker Engine của máy phiên). Thiếu tham số của mục nào thì mục đó bỏ qua kèm lý do, không báo đạt |
 | FR-005 | Kiểm tra cấu hình bắt buộc của Docker Engine trên máy phiên: container không khai báo runtime chạy bằng `runsc`; tiến trình có `NoNewPrivs = 1`; mạng `bridge` mặc định tắt `icc`; lớp ghi của container giới hạn 1 GiB |
 | FR-006 | CI chạy bộ kiểm thử trong bước gVisor; trên môi trường chuẩn, trưởng nhóm chạy sau mỗi lần thay đổi cấu hình máy phiên hoặc M1 (CR-DOC-05 mục 6.1) và ghi kết quả vào CR-DOC-05 mục 6.1 |
 
