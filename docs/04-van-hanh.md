@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.5 |
+| Phiên bản | 1.6 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
@@ -59,7 +59,7 @@ Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
 | Lối vào | Caddy tại `cr-server`, cổng 443; định tuyến `/api/<module>`, `/auth`, terminal WebSocket, giao diện |
 | Chứng chỉ | CA nội bộ của Caddy (`tls internal`); chứng chỉ CA được nhập vào trình duyệt của người dùng |
 | Truy cập từ xa | Tailscale trên `cr-server`; thành viên trong tailnet truy cập giao diện, Grafana, Dozzle qua tên MagicDNS |
-| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP |
+| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP; `sshd` nhận tới 200 kết nối đang bắt tay (`MaxStartups 200:30:400`) vì mỗi exec, terminal của `runtime-api` mở một kết nối SSH mới (thử nghiệm S3). Máy đã dựng trước thay đổi này: ghi `/etc/ssh/sshd_config.d/50-crucible.conf` như cloud-init rồi `systemctl reload ssh` |
 | Mạng của phiên | Mạng Docker trên `cr-lab`; `default-address-pools` dải `172.30.0.0/16`, mỗi mạng một khối `/28` (CR-MOD-M1 mục 3.2) |
 
 ### 3.4. Dựng môi trường chuẩn
@@ -361,3 +361,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.3 | 09/12/2026 | Kết quả thử nghiệm S4: số tiến trình tương ứng với `PidsLimit` dưới gVisor, hành vi khi chạm giới hạn |
 | 1.4 | 11/12/2026 | Mục 3: bộ chuyển tiếp của phiên `mirror` trên `cr-lab` |
 | 1.5 | 16/12/2026 | Triển khai (spec 008): `infra/push-deploy.sh`, định tuyến của Caddy, Keycloak tại `/auth`, máy chủ gói chạy bằng systemd trên `cr-lab`, đổi bộ nhớ máy ảo đã dựng; số đo thử nghiệm S5: chi phí gVisor 80 MiB, sức chứa, bộ nhớ của `cr-server` |
+| 1.6 | 16/12/2026 | Mục 3: `sshd` của `cr-lab` dùng `MaxStartups 200:30:400` theo thử nghiệm S3 |

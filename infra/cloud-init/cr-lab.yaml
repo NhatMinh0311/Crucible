@@ -37,6 +37,12 @@ package_update: true
 packages: [ca-certificates, curl, gnupg, ufw, prometheus-node-exporter]
 
 write_files:
+  # Mỗi exec, terminal của runtime-api mở một kết nối SSH mới (thử nghiệm S3): mặc định MaxStartups 10:30:100 từ chối khi
+  # nhiều phiên mở cùng lúc. Cổng 22 chỉ mở cho cr-server và máy chủ (ufw bên dưới).
+  - path: /etc/ssh/sshd_config.d/50-crucible.conf
+    permissions: "0644"
+    content: |
+      MaxStartups 200:30:400
   - path: /etc/docker/daemon.json
     permissions: "0644"
     content: |
