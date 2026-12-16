@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.8 |
+| Phiên bản | 1.9 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -368,3 +368,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.6 | 11/12/2026 | Mục 4.7: `setup` không thoát bị dừng theo `SETUP_TIMEOUT` với lý do `PROVISION_FAILED`, khớp `EndReason` của `runtime-api` |
 | 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2); `runtime.quota.write` nhận tài khoản lớp do M1 tự tạo; mục 7 mã thoát 125. Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
 | 1.8 | 16/12/2026 | Mục 3.2: lý do kết thúc `ADMIN` chỉ dành cho vai trò `ADMIN` (`runtime-api` 1.2.3) |
+| 1.9 | 16/12/2026 | `runtime-api` 1.3.0: `downloadRecording` (tải bản ghi phiên theo đường dẫn có chữ ký do `getRecording` cấp); hai khóa tham số `recording.*` |
