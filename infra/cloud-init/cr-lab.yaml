@@ -55,6 +55,54 @@ write_files:
         "log-driver": "local",
         "log-opts": {"max-size": "1m"}
       }
+  # gVisor (overlay2 root:self) để lại tệp .gvisor.filestore.* khi máy tắt lúc container đang chạy; container đó không
+  # khởi động lại được ("mount source already has a filestore file", S5). Dọn một lần mỗi lần máy khởi động, trước Docker;
+  # RemainAfterExit để khởi động lại Docker sau đó không xóa tệp của container đang chạy (live-restore).
+  - path: /etc/systemd/system/crucible-gvisor-cleanup.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Xóa tệp filestore của gVisor còn sót từ lần chạy trước
+      After=local-fs.target var-lib-containerd.mount
+      Before=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=-/usr/bin/find /var/lib/docker/rootfs/overlayfs -maxdepth 2 -name .gvisor.filestore.* -delete
+
+      [Install]
+      WantedBy=docker.service
+  # Máy chủ gói nội bộ cho phiên network: mirror (CR-MOD-M1 mục 3.2; CR-DOC-05 T3). Container được tạo mới mỗi lần dịch
+  # vụ khởi động: nối đủ hai mạng trước khi chạy (gVisor chỉ thấy mạng có lúc khởi động), cache nằm trong volume.
+  # Đổi image: sửa MIRROR_IMAGE rồi systemctl restart crucible-mirror.
+  - path: /etc/crucible/mirror.env
+    permissions: "0644"
+    content: |
+      MIRROR_IMAGE=ghcr.io/nhatminh0311/crucible/mirror:1.0.0
+  - path: /etc/systemd/system/crucible-mirror.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Máy chủ gói nội bộ crucible-mirror
+      Requires=docker.service
+      After=docker.service network-online.target
+      Wants=network-online.target
+
+      [Service]
+      EnvironmentFile=/etc/crucible/mirror.env
+      ExecStartPre=-/usr/bin/docker rm -f crucible-mirror
+      ExecStartPre=/bin/sh -c 'docker network inspect crucible-mirror-net >/dev/null 2>&1 || docker network create --internal --label crucible.dev/component=mirror crucible-mirror-net'
+      ExecStartPre=/usr/bin/docker create --name crucible-mirror --runtime runsc --label crucible.dev/component=mirror --network bridge -v crucible-mirror-cache:/var/cache/apt-cacher-ng -v /run/systemd/resolve/resolv.conf:/etc/resolv.conf:ro ${MIRROR_IMAGE}
+      ExecStartPre=/usr/bin/docker network connect crucible-mirror-net crucible-mirror
+      ExecStart=/usr/bin/docker start -a crucible-mirror
+      ExecStop=/usr/bin/docker stop crucible-mirror
+      Restart=on-failure
+      RestartSec=10
+      TimeoutStartSec=300
+
+      [Install]
+      WantedBy=multi-user.target
   - path: /opt/crucible/bootstrap.sh
     permissions: "0755"
     content: |
@@ -83,6 +131,11 @@ write_files:
       ufw allow from 10.77.0.1 to any port 22 proto tcp
       ufw allow from 10.77.0.10 to any port 9100 proto tcp
       ufw --force enable
+
+      systemctl daemon-reload
+      systemctl enable crucible-gvisor-cleanup.service
+      # Image máy chủ gói kéo từ GHCR; lỗi lần đầu (chưa có mạng, chưa công khai package) được systemd thử lại
+      systemctl enable --now --no-block crucible-mirror.service
 
 runcmd:
   - [bash, /opt/crucible/bootstrap.sh]

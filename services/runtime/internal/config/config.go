@@ -48,7 +48,7 @@ func Load() (Config, error) {
 		OIDCJWKSURL: env("OIDC_JWKS_URL", strings.TrimSuffix(env("OIDC_ISSUER", "http://localhost:8180/realms/crucible"), "/")+
 			"/protocol/openid-connect/certs"),
 		TerminalPublicURL: env("TERMINAL_PUBLIC_URL", "ws://localhost:8081/v1/terminal"),
-		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.2.0"),
+		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/nhatminh0311/crucible/tools:1.2.0"),
 		SessionRuntime:    env("SESSION_RUNTIME", "runc"),
 		MirrorContainer:   env("MIRROR_CONTAINER", ""),
 		MirrorNetwork:     env("MIRROR_NETWORK", "crucible-mirror-net"),
@@ -76,7 +76,7 @@ func Load() (Config, error) {
 		}
 	}
 	// Image bài lab được phép (CR-DOC-03 mục 3.4, ENVIRONMENT_NOT_ALLOWED; CR-DOC-05 session-image-allowlist).
-	for _, v := range strings.Split(env("SESSION_IMAGE_PREFIXES", "ghcr.io/crucible-project/crucible-labs/"), ",") {
+	for _, v := range strings.Split(env("SESSION_IMAGE_PREFIXES", "ghcr.io/nhatminh0311/crucible-labs/"), ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			c.ImagePrefixes = append(c.ImagePrefixes, v)
 		}

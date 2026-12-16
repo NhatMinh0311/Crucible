@@ -72,6 +72,28 @@ jobs:
           shopt -s nullglob
           python3 contracts/lab-spec/validate.py contracts/lab-spec/examples/*.yaml labs/*/lab.yaml
 
+  deploy:
+    name: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cấu hình Compose của môi trường chuẩn hợp lệ
+        run: |
+          sed 's/=$/=ci/' deploy/.env.example > "$RUNNER_TEMP/ci.env"
+          docker compose -f deploy/compose.yaml --env-file "$RUNNER_TEMP/ci.env" config -q
+      - name: Caddyfile hợp lệ
+        run: |
+          docker run --rm -e CRUCIBLE_DOMAIN=crucible.local -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Realm sau khi thay biến là JSON hợp lệ
+        run: |
+          CRUCIBLE_DOMAIN=crucible.local CONTENT_CLIENT_SECRET=c LEARNING_CLIENT_SECRET=l RUNTIME_CLIENT_SECRET=r \
+            DEMO_USERS_PASSWORD=p envsubst '${CRUCIBLE_DOMAIN} ${CONTENT_CLIENT_SECRET} ${LEARNING_CLIENT_SECRET} ${RUNTIME_CLIENT_SECRET} ${DEMO_USERS_PASSWORD}' \
+            < deploy/keycloak/realm-crucible.json | jq empty
+      - name: shellcheck
+        run: shellcheck deploy/*.sh infra/*.sh
+
   dev-env:
     name: dev-env
     needs: changes
@@ -122,8 +144,8 @@ jobs:
       - name: Build image bộ công cụ và image nền bài lab
         working-directory: .
         run: |
-          docker build -t ghcr.io/crucible-project/crucible/tools:1.2.0 images/crucible-tools
-          docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
+          docker build -t ghcr.io/nhatminh0311/crucible/tools:1.2.0 images/crucible-tools
+          docker build -t ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
       - name: Kiểm thử (PostgreSQL, RabbitMQ qua Testcontainers; Docker Engine của runner)
         run: go test -race -count=1 -timeout 15m ./...
       - name: Cài gVisor cho Docker của runner (tham số runtime như infra/cloud-init/cr-lab.yaml)

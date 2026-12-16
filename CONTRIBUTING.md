@@ -237,7 +237,9 @@ git branch -D <tên-nhánh>                  # squash merge tạo commit mới n
 ### 3.4. Hạ tầng và triển khai
 
 - Thay đổi `infra/`, `deploy/` được áp dụng lên môi trường chuẩn bằng script triển khai sau khi merge (CR-DOC-04);
-  không sửa trực tiếp trên máy chủ.
+  không sửa trực tiếp trên máy chủ. Khi merge vào `main`, workflow `images.yml` đẩy image tag `main-<sha 7 ký tự>` lên
+  GHCR; trưởng nhóm triển khai bằng `infra/push-deploy.sh main-<sha>` (CR-DOC-04 mục 3.4, 5.1).
+- Đổi nội dung image trong `images/` thì tăng tệp `VERSION` của image đó; tag đã đẩy lên GHCR không bị ghi đè.
 - Bí mật không được commit; giá trị nằm trong tệp `.env` trên máy chủ, kho mã chỉ chứa tệp mẫu.
 
 ### 3.5. Tài liệu
@@ -313,8 +315,8 @@ container Docker trên máy (CR-DOC-03 mục 2.3, `specs/001-runtime-docker`). T
 1. Build image bộ công cụ kiểm tra và image nền bài lab (lặp lại khi `images/` thay đổi):
 
    ```bash
-   docker build -t ghcr.io/crucible-project/crucible/tools:1.2.0 images/crucible-tools
-   docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
+   docker build -t ghcr.io/nhatminh0311/crucible/tools:1.2.0 images/crucible-tools
+   docker build -t ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
    ```
 
 2. Chạy `runtime-api`, chọn một trong hai cách:
@@ -338,7 +340,7 @@ container Docker trên máy (CR-DOC-03 mục 2.3, `specs/001-runtime-docker`). T
    OWNER=$(echo "$STU" | cut -d. -f2 | base64 -d 2>/dev/null | jq -r .sub)
    curl -s -X POST localhost:8081/v1/sessions -H "Authorization: Bearer $SVC" -H "Idempotency-Key: $(uuidgen)" \
      -H 'Content-Type: application/json' -d '{"ownerUserId":"'$OWNER'","priority":"PRACTICE",
-     "quotaAccountRef":"class:1","environment":{"image":"ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0",
+     "quotaAccountRef":"class:1","environment":{"image":"ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0",
      "profile":"small","ttlMinutes":60,"idleMinutes":15,"maxExtensionMinutes":30,"network":"none"}}'
    ```
 

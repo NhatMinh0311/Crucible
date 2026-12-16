@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.25 |
+| Phiên bản | 1.26 |
 | Ngày ban hành | 16/12/2026 |
 
 ## 1. Mục đích
@@ -438,7 +438,6 @@ phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc t�
 
 Ước lượng đóng góp: thành viên khoảng 10% (chọn thứ tự việc, trả lời điểm làm rõ, duyệt đặc tả), công cụ khoảng 90%
 (đặc tả, mã, kiểm thử, tài liệu).
-
 ### 7.6. M1: sửa lỗi an ninh sau review toàn bộ module
 
 - **Yêu cầu:** CR-DOC-05 T6, T7, I7; BR-M1.21; ADR-0011; danh sách lỗi của lượt review toàn bộ M1 ngày 16/12/2026.
@@ -457,6 +456,28 @@ phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc t�
 
 Ước lượng đóng góp: thành viên khoảng 10% (yêu cầu review, quyết định thứ tự và cách sửa), công cụ khoảng 90% (review,
 kiểm thử thăm dò, mã, tài liệu).
+
+### 7.7. Triển khai lên môi trường chuẩn (Issue #15, #16) và thử nghiệm S5
+
+- **Yêu cầu:** `specs/008-trien-khai/`; CR-DOC-04 mục 3, 5; CR-DOC-06 mục 3 (S5), mục 6; ADR-0008, ADR-0009.
+- **Phạm vi mã:** `deploy/`, `infra/`, `.github/workflows/`, `web/Dockerfile`, `services/runtime/Dockerfile`, `images/`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Giao việc | Yêu cầu thực hiện S5; chọn làm #15, #16 trước các chức năng còn lại của M1 | TV-QĐ |
+| Điểm làm rõ | Chọn đổi image sang `ghcr.io/nhatminh0311`; giữ kiến trúc hai máy ảo, `cr-lab` mặc định 16 GB và nâng khi demo; Tailscale tùy chọn; `SANDBOX_OVERHEAD_MEMORY` 80 MiB từ ba phương án kèm số đo | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` trước khi viết mã | TV-QĐ |
+| Thử nghiệm S5 | Thiết kế phép đo (so sánh `runc`/`runsc`, tìm ngưỡng, tải kết hợp), 176 lần đo và 66 lần đo bổ sung trên `cr-lab`; phát hiện 64 MiB không đủ cho phiên `medium` nhiều tiến trình; phát hiện máy chủ gói không chạy lại sau khi `cr-lab` khởi động lại do tệp filestore của gVisor | AI-TH |
+| Rủi ro tên image | Phát hiện tổ chức `crucible-project` không tồn tại trên GitHub: CI không đẩy được và tên có thể bị chiếm | AI-TH |
+| Mã | Workflow `images.yml` (Trivy, action ghim theo commit), image `web`, image `runtime-api` có SSH, `deploy/` (Compose, Caddy, realm, `deploy.sh`, `smoke.sh`), `push-deploy.sh`, cloud-init (Tailscale, dịch vụ systemd của máy chủ gói và dọn filestore), job CI kiểm tra cấu hình | AI-TH |
+| Kiểm chứng | Triển khai thật lên hai máy ảo: chín dịch vụ healthy, kiểm tra sau triển khai tạo phiên `runsc` trên `cr-lab`; đăng nhập `sv1` và gõ terminal qua `wss://crucible.local` bằng Chrome không giao diện; triển khai lại cùng tag, quay lui, lỗi kéo image; khởi động lại và tắt đột ngột `cr-lab`; tìm và sửa: lỗi 503 thoáng qua sau khi Caddy nạp lại, ghi tag vào `.env` trước khi kéo image, secret có ký tự làm hỏng JSON | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 54 | Yêu cầu thực hiện S5, chọn làm #15, #16; trả lời bốn điểm làm rõ; duyệt đặc tả | Đo chi phí gVisor trên `cr-lab`; soạn spec 008; pull request #65 đổi tên image trong `contracts/`; hiện thực T002–T014 mỗi việc một commit; triển khai thật, đo bộ nhớ `cr-server`, viết `docs/spikes/S5.md`; cập nhật CR-DOC-04 1.5, CR-MOD-M1 1.7 | Chờ review |
+
+Ước lượng đóng góp: thành viên khoảng 10% (chọn việc, quyết định tên image, kích thước máy ảo, giá trị chi phí sandbox,
+duyệt đặc tả), công cụ khoảng 90% (thiết kế và thực hiện phép đo, đặc tả, mã, triển khai thử, tài liệu).
 
 ## Lịch sử thay đổi
 
@@ -488,3 +509,4 @@ kiểm thử thăm dò, mã, tài liệu).
 | 1.23 | 11/12/2026 | Giai đoạn 5, vòng 51: M1 phiên chạy bằng gVisor (Issue #13) |
 | 1.24 | 12/12/2026 | Giai đoạn 5, vòng 52: M1 hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21) |
 | 1.25 | 16/12/2026 | Giai đoạn 5, vòng 53: M1 sửa lỗi an ninh sau review toàn bộ module |
+| 1.26 | 16/12/2026 | Giai đoạn 5, vòng 54: triển khai lên môi trường chuẩn (Issue #15, #16) và thử nghiệm S5 |
