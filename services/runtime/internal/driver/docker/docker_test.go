@@ -558,11 +558,18 @@ func TestToolsVolumeRepaired(t *testing.T) {
 	tag := "crucible-test/tools-n4:" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	build := exec.Command("docker", "build", "-q", "-t", tag, "-")
 	build.Stdin = strings.NewReader("FROM " + toolsImage + "\nLABEL crucible.test=" + tag + "\n")
-	out, err := build.CombinedOutput()
+	// Chỉ đọc stdout: dòng log ở stderr (ví dụ của lệnh ssh khi DOCKER_HOST=ssh://) từng lẫn vào mã image.
+	var stderr bytes.Buffer
+	build.Stderr = &stderr
+	out, err := build.Output()
 	if err != nil {
-		t.Skipf("không build được image thử: %v %s", err, out)
+		t.Skipf("không build được image thử: %v %s", err, stderr.String())
 	}
-	id := strings.TrimPrefix(strings.TrimSpace(string(out)), "sha256:")
+	lines := strings.Fields(string(out))
+	if len(lines) == 0 {
+		t.Fatalf("docker build không in mã image: %s", stderr.String())
+	}
+	id := strings.TrimPrefix(lines[len(lines)-1], "sha256:")
 	volume := "crucible-tools-" + id[:12]
 	t.Cleanup(func() {
 		_ = exec.Command("docker", "volume", "rm", "-f", volume).Run()
