@@ -122,6 +122,11 @@ func (s *Service) Put(ctx context.Context, ref string, body api.PutQuotaAccountJ
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		// BR-M1.21: tài khoản không có cha (trần của giảng viên, system:lab-ci) chỉ vai trò ADMIN ghi, kể cả khi yêu cầu
+		// muốn chuyển nó thành tài khoản con.
+		if !admin && existing != nil && existing.ParentRef == nil {
+			return problem.New(http.StatusForbidden, "FORBIDDEN", "Tài khoản không có tài khoản cha chỉ quản trị viên thay đổi được")
+		}
 		children, allocated, err := store.ChildrenSummary(ctx, tx, ref, "")
 		if err != nil {
 			return err
