@@ -18,6 +18,8 @@ func TestDefaults(t *testing.T) {
 		QuotaDefaultWeeklyMinutes:      6000,
 		QuotaDefaultMaxConcurrent:      60,
 		QuotaDefaultReservationSlotHrs: 300,
+		RecordingExamRetentionDays:     60, // spec 009 FR-010
+		RecordingRetentionDays:         15,
 	}
 	if v != want {
 		t.Fatalf("mặc định = %+v; mong đợi %+v", v, want)

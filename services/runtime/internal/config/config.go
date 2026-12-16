@@ -32,6 +32,13 @@ type Config struct {
 	MirrorNetwork       string
 	AllowedOrigins      []string
 	ImagePrefixes       []string
+	// Ghi phiên (spec 009): S3Endpoint rỗng thì tắt (máy phát triển không chạy SeaweedFS).
+	S3Endpoint      string
+	S3Bucket        string
+	S3AccessKey     string
+	S3SecretKey     string
+	RecordingURLKey []byte
+	PublicBaseURL   string
 }
 
 // Load đọc cấu hình; trả lỗi khi giá trị không hợp lệ.
@@ -52,6 +59,16 @@ func Load() (Config, error) {
 		SessionRuntime:    env("SESSION_RUNTIME", "runc"),
 		MirrorContainer:   env("MIRROR_CONTAINER", ""),
 		MirrorNetwork:     env("MIRROR_NETWORK", "crucible-mirror-net"),
+		S3Endpoint:        env("S3_ENDPOINT", ""),
+		S3Bucket:          env("S3_BUCKET", "recordings"),
+		S3AccessKey:       env("S3_ACCESS_KEY", ""),
+		S3SecretKey:       env("S3_SECRET_KEY", ""),
+		RecordingURLKey:   []byte(env("RECORDING_URL_KEY", "")),
+		PublicBaseURL:     env("PUBLIC_BASE_URL", "http://localhost:8081"),
+	}
+	// Khóa ký đường dẫn tải bản ghi phải đủ dài khi bật ghi phiên (spec 009 FR-011).
+	if c.S3Endpoint != "" && len(c.RecordingURLKey) < 32 {
+		return c, fmt.Errorf("RECORDING_URL_KEY: cần ít nhất 32 byte khi đặt S3_ENDPOINT")
 	}
 	var err error
 	if c.Port, err = strconv.Atoi(env("PORT", "8081")); err != nil {

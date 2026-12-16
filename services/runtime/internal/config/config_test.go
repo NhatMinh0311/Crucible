@@ -45,3 +45,21 @@ func TestImagePrefixesEndWithSlash(t *testing.T) {
 		t.Fatal("tiền tố không kết thúc bằng / phải báo lỗi")
 	}
 }
+
+// Spec 009 FR-011: bật ghi phiên (S3_ENDPOINT) thì khóa ký đường dẫn phải có ít nhất 32 byte.
+func TestRecordingConfig(t *testing.T) {
+	t.Setenv("S3_ENDPOINT", "")
+	t.Setenv("RECORDING_URL_KEY", "")
+	if c, err := Load(); err != nil || c.S3Endpoint != "" {
+		t.Fatalf("tắt ghi phiên: %v", err)
+	}
+	t.Setenv("S3_ENDPOINT", "http://seaweedfs:8333")
+	t.Setenv("RECORDING_URL_KEY", "ngan")
+	if _, err := Load(); err == nil {
+		t.Fatal("khóa ngắn phải bị từ chối")
+	}
+	t.Setenv("RECORDING_URL_KEY", "0123456789abcdef0123456789abcdef")
+	if c, err := Load(); err != nil || c.S3Bucket != "recordings" {
+		t.Fatalf("bật ghi phiên: %+v %v", c, err)
+	}
+}

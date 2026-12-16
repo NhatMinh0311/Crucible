@@ -15,6 +15,8 @@ type Values struct {
 	QuotaDefaultWeeklyMinutes      int           // quota.defaultWeeklyMinutes (BR-M1.21)
 	QuotaDefaultMaxConcurrent      int           // quota.defaultMaxConcurrentSessions
 	QuotaDefaultReservationSlotHrs int           // quota.defaultReservationSlotHours (BR-M1.20)
+	RecordingExamRetentionDays     int           // recording.examRetentionDays (spec 009 FR-010)
+	RecordingRetentionDays         int           // recording.retentionDays (spec 009 FR-010)
 }
 
 // Source trả tham số hiện hành.
@@ -34,5 +36,7 @@ func (Defaults) Get(context.Context) Values {
 		QuotaDefaultWeeklyMinutes:      6000,
 		QuotaDefaultMaxConcurrent:      60,
 		QuotaDefaultReservationSlotHrs: 300,
+		RecordingExamRetentionDays:     60,
+		RecordingRetentionDays:         15,
 	}
 }
