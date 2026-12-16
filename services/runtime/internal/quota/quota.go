@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -103,6 +104,16 @@ func (s *Service) view(ctx context.Context, q store.Querier, a *store.QuotaAccou
 	return out, nil
 }
 
+// claimable cho biết M3 được nhận tài khoản gốc a làm tài khoản con: tài khoản lớp do runtime-api tự tạo, chưa có
+// đặt trước còn mở (đặt trước giữ root_ref là a; chuyển cha thì ngân sách của đặt trước mất).
+func (s *Service) claimable(ctx context.Context, tx pgx.Tx, a *store.QuotaAccount) (bool, error) {
+	if !a.AutoCreated || !strings.HasPrefix(a.Ref, "class:") {
+		return false, nil
+	}
+	open, err := store.HasOpenReservations(ctx, tx, a.Ref, s.now())
+	return !open, err
+}
+
 // Put tạo hoặc cập nhật tài khoản (BR-M1.18, BR-M1.21). admin: người gọi có vai trò ADMIN; nếu không, người gọi có
 // scope runtime.quota.write và chỉ ghi được hạn mức của lớp: tài khoản có parentRef và không đang có tài khoản con.
 func (s *Service) Put(ctx context.Context, ref string, body api.PutQuotaAccountJSONBody, admin bool) (api.QuotaAccount, error) {
@@ -123,9 +134,17 @@ func (s *Service) Put(ctx context.Context, ref string, body api.PutQuotaAccountJ
 			return err
 		}
 		// BR-M1.21: tài khoản không có cha (trần của giảng viên, system:lab-ci) chỉ vai trò ADMIN ghi, kể cả khi yêu cầu
-		// muốn chuyển nó thành tài khoản con.
+		// muốn chuyển nó thành tài khoản con. Ngoại lệ (quyết định 16/12/2026): tài khoản lớp `class:` do runtime-api tự
+		// tạo khi phiên dùng lớp trước khi M3 tạo lớp (spec 006 FR-009) được M3 nhận làm tài khoản con, trừ khi đã có đặt
+		// trước còn mở tính ngân sách vào nó.
 		if !admin && existing != nil && existing.ParentRef == nil {
-			return problem.New(http.StatusForbidden, "FORBIDDEN", "Tài khoản không có tài khoản cha chỉ quản trị viên thay đổi được")
+			ok, err := s.claimable(ctx, tx, existing)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return problem.New(http.StatusForbidden, "FORBIDDEN", "Tài khoản không có tài khoản cha chỉ quản trị viên thay đổi được")
+			}
 		}
 		children, allocated, err := store.ChildrenSummary(ctx, tx, ref, "")
 		if err != nil {

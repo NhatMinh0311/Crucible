@@ -183,7 +183,9 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, body
 		if err := store.EnsureQuotaAccount(ctx, tx, body.QuotaAccountRef, s.Sessions.QuotaDefaults(ctx)); err != nil {
 			return err
 		}
-		acct, err := store.GetQuotaAccount(ctx, tx, body.QuotaAccountRef)
+		// Khóa tài khoản trước tài khoản gốc (checkBudget), cùng thứ tự với checkQuota và quota.Put: đọc không khóa rồi
+		// InsertReservation lấy FOR KEY SHARE trên dòng này sau khi đã khóa tài khoản gốc làm deadlock với tạo phiên.
+		acct, err := store.LockQuotaAccount(ctx, tx, body.QuotaAccountRef)
 		if err != nil {
 			return err
 		}

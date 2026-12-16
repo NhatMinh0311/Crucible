@@ -16,8 +16,10 @@ type QuotaAccount struct {
 	WeeklyMinutes               int
 	MaxConcurrentSessions       int
 	MonthlyReservationSlotHours *int
-	CreatedAt                   time.Time
-	UpdatedAt                   time.Time
+	// AutoCreated: tài khoản do runtime-api tự tạo (spec 006 FR-009), chưa được ghi qua putQuotaAccount.
+	AutoCreated bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // QuotaDefaults là giá trị quota.default* dùng khi tạo tài khoản gốc mới (BR-M1.21).
@@ -26,12 +28,12 @@ type QuotaDefaults struct {
 }
 
 const quotaColumns = `ref, parent_ref, weekly_minutes, max_concurrent_sessions, monthly_reservation_slot_hours,
-	created_at, updated_at`
+	auto_created, created_at, updated_at`
 
 func scanQuota(row pgx.Row) (*QuotaAccount, error) {
 	var a QuotaAccount
 	err := row.Scan(&a.Ref, &a.ParentRef, &a.WeeklyMinutes, &a.MaxConcurrentSessions, &a.MonthlyReservationSlotHours,
-		&a.CreatedAt, &a.UpdatedAt)
+		&a.AutoCreated, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -51,7 +53,7 @@ func LockQuotaAccount(ctx context.Context, tx pgx.Tx, ref string) (*QuotaAccount
 // EnsureQuotaAccount tạo tài khoản gốc với giá trị mặc định nếu chưa có (spec 006 FR-009).
 func EnsureQuotaAccount(ctx context.Context, q Querier, ref string, d QuotaDefaults) error {
 	_, err := q.Exec(ctx, `INSERT INTO quota_accounts (ref, weekly_minutes, max_concurrent_sessions,
-		monthly_reservation_slot_hours) VALUES ($1, $2, $3, $4) ON CONFLICT (ref) DO NOTHING`,
+		monthly_reservation_slot_hours, auto_created) VALUES ($1, $2, $3, $4, true) ON CONFLICT (ref) DO NOTHING`,
 		ref, d.WeeklyMinutes, d.MaxConcurrentSessions, d.MonthlyReservationSlotHours)
 	return err
 }
@@ -131,7 +133,7 @@ func UpsertQuotaAccount(ctx context.Context, q Querier, a *QuotaAccount) error {
 			max_concurrent_sessions = EXCLUDED.max_concurrent_sessions,
 			monthly_reservation_slot_hours = CASE WHEN EXCLUDED.parent_ref IS NOT NULL THEN NULL
 				ELSE COALESCE(EXCLUDED.monthly_reservation_slot_hours, quota_accounts.monthly_reservation_slot_hours) END,
-			updated_at = now()`,
+			auto_created = false, updated_at = now()`,
 		a.Ref, a.ParentRef, a.WeeklyMinutes, a.MaxConcurrentSessions, a.MonthlyReservationSlotHours)
 	return err
 }
