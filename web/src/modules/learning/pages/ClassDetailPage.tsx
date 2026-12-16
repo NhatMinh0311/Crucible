@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle } from 'lucide-react'
+import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle, ClipboardList } from 'lucide-react'
 import { useRoles } from '@/shell/auth/roles'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
@@ -18,6 +18,7 @@ import {
 } from '../api/classApi'
 import { CsvImportModal } from '../components/CsvImportModal'
 import { LearningPathTab } from '../components/LearningPathTab'
+import { AssignmentsTab } from '../components/AssignmentsTab'
 
 export function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>()
@@ -25,7 +26,7 @@ export function ClassDetailPage() {
   const roles = useRoles()
   const [clazz, setClazz] = useState<ClassItem | null>(null)
   const [members, setMembers] = useState<ClassMember[]>([])
-  const [activeTab, setActiveTab] = useState<'members' | 'roadmap'>('members')
+  const [activeTab, setActiveTab] = useState<'members' | 'roadmap' | 'assignments'>('members')
   const [showCsvModal, setShowCsvModal] = useState(false)
   const [showAddInstructorModal, setShowAddInstructorModal] = useState(false)
   const [showEditQuotaModal, setShowEditQuotaModal] = useState(false)
@@ -210,6 +211,15 @@ export function ClassDetailPage() {
           <GraduationCap className="size-4" />
           {t('learning:classes.roadmap')}
         </button>
+        <button
+          onClick={() => setActiveTab('assignments')}
+          className={`pb-2.5 font-bold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
+            activeTab === 'assignments' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <ClipboardList className="size-4" />
+          {t('learning:classes.assignments')}
+        </button>
       </div>
 
       {activeTab === 'members' && (
@@ -315,6 +325,16 @@ export function ClassDetailPage() {
       {activeTab === 'roadmap' && classId && (
         <LearningPathTab
           classId={classId}
+          canManage={canManage}
+          canViewProgress={canManage || clazz?.myRole === 'TEACHING_ASSISTANT'}
+          canStartAttempt={clazz?.myRole === 'STUDENT'}
+        />
+      )}
+
+      {activeTab === 'assignments' && classId && (
+        <AssignmentsTab
+          classId={classId}
+          members={members}
           canManage={canManage}
           canViewProgress={canManage || clazz?.myRole === 'TEACHING_ASSISTANT'}
           canStartAttempt={clazz?.myRole === 'STUDENT'}

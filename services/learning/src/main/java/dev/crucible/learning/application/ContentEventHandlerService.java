@@ -1,9 +1,13 @@
 package dev.crucible.learning.application;
 
+import dev.crucible.learning.domain.AssignmentEntity;
+import dev.crucible.learning.domain.AssignmentExtensionEntity;
 import dev.crucible.learning.domain.AttemptContextType;
 import dev.crucible.learning.domain.LearningAttemptEntity;
 import dev.crucible.learning.domain.LearningAttemptState;
 import dev.crucible.learning.domain.PublishedLabEntity;
+import dev.crucible.learning.infrastructure.persistence.AssignmentExtensionRepository;
+import dev.crucible.learning.infrastructure.persistence.AssignmentRepository;
 import dev.crucible.learning.infrastructure.persistence.LearningAttemptRepository;
 import dev.crucible.learning.infrastructure.persistence.PublishedLabRepository;
 import dev.crucible.platform.events.EventEnvelope;
@@ -34,13 +38,19 @@ public class ContentEventHandlerService {
     private final InboxGuard inboxGuard;
     private final PublishedLabRepository publishedLabRepository;
     private final LearningAttemptRepository learningAttemptRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final AssignmentExtensionRepository assignmentExtensionRepository;
 
     public ContentEventHandlerService(InboxGuard inboxGuard,
                                       PublishedLabRepository publishedLabRepository,
-                                      LearningAttemptRepository learningAttemptRepository) {
+                                      LearningAttemptRepository learningAttemptRepository,
+                                      AssignmentRepository assignmentRepository,
+                                      AssignmentExtensionRepository assignmentExtensionRepository) {
         this.inboxGuard = inboxGuard;
         this.publishedLabRepository = publishedLabRepository;
         this.learningAttemptRepository = learningAttemptRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.assignmentExtensionRepository = assignmentExtensionRepository;
     }
 
     @Transactional
@@ -168,16 +178,48 @@ public class ContentEventHandlerService {
         boolean adjusted = Boolean.TRUE.equals(data.get("adjusted"));
         attempt.setRawScore(score);
         attempt.setMaxScore(maxScore);
-        if (attempt.getContextType() == AttemptContextType.PRACTICE || adjusted || attempt.getFinalScore() == null) {
-            attempt.setFinalScore(score);
-        }
         attempt.setGradedAt(gradedAt);
         if (attempt.getSubmittedAt() == null) {
             attempt.setSubmittedAt(gradedAt);
         }
+        if (adjusted || attempt.getContextType() == AttemptContextType.PRACTICE) {
+            attempt.setFinalScore(score);
+        } else if (attempt.getContextType() == AttemptContextType.ASSIGNMENT) {
+            applyAssignmentLatePenalty(attempt, score);
+        } else if (attempt.getFinalScore() == null) {
+            attempt.setFinalScore(score);
+        }
         attempt.setState(LearningAttemptState.GRADED);
         learningAttemptRepository.save(attempt);
         return true;
+    }
+
+    private void applyAssignmentLatePenalty(LearningAttemptEntity attempt, BigDecimal rawScore) {
+        AssignmentEntity assignment = assignmentRepository.findById(attempt.getContextId()).orElse(null);
+        if (assignment == null) {
+            attempt.setFinalScore(rawScore);
+            return;
+        }
+        Instant extendedDueAt = assignmentExtensionRepository
+                .findByAssignmentIdAndUserId(assignment.getId(), attempt.getUserId())
+                .map(AssignmentExtensionEntity::getExtendedDueAt)
+                .orElse(null);
+        Instant baseDueAt = AssignmentScoringPolicy.computeBaseDueAt(assignment.getDueAt(), extendedDueAt);
+        Instant effectiveSubmittedAt = attempt.getSubmittedAt() != null ? attempt.getSubmittedAt() : attempt.getGradedAt();
+        // Chặn mốc nộp tại effective_deadline (không có bài làm hợp lệ nào sau effective_deadline),
+        // tránh tính dư 1 ngày muộn dù content.attempt.graded đến trước hay sau tác vụ nộp tự động (BR-M3.04, AC-L1.4).
+        if (effectiveSubmittedAt != null
+                && attempt.getEffectiveDeadline() != null
+                && effectiveSubmittedAt.isAfter(attempt.getEffectiveDeadline())) {
+            effectiveSubmittedAt = attempt.getEffectiveDeadline();
+            attempt.setSubmittedAt(effectiveSubmittedAt);
+        }
+        int lateDays = AssignmentScoringPolicy.calculateLateDays(effectiveSubmittedAt, baseDueAt);
+        BigDecimal finalScore = AssignmentScoringPolicy.calculateFinalScore(
+                rawScore, lateDays, assignment.getLatePenaltyPerDay()
+        );
+        attempt.setLateDays(lateDays);
+        attempt.setFinalScore(finalScore);
     }
 
     private static UUID toUuid(Object val) {
