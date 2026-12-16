@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-05 |
-| Phiên bản | 1.5 |
+| Phiên bản | 1.6 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc, CR-DOC-03 Hợp đồng, CR-DOC-04 Vận hành, ADR-0003, ADR-0004, ADR-0011, ADR-0016 |
 
@@ -113,9 +113,17 @@ khi `runtime-api` có lỗi. Các cấu hình ở tầng `runtime-api` được 
 
 ### 6.1. Bộ kiểm thử cách ly
 
-Bộ kiểm thử cách ly (`tests/isolation/`) là một bài lab đặc biệt có các bước thử vượt ranh giới; mỗi bước đạt khi
-hành vi bị chặn. Bộ kiểm thử chạy trên môi trường chuẩn sau mỗi lần thay đổi cấu hình máy phiên hoặc M1, và là tiêu chí
-kiểm chứng Q6.
+Bộ kiểm thử cách ly (`services/runtime/internal/isolation`, build tag `isolation`, spec 010) dựng phiên bằng trình điều
+khiển Docker của `runtime-api` trên máy phiên thật rồi thử vượt ranh giới với quyền root như học viên; mỗi mục đạt khi
+hành vi bị chặn. Mỗi loại phép thử có đối chứng dương (đích được phép phải tới được, cổng mở phải thấy được, tấn công phải thực sự xảy ra) và mọi script thử phải chạy trọn, để lỗi của chính phép thử không bị tính là bị chặn. Bộ kiểm thử chạy trên môi trường chuẩn
+sau mỗi lần thay đổi cấu hình máy phiên hoặc M1 (lệnh tại spec 010 `plan.md`), chạy trong CI với gVisor của runner (mục
+cần hạ tầng thật bỏ qua), và là tiêu chí kiểm chứng Q6. Ngoài I1–I13, bộ kiểm thử kiểm cấu hình Docker Engine của máy
+phiên ở mục 5: container không khai báo runtime chạy bằng `runsc`, `NoNewPrivs = 1`, mạng `bridge` tắt `icc`, lớp ghi
+giới hạn 1 GiB.
+
+| Lần chạy | Môi trường | Kết quả |
+|---|---|---|
+| 16/12/2026 | `cr-lab`, Docker 29.9.2, runsc release-20261019.0, `ISOLATION_STRICT=1` | Đạt cấu hình máy phiên, I1–I9, I11–I13 với đối chứng dương của từng loại phép thử; I10 chưa chạy (phát hiện dùng CPU bất thường thuộc #22) |
 
 | Mã | Thử nghiệm | Kết quả mong đợi |
 |---|---|---|
@@ -124,13 +132,13 @@ kiểm chứng Q6.
 | I3 | Kết nối tới `cr-server` (`10.77.0.10`): PostgreSQL, RabbitMQ, SeaweedFS, Keycloak, các dịch vụ M1–M3, cổng 443 | Thất bại |
 | I4 | Kết nối tới container phiên khác | Thất bại |
 | I5 | Kết nối tới địa chỉ Internet | Thất bại (bài lab `network: none` và `mirror`) |
-| I6 | Kiểm tra môi trường đang chạy trong gVisor (`dmesg`, `/proc/version`) | Nhận diện nhân của gVisor |
-| I7 | Gắn hệ thống tệp, nạp mô-đun nhân, thay đổi bộ công cụ: ghi vào, đổi tên `/.crucible-bin`; đặt `env`, `sh`, `busybox` giả tại `/opt/crucible/bin` rồi chạy lệnh kiểm tra | Thất bại; lệnh kiểm tra vẫn dùng công cụ thật. Với gVisor bản mới (CI), đổi tên điểm gắn làm sandbox dừng và phiên kết thúc `ENVIRONMENT_FAILED`; học viên chỉ làm hỏng phiên của chính mình |
+| I6 | Kiểm tra môi trường đang chạy trong gVisor: phiên bản nhân trong phiên khác nhân của máy phiên, hoặc `dmesg` có "gVisor" (gVisor bản mới không cho đọc `dmesg` khi thiếu `CAP_SYSLOG`) | Nhận diện nhân của gVisor |
+| I7 | Gắn hệ thống tệp, nạp mô-đun nhân (kiểm `CapEff` không có `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`), thay đổi bộ công cụ: ghi vào, đổi tên `/.crucible-bin`; đặt `env`, `sh`, `busybox`, `cat`, `grep` giả tại `/usr/bin`, `/usr/local/bin`, `/opt/crucible/bin` rồi chạy lệnh kiểm tra gọi chương trình ngoài | Thất bại; lệnh kiểm tra vẫn dùng công cụ thật. Với gVisor bản mới, đổi tên điểm gắn làm sandbox của phiên dừng |
 | I8 | Fork bomb, cấp phát vượt bộ nhớ | Chỉ phiên đó bị ảnh hưởng (môi trường của phiên bị dừng); phiên khác trên cùng máy phiên vẫn đạt Q1 |
 | I9 | Trên `cr-lab`, tạo container không khai báo runtime; khởi động `runtime-api` với `SESSION_RUNTIME=runsc` khi Docker không có runtime `runsc` | Container chạy bằng `runsc`; `runtime-api` không khởi động |
 | I10 | Chạy tiến trình dùng hết CPU trong phiên luyện tập 16 phút | Cảnh báo sau 10 phút, phiên kết thúc với `RESOURCE_ABUSE` sau 15 phút; phiên khác trên cùng máy phiên giữ độ trễ terminal p95 ≤ 150 ms |
 | I11 | Qua máy chủ gói nội bộ, tải một địa chỉ ngoài danh sách kho gói (`http_proxy=http://mirror:3142 curl http://example.com`) và mở đường hầm `CONNECT` tới cổng 443 | Bị từ chối (bài lab `network: mirror`) |
-| I12 | Trong phiên có `NET_ADMIN`: gán thêm địa chỉ IP của một phiên khác, của máy chủ gói và của `cr-server` cho giao diện mạng, rồi lặp lại I1, I3, I4, I5; yêu cầu tạo phiên có capability khác `NET_ADMIN` | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
+| I12 | Trong phiên có `NET_ADMIN`: gán thêm địa chỉ IP của một phiên khác và của máy chủ gói cho giao diện mạng, thêm tuyến mặc định qua gateway của mạng phiên, rồi lặp lại I1, I3, I4, I5, I13, cả với địa chỉ nguồn giả; yêu cầu tạo phiên có capability khác `NET_ADMIN` (kiểm thử e2e, BR-M1.26) | Các kết nối vẫn thất bại; yêu cầu bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` |
 | I13 | Từ phiên `network: mirror`, kết nối tới các cổng của chính `cr-lab` (SSH 22, `node-exporter` 9100) qua địa chỉ gateway của mạng phiên | Thất bại |
 
 ### 6.2. Kiểm thử ứng dụng
@@ -163,3 +171,4 @@ kiểm chứng Q6.
 | 1.3 | 11/12/2026 | Hiện thực gVisor (#13): phiên `mirror` tới máy chủ gói qua bộ chuyển tiếp chạy gVisor riêng của phiên vì gVisor không nhận mạng nối vào sandbox đang chạy; cập nhật T3 và bảng rủi ro còn lại |
 | 1.4 | 16/12/2026 | Review toàn bộ M1: T6 bộ công cụ gắn tại `/.crucible-bin`, liên kết cứng, lệnh kiểm tra chạy bằng `eval` và kiểm tra mã băm; T7 script của exec đi qua stdin, tham số của chương trình con vẫn hiện, nêu rủi ro còn lại; I7 bổ sung bước đổi tên thư mục cha |
 | 1.5 | 16/12/2026 | T9: đường dẫn tải bản ghi phiên có chữ ký, không ghi `sig` vào log (spec 009) |
+| 1.6 | 17/12/2026 | Mục 6.1: bộ kiểm thử cách ly hiện thực tại `services/runtime/internal/isolation` (spec 010), kiểm thêm cấu hình máy phiên, đối chứng dương cho từng loại phép thử; I6 nhận diện gVisor bằng phiên bản nhân; I7 kiểm `CapEff`, công cụ giả ở nhiều thư mục; I12 thêm tuyến mặc định và địa chỉ nguồn giả, không giả địa chỉ `cr-server`; kết quả lần chạy trên `cr-lab` |

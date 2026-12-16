@@ -142,6 +142,7 @@ jobs:
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./... && go test -race -count=1 ./...
       - name: Build image bộ công cụ và image nền bài lab
+        id: images
         working-directory: .
         run: |
           docker build -t ghcr.io/nhatminh0311/crucible/tools:1.2.0 images/crucible-tools
@@ -149,6 +150,7 @@ jobs:
       - name: Kiểm thử (PostgreSQL, RabbitMQ qua Testcontainers; Docker Engine của runner)
         run: go test -race -count=1 -timeout 15m ./...
       - name: Cài gVisor cho Docker của runner (tham số runtime như infra/cloud-init/cr-lab.yaml)
+        id: gvisor
         working-directory: .
         run: |
           curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor.gpg
@@ -166,6 +168,14 @@ jobs:
         env:
           TEST_SESSION_RUNTIME: runsc
         run: go test -race -count=1 -timeout 10m ./internal/driver/...
+      - name: Bộ kiểm thử cách ly với gVisor (spec 010; mục cần hạ tầng thật bỏ qua)
+        # Chạy cả khi bước kiểm thử trước đỏ vì lỗi chập chờn có sẵn (#78), miễn là image và gVisor đã dựng xong.
+        if: ${{ !cancelled() && steps.images.outcome == 'success' && steps.gvisor.outcome == 'success' }}
+        env:
+          TEST_SESSION_RUNTIME: runsc
+        run: |
+          go vet -tags isolation ./internal/isolation/
+          go test -tags isolation -count=1 -timeout 10m -v ./internal/isolation/
 
   content:
     name: content
