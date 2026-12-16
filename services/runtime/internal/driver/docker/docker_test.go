@@ -176,11 +176,17 @@ done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
 		}
 		time.Sleep(500 * time.Millisecond)
 		res := check(t, d, h, `sleep 2; test -f /khong-co`)
-		// Dừng vòng tấn công trước khi sang ca khác; lệnh dừng chạy bằng exec không có ống chung với vòng lặp.
-		stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
-			Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
-		if err != nil || stop.TimedOut {
-			t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+		// Dừng vòng tấn công trước khi sang ca khác. Vòng tấn công cũng chèn vào ống stdin của chính lệnh dừng (script đi
+		// qua stdin, bị chèn thì sai mã băm, thoát 125, không chạy), nên gửi lại tới khi lệnh dừng chạy xong với mã 0.
+		for i := 0; ; i++ {
+			stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
+				Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
+			if err == nil && !stop.TimedOut && stop.ExitCode == 0 {
+				break
+			}
+			if i == 20 {
+				t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+			}
 		}
 		if res.ExitCode == 0 {
 			t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
