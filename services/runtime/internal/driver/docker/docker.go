@@ -184,9 +184,13 @@ func (d *Driver) ensureTools(ctx context.Context) (string, error) {
 	}
 	// Volume chỉ được coi là đủ khi có tệp đánh dấu ghi sau khi chép xong; volume dở dang (lần chép trước bị hủy, mất
 	// SSH) được xóa nội dung rồi chép lại, không dùng mãi với bộ công cụ thiếu (review M1, DRV-N4).
-	copyTools := `test -f /out/` + toolsDoneMarker + ` && exit 0
-` + toolsImageDir + `/find /out -mindepth 1 -delete && ` + toolsImageDir + `/cp -a ` + toolsImageDir + `/. /out/ && ` +
-		toolsImageDir + `/touch /out/` + toolsDoneMarker
+	// Khóa flock trên volume: hai tiến trình (hai runtime-api, hai gói kiểm thử chạy song song) cùng chép một volume mới
+	// thì cp lỗi hoặc một bên xóa nội dung bên kia vừa chép xong.
+	T := toolsImageDir
+	copyTools := `exec 9>/out/.crucible-tools-lock && ` + T + `/flock 9 || exit 1
+test -f /out/` + toolsDoneMarker + ` && exit 0
+` + T + `/find /out -mindepth 1 ! -name .crucible-tools-lock -delete && ` + T + `/cp -a ` + T + `/. /out/ && ` +
+		T + `/touch /out/` + toolsDoneMarker
 	created, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:  d.toolsImage,
@@ -397,7 +401,7 @@ func (d *Driver) run(ctx context.Context, handle string, cmd, env []string, work
 // Shell ghi PID của chính nó vào /run/crucible/term-<mã> trước khi exec; Docker không dừng exec khi kết nối đóng, nên
 // stream.Close dừng PID này để shell không sống mãi trong môi trường (review M1, DRV-N5). PID đọc bên trong
 // môi trường vì PID do Docker trả không dùng được trong sandbox gVisor.
-const shellCommand = `mkdir -p /run/crucible && echo $$ > "/run/crucible/term-$CRUCIBLE_TERM" 2>/dev/null
+const shellCommand = `{ mkdir -p /run/crucible && echo $$ > "/run/crucible/term-$CRUCIBLE_TERM"; } 2>/dev/null
 if [ -x /bin/bash ]; then
   if command -v script >/dev/null 2>&1; then exec script -qc "bash -l" /dev/null; fi
   exec /bin/bash -l
@@ -447,7 +451,8 @@ func (s *stream) Close() error {
 			defer cancel()
 			f := "/run/crucible/term-" + s.token
 			// script bỏ qua SIGHUP nên dùng KILL; PTY đóng thì nhân gửi SIGHUP tới bash và tiến trình của nó.
-			stop := `p=$(cat ` + f + ` 2>/dev/null) && [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; rm -f ` + f + `; true`
+			T := toolsDir
+			stop := `p=$(` + T + `/cat ` + f + ` 2>/dev/null) && [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; ` + T + `/rm -f ` + f + `; true`
 			if _, err := s.d.run(ctx, s.handle, []string{toolsDir + "/sh", "-c", stop}, nil, "/", 10*time.Second, nil); err != nil {
 				s.d.log.Debug("dừng shell của terminal", "err", err)
 			}

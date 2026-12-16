@@ -51,7 +51,7 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | Lệnh | Theo image (`tini -- sleep infinity`); PID 1 là tiến trình khởi tạo do M1 chèn (`Init`, BR-M1.31); terminal và lệnh kiểm tra đều đi qua exec |
 | Giới hạn | `Memory` bằng `MemorySwap` = bộ nhớ của mức tài nguyên + `SANDBOX_OVERHEAD_MEMORY` (giới hạn áp dụng cho cả sandbox gVisor, CR-DOC-04 mục 10); `NanoCPUs` theo mức tài nguyên; `PidsLimit` 512; lớp ghi của hệ thống tệp gốc tối đa 1 GiB do cấu hình runtime `runsc` của máy phiên (CR-DOC-04 mục 3.4) |
 | Bảo mật | Bộ capability mặc định của Docker, `CapAdd` theo BR-M1.26; `no-new-privileges`; không gắn socket Docker, không gắn thư mục của máy |
-| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6) |
+| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6). Volume chỉ được dùng khi có tệp đánh dấu chép xong; thiếu thì xóa nội dung và chép lại dưới khóa `flock` |
 | Mạng | `none`, hoặc mạng riêng của phiên với `network: mirror` (mục 3.2) |
 | Khởi động lại | Không (`RestartPolicy: no`): vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox; nếu khởi động lại, container thành môi trường mới trống trong khi phiên vẫn tiếp tục (BR-M1.17) |
 | Tên máy | `lab` |
@@ -236,6 +236,7 @@ Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được x�
 |---|---|
 | Kết nối | `runtime-api` tiêu thụ vé (`UPDATE ... SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING ...`), mở exec có TTY chạy `script -qc "bash -l" /dev/null` (image không có `script` thì `bash -l`, không có `bash` thì `sh -l`) tới container phiên qua Docker Engine API: PTY của exec dưới gVisor không có tên `/dev/pts/N`, `script` tạo PTY bên trong sandbox để `tty`, `gpg`, `screen` hoạt động (S1) |
 | Một kết nối tương tác | Giữ trong bộ nhớ theo mã phiên (một bản `runtime-api`); kết nối mới đóng kết nối cũ với mã 4009 (BR-M1.14) |
+| Đóng kết nối | Kết nối tương tác đóng (tải lại trang, mất mạng, bị thay bằng kết nối mới) thì shell của kết nối đó bị dừng, chương trình chạy ở tiền cảnh nhận SIGHUP như khi ngắt SSH; tiến trình đã chạy nền (`nohup`, dịch vụ) không bị ảnh hưởng. Shell ghi PID vào `/run/crucible/term-<mã>` để M1 dừng đúng shell |
 | Xem trực tiếp | Đầu ra của kết nối tương tác được phát cho các kết nối xem trong cùng tiến trình. Khi mới kết nối, người xem nhận 64 KB đầu ra gần nhất. Không dùng `tmux` trong môi trường vì học viên có thể thoát hoặc dừng tiến trình đó |
 | Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối |
 | Ghi phiên | Đầu ra (và đầu vào với phiên `recordInput`) ghi theo asciicast v2; đệm 64 KB hoặc 10 giây rồi tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự>.part`; khi phiên kết thúc, ghép thành `recordings/<sessionId>.cast` và phát `runtime.recording.available` |
