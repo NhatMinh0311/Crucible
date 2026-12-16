@@ -197,7 +197,7 @@
             "additionalProperties": false,
             "required": ["path", "content"],
             "properties": {
-              "path": { "type": "string", "pattern": "^/(?!opt/crucible/)[A-Za-z0-9._/-]+$" },
+              "path": { "type": "string", "pattern": "^/(?!\\.crucible-bin(/|$))[A-Za-z0-9._/-]+$" },
               "content": { "type": "string", "maxLength": 65536, "description": "Mẫu." },
               "mode": { "type": "string", "pattern": "^0[0-7]{3}$", "default": "0644" }
             }

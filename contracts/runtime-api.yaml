@@ -110,7 +110,7 @@ paths:
       summary: Gia hạn phiên
       description: >-
         Chủ phiên (nút gia hạn trên terminal), người dùng có vai trò `ADMIN`, hoặc tài khoản dịch vụ có scope
-        `runtime.sessions.write`; người khác nhận 404. Không áp dụng cho phiên `EXAM`. Tổng thời gian gia hạn không vượt
+        `runtime.sessions.write`; người khác nhận 404. Chỉ áp dụng cho phiên `PRACTICE`. Tổng thời gian gia hạn không vượt
         `maxExtensionMinutes`.
       requestBody:
         required: true
