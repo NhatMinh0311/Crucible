@@ -20,6 +20,8 @@ const (
 	ScopeSessionsRead  = "runtime.sessions.read"
 	ScopeExec          = "runtime.exec"
 	ScopeView          = "runtime.view"
+	// ScopeRecordingsRead cho phép lấy đường dẫn tải bản ghi phiên (spec 009).
+	ScopeRecordingsRead = "runtime.recordings.read"
 	// ScopeReservationsWrite cho phép đặt trước, đổi, hủy và đọc đặt trước, sức chứa (CR-DOC-03 mục 3.2).
 	ScopeReservationsWrite = "runtime.reservations.write"
 	// ScopeQuotaWrite cho phép ghi hạn mức của lớp và đọc tài khoản hạn mức.

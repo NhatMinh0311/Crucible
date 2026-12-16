@@ -27,6 +27,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/docker"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
@@ -66,6 +67,8 @@ type env struct {
 	clock    *clock
 	events   <-chan amqp.Delivery
 	cancel   context.CancelFunc
+	// objects: kho bản ghi trong bộ nhớ (spec 009).
+	objects *recording.Memory
 }
 
 // testAuth thay xác thực JWT (đã kiểm thử ở package auth): header X-Sub, X-Scopes, X-Roles.
@@ -113,8 +116,11 @@ func setup(t *testing.T) *env {
 		ImagePrefixes: []string{"ghcr.io/nhatminh0311/crucible-labs/"},
 		Now:           clk.now,
 	})
+	objects := recording.NewMemory()
+	recorder := &recording.Recorder{Objects: objects, Store: st, Events: events.Writer{Source: "/crucible/runtime-api"},
+		Log: slog.Default()}
 	term := &terminal.Handler{Store: st, Sessions: sessions, Driver: drv, Events: events.Writer{Source: "/crucible/runtime-api"},
-		OriginPatterns: []string{"*"}, Log: slog.Default()}
+		OriginPatterns: []string{"*"}, Log: slog.Default(), Recorder: recorder}
 	sessions.SetNotifier(term)
 	srv := httptest.NewUnstartedServer(nil)
 	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, TerminalURL: "ws://" + srv.Listener.Addr().String() + "/v1/terminal"},
@@ -130,6 +136,7 @@ func setup(t *testing.T) *env {
 	relay := &events.Relay{Pool: st.Pool, URL: amqpURL, Exchange: "crucible.events", Interval: 200 * time.Millisecond, Log: slog.Default()}
 	wg.Go(func() { relay.Run(bg) })
 	wg.Go(func() { _ = sessions.Run(bg) })
+	wg.Go(func() { recorder.Run(bg) })
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
@@ -144,7 +151,8 @@ func setup(t *testing.T) *env {
 		st.Close()
 		_ = drv.Close()
 	})
-	return &env{t: t, srv: srv, store: st, sessions: sessions, drv: drv, clock: clk, events: msgs, cancel: cancel}
+	return &env{t: t, srv: srv, store: st, sessions: sessions, drv: drv, clock: clk, events: msgs, cancel: cancel,
+		objects: objects}
 }
 
 func mustActive(t *testing.T, st *store.Store) []*store.Session {

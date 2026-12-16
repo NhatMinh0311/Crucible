@@ -92,6 +92,8 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 	if opts.Terminal != nil {
 		mux.Handle("GET /v1/terminal", opts.Terminal)
 	}
+	// Tải bản ghi theo đường dẫn có chữ ký: qua bộ kiểm tra yêu cầu nhưng không qua xác thực bằng token (spec 009 FR-007).
+	mux.Handle("GET /v1/recordings/{sessionId}", normalizeJSON(validate(apiHandler)))
 	mux.Handle("/", protected)
 	return trace.Middleware(mux), nil
 }

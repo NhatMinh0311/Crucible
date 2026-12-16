@@ -11,6 +11,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/auth"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -24,6 +25,9 @@ type Server struct {
 	// Reservations hiện thực đặt trước và sức chứa.
 	Reservations *reservation.Service
 	TerminalURL  string
+	// Recordings, Signer: ghi phiên (spec 009); nil thì getRecording trả 404.
+	Recordings *recording.Recorder
+	Signer     *recording.Signer
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

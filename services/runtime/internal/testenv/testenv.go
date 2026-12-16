@@ -1,9 +1,10 @@
-// Package testenv dựng PostgreSQL và RabbitMQ bằng Testcontainers cho kiểm thử tích hợp.
+// Package testenv dựng PostgreSQL, RabbitMQ và SeaweedFS bằng Testcontainers cho kiểm thử tích hợp.
 package testenv
 
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 const (
 	PostgresImage = "postgres:18.6-alpine"
 	RabbitImage   = "rabbitmq:4.3.6-management-alpine"
+	// SeaweedImage cùng phiên bản với deploy/compose.yaml.
+	SeaweedImage = "chrislusf/seaweedfs:4.48"
 )
 
 // Postgres khởi động PostgreSQL và trả chuỗi kết nối; container bị xóa khi kiểm thử kết thúc.
@@ -74,4 +77,40 @@ func FreshDatabase(t testing.TB, url string) string {
 		t.Fatal(err)
 	}
 	return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, name)
+}
+
+// Khóa S3 của SeaweedFS trong kiểm thử.
+const (
+	SeaweedAccessKey = "crucible"
+	SeaweedSecretKey = "crucible-test-secret"
+)
+
+const seaweedS3Config = `{"identities": [{"name": "runtime-api", "credentials": [{"accessKey": "` + SeaweedAccessKey +
+	`", "secretKey": "` + SeaweedSecretKey + `"}], "actions": ["Admin", "Read", "List", "Write"]}]}`
+
+// SeaweedFS khởi động SeaweedFS có giao diện S3 và trả endpoint http://host:port; khóa là SeaweedAccessKey,
+// SeaweedSecretKey.
+func SeaweedFS(t testing.TB) string {
+	t.Helper()
+	ctx := context.Background()
+	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image: SeaweedImage, Cmd: []string{"server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/s3.json"},
+			Files: []testcontainers.ContainerFile{{Reader: strings.NewReader(seaweedS3Config), ContainerFilePath: "/etc/s3.json",
+				FileMode: 0o644}},
+			ExposedPorts: []string{"8333/tcp"},
+			WaitingFor: wait.ForHTTP("/").WithPort("8333/tcp").WithStatusCodeMatcher(func(int) bool { return true }).
+				WithStartupTimeout(90 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		t.Fatalf("khởi động SeaweedFS: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
+	ep, err := c.PortEndpoint(ctx, "8333/tcp", "http")
+	if err != nil {
+		t.Fatalf("địa chỉ SeaweedFS: %v", err)
+	}
+	return ep
 }

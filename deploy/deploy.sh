@@ -30,7 +30,7 @@ finish() {
 [ "$(stat -c %a .env)" = 600 ] || die ".env phải có quyền 600"
 required=(CRUCIBLE_DOMAIN POSTGRES_PASSWORD RUNTIME_DB_PASSWORD CONTENT_DB_PASSWORD LEARNING_DB_PASSWORD
   KEYCLOAK_DB_PASSWORD RABBITMQ_USER RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD CONTENT_CLIENT_SECRET
-  LEARNING_CLIENT_SECRET RUNTIME_CLIENT_SECRET DEMO_USERS_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY)
+  LEARNING_CLIENT_SECRET RUNTIME_CLIENT_SECRET DEMO_USERS_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY RECORDING_URL_KEY)
 set -a
 # shellcheck disable=SC1091 # .env chỉ có trên cr-server
 . ./.env
@@ -40,6 +40,8 @@ for v in "${required[@]}"; do
   # Giá trị được thay vào JSON và URL: chỉ nhận ký tự an toàn (ví dụ openssl rand -base64 24 | tr -d '/+=').
   [[ "${!v}" =~ ^[A-Za-z0-9._-]+$ ]] || die "biến $v chỉ được chứa chữ, số và . _ -"
 done
+# Khóa ký đường dẫn tải bản ghi phiên: ít nhất 32 byte (spec 009 FR-011; ví dụ openssl rand -hex 32).
+[ "${#RECORDING_URL_KEY}" -ge 32 ] || die "RECORDING_URL_KEY cần ít nhất 32 ký tự (openssl rand -hex 32)"
 
 log "Chuẩn bị bí mật trong secrets/"
 sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" secrets
