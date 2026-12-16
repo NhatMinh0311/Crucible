@@ -302,6 +302,77 @@ func TestRecorder(t *testing.T) {
 		}
 	})
 
+	t.Run("FR-003 phím gõ, đổi kích thước không bị ghìm tốc độ; kho treo hồi phục thì ghìm trở lại", func(t *testing.T) {
+		// Review lần sáu PR #81: Input, Resize từng chờ cùng đầu ra; tải thành công phải xóa cờ treo.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		clk.t.Store(time.Now().UnixNano())
+		r := newRecorder(t, st, objs, clk)
+		block := make(chan struct{})
+		objs.SetBlock(block)
+		rctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go r.Run(rctx)
+		for r.base.Load() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		id := newSession(t, st, "EXAM")
+		r.Resize(id, 80, 24)
+		r.Output(id, bytes.Repeat([]byte("a"), MaxBuffer/2+1))
+		start := time.Now()
+		r.Input(id, []byte("ls\r"))
+		r.Resize(id, 100, 30)
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("phím gõ và đổi kích thước chờ %v khi đệm gần đầy", d)
+		}
+		r.Output(id, []byte("x")) // một lần chờ rồi đánh dấu treo
+		r.mu.Lock()
+		x := r.recs[id]
+		r.mu.Unlock()
+		x.mu.Lock()
+		stalled := x.stalled
+		x.mu.Unlock()
+		if !stalled {
+			t.Fatal("kho treo mà phiên không bị đánh dấu treo")
+		}
+		objs.SetBlock(nil)
+		close(block)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			x.mu.Lock()
+			stalled = x.stalled
+			x.mu.Unlock()
+			if !stalled || time.Now().After(deadline) {
+				break
+			}
+			r.Output(id, []byte("y"))
+			time.Sleep(50 * time.Millisecond)
+		}
+		if stalled {
+			t.Error("kho hồi phục, tải thành công mà phiên vẫn bị đánh dấu treo (mất ghìm tốc độ vĩnh viễn)")
+		}
+	})
+
+	t.Run("FR-005 sau khi Run dừng không chạy thêm lượt tải nền", func(t *testing.T) {
+		// Review lần sáu PR #81: bg.Go song song với bg.Wait lúc dừng gây panic.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		rctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { r.Run(rctx); close(done) }()
+		for r.base.Load() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		id := newSession(t, st, "PRACTICE")
+		cancel()
+		<-done
+		before, _ := objs.List(ctx, "recordings/"+id.String()+"/")
+		r.Output(id, bytes.Repeat([]byte("a"), 2*FlushSize))
+		time.Sleep(200 * time.Millisecond)
+		if after, _ := objs.List(ctx, "recordings/"+id.String()+"/"); len(after) != len(before) {
+			t.Errorf("lượt tải nền chạy sau khi dừng: %d phần, trước đó %d", len(after), len(before))
+		}
+	})
+
 	t.Run("FR-003 kho hồi phục: phiên đang chờ thử lại được tải ngay", func(t *testing.T) {
 		st, objs, clk := open(t), NewMemory(), &clock{}
 		r := newRecorder(t, st, objs, clk)

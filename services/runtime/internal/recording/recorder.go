@@ -64,6 +64,10 @@ type Recorder struct {
 	uploads     chan struct{}
 	uploadsOnce sync.Once
 	bg          sync.WaitGroup
+	// stopping: Run đã bắt đầu dừng, spawn không thêm lượt tải nền (bg.Go chạy song song với bg.Wait gây panic, review
+	// lần sáu PR #81).
+	stopMu   sync.Mutex
+	stopping bool
 	// lastOK là thời điểm (UnixNano) gần nhất có phần tải lên thành công: kho đã hồi phục thì phiên đang chờ thử lại
 	// được tải ngay thay vì chờ hết khoảng chờ cũ.
 	lastOK atomic.Int64
@@ -241,7 +245,8 @@ func (x *rec) utf8Text(p []byte) string {
 	return strings.ToValidUTF8(string(data), "�")
 }
 
-func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
+// record ghi một sự kiện; throttle: được ghìm tốc độ (chỉ đầu ra, phím gõ và đổi kích thước không bao giờ chờ).
+func (r *Recorder) record(id uuid.UUID, throttle bool, fn func(x *rec, at time.Time)) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	x, err := r.get(ctx, id)
@@ -255,7 +260,7 @@ func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
 	// Ghìm tốc độ: kho khỏe mà đệm đã quá nửa trần thì chờ lượt tải (tối đa backpressureWait) thay vì bỏ đầu ra; phiên
 	// in tràn chậm lại theo tốc độ tải. Kho đang lỗi, đang chờ thử lại, hoặc một lần chờ trước đã hết hạn mà đệm không
 	// giảm (kho treo) thì không chờ; add bỏ phần cũ nhất (FR-003, review lần năm PR #81).
-	if r.base.Load() != nil && x.size >= MaxBuffer/2 && r.healthy(x) {
+	if throttle && r.base.Load() != nil && x.size >= MaxBuffer/2 && r.healthy(x) {
 		deadline := time.Now().Add(backpressureWait)
 		for x.size >= MaxBuffer/2 && r.healthy(x) && time.Now().Before(deadline) {
 			if !x.flushing {
@@ -300,6 +305,11 @@ func (r *Recorder) spawn(x *rec, force bool) {
 		return
 	}
 	r.uploadsOnce.Do(func() { r.uploads = make(chan struct{}, 8) })
+	r.stopMu.Lock()
+	defer r.stopMu.Unlock()
+	if r.stopping {
+		return // lượt đẩy cuối của Run tải phần còn lại
+	}
 	select {
 	case r.uploads <- struct{}{}:
 	default:
@@ -315,7 +325,7 @@ func (r *Recorder) spawn(x *rec, force bool) {
 
 // Output ghi đầu ra của terminal (sự kiện "o"), tối đa MaxRecording byte mỗi phiên.
 func (r *Recorder) Output(id uuid.UUID, p []byte) {
-	r.record(id, func(x *rec, at time.Time) {
+	r.record(id, true, func(x *rec, at time.Time) {
 		if x.capped {
 			return
 		}
@@ -334,14 +344,14 @@ func (r *Recorder) Output(id uuid.UUID, p []byte) {
 
 // Input ghi đầu vào của học viên (sự kiện "i"); chỉ gọi với phiên recordInput (FR-002).
 func (r *Recorder) Input(id uuid.UUID, p []byte) {
-	r.record(id, func(x *rec, at time.Time) {
+	r.record(id, false, func(x *rec, at time.Time) {
 		x.add(at, "i", strings.ToValidUTF8(string(p), "�"))
 	})
 }
 
 // Resize ghi kích thước terminal (sự kiện "r"); lần đầu của bản ghi chỉ đặt kích thước cho header.
 func (r *Recorder) Resize(id uuid.UUID, cols, rows uint) {
-	r.record(id, func(x *rec, at time.Time) {
+	r.record(id, false, func(x *rec, at time.Time) {
 		if x.parts == 0 && len(x.events) == 0 {
 			x.width, x.height = cols, rows
 			return
@@ -455,6 +465,9 @@ func (r *Recorder) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			// Chờ các lượt tải nền đang dở (bị hủy cùng ctx) tối đa 2 giây để lượt đẩy cuối không bỏ qua phiên đang tải.
+			r.stopMu.Lock()
+			r.stopping = true
+			r.stopMu.Unlock()
 			waited := make(chan struct{})
 			go func() { r.bg.Wait(); close(waited) }()
 			select {
