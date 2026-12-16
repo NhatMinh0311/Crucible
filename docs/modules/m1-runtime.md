@@ -378,7 +378,8 @@ lần thì chuyển `runtime.events.dlq`. Tin bị giao trùng khi dịch vụ d
 Truy vết (ADR-0012): yêu cầu REST mang header `traceparent` thì M1 giữ mã truy vết, tạo span mới; yêu cầu không có hoặc
 sai định dạng thì M1 tạo mã mới. Mã truy vết có trong log JSON (`trace_id`), trong trường `traceId` của lỗi RFC 9457 và
 trong thuộc tính `traceparent` của sự kiện sinh ra khi xử lý yêu cầu. Sự kiện nhận được xử lý tiếp với mã truy vết của
-nó. Sự kiện do tác vụ định kỳ sinh ra (hết hạn, nhàn rỗi) không có `traceparent`.
+nó. Sự kiện sinh ra ngoài luồng xử lý yêu cầu không có `traceparent`: tác vụ định kỳ (hết hạn, nhàn rỗi) và bước dựng
+môi trường chạy nền sau khi phiên được cấp (`runtime.session.ready`, `runtime.session.failed`).
 
 ## 9. Giao diện
 
