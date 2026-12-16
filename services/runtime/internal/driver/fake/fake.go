@@ -99,6 +99,7 @@ func (d *Driver) Destroy(_ context.Context, handle string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.envs, handle)
+	delete(d.stopped, handle)
 	return nil
 }
 

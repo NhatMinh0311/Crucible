@@ -164,8 +164,6 @@ type CreateResult struct {
 	Replayed bool
 }
 
-// Create ghi phiên PENDING và báo vòng xếp hàng; môi trường được dựng khi phiên được cấp (AC-R1.1, BR-M1.1, BR-M1.26,
-// CR-DOC-03 mục 3.3, CR-MOD-M1 mục 5.2).
 // validateEnvironment kiểm tra môi trường của yêu cầu tạo phiên theo cấu hình của bản cài đặt.
 func (s *Service) validateEnvironment(env api.RenderedEnvironment) error {
 	if _, ok := profiles[env.Profile]; !ok {
@@ -189,6 +187,8 @@ func (s *Service) validateEnvironment(env api.RenderedEnvironment) error {
 	return nil
 }
 
+// Create ghi phiên PENDING và báo vòng xếp hàng; môi trường được dựng khi phiên được cấp (AC-R1.1, BR-M1.1, BR-M1.26,
+// CR-DOC-03 mục 3.3, CR-MOD-M1 mục 5.2).
 func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
 	env := req.Environment
 	body, err := json.Marshal(req)
