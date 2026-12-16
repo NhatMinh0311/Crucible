@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.7 |
-| Ngày ban hành | 12/12/2026 |
+| Phiên bản | 1.8 |
+| Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
 
@@ -51,7 +51,7 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | Lệnh | Theo image (`tini -- sleep infinity`); PID 1 là tiến trình khởi tạo do M1 chèn (`Init`, BR-M1.31); terminal và lệnh kiểm tra đều đi qua exec |
 | Giới hạn | `Memory` bằng `MemorySwap` = bộ nhớ của mức tài nguyên + `SANDBOX_OVERHEAD_MEMORY` (giới hạn áp dụng cho cả sandbox gVisor, CR-DOC-04 mục 10); `NanoCPUs` theo mức tài nguyên; `PidsLimit` 512; lớp ghi của hệ thống tệp gốc tối đa 1 GiB do cấu hình runtime `runsc` của máy phiên (CR-DOC-04 mục 3.4) |
 | Bảo mật | Bộ capability mặc định của Docker, `CapAdd` theo BR-M1.26; `no-new-privileges`; không gắn socket Docker, không gắn thư mục của máy |
-| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn `/opt/crucible/bin` chỉ đọc (ADR-0011) |
+| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (M1 chạy lớp bọc và lệnh kiểm tra từ đây) và `/opt/crucible/bin` (tương thích) (ADR-0011, CR-DOC-05 T6) |
 | Mạng | `none`, hoặc mạng riêng của phiên với `network: mirror` (mục 3.2) |
 | Khởi động lại | Không (`RestartPolicy: no`): vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox; nếu khởi động lại, container thành môi trường mới trống trong khi phiên vẫn tiếp tục (BR-M1.17) |
 | Tên máy | `lab` |
@@ -186,7 +186,7 @@ sequenceDiagram
     end
     A->>D: Tạo container (runsc, giới hạn, nhãn, bộ công cụ chỉ đọc)
     A->>D: Khởi động container
-    A->>C: exec: /opt/crucible/bin/tar -x -o -C / (luồng tar các tệp của biến thể qua stdin)
+    A->>C: exec: /.crucible-bin/tar -x -o -C / (luồng tar các tệp của biến thể qua stdin)
     A->>C: exec: /bin/sh -e chạy setup, đầu ra vào /var/log/crucible/setup.log (thời hạn SETUP_TIMEOUT, BR-M1.29)
     alt Thành công
         A->>A: READY, readyAt, expiresAt, sự kiện vào outbox trong cùng transaction
@@ -468,3 +468,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.5 | 09/12/2026 | Kết quả thử nghiệm S4: BR-M1.29 chạy `setup` với `sh -e`; BR-M1.30 chỉ dọn nhóm tiến trình của lệnh kiểm tra; BR-M1.31 cách tính suất dưới `runsc` |
 | 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc exec tự canh thời hạn thay cho `timeout` của BusyBox và dọn nhóm tiến trình của `CHECK`; lệnh shell khi image thiếu `script`, `bash` |
 | 1.7 | 12/12/2026 | Hiện thực hàng đợi, hạn mức, đặt trước (#19, #21): BR-M1.6 cấp phiên xét đặt trước trong thời gian dự kiến của phiên; BR-M1.19 tính cả phiên chờ; BR-M1.21 tài khoản chưa có được tạo với giá trị mặc định, hai cấp; mục 5.1 chi phí chỗ gồm bộ chuyển tiếp, khóa advisory; mục 5.2 phiên chờ chặn phiên thấp ưu tiên hơn; mục 8 đếm số lần thử lại |
+| 1.8 | 16/12/2026 | Review toàn bộ M1: bộ công cụ gắn tại `/.crucible-bin` (bộ công cụ 1.2.0, liên kết cứng), script của exec đi qua stdin; BR-M1.21 tài khoản gốc đã có chỉ ADMIN ghi |
