@@ -1,6 +1,7 @@
 package apitest
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -57,6 +58,30 @@ func TestSecurityRegressions(t *testing.T) {
 		_, acc := h.do(admin, http.MethodGet, "/v1/quota-accounts/instructor:goc", nil)
 		if num(acc, "monthlyReservationSlotHours") != 100 {
 			t.Errorf("mất ngân sách đặt trước: %v", acc)
+		}
+	})
+
+	t.Run("BR-M1.21 M3 nhận tài khoản lớp do M1 tự tạo làm tài khoản con", func(t *testing.T) {
+		// Quyết định 16/12/2026: phiên dùng class:X trước khi M3 tạo lớp làm M1 tự tạo class:X là tài khoản gốc (spec 006
+		// FR-009); M3 vẫn chuyển được nó thành tài khoản con, còn tài khoản gốc do ADMIN đặt thì không.
+		if _, err := h.store.Pool.Exec(context.Background(), `INSERT INTO quota_accounts (ref, weekly_minutes,
+			max_concurrent_sessions, monthly_reservation_slot_hours, auto_created) VALUES ('class:tu-tao', 6000, 60, 300, true)`); err != nil {
+			t.Fatal(err)
+		}
+		if code, b := h.do(admin, http.MethodPut, "/v1/quota-accounts/instructor:cua-lop", map[string]any{
+			"weeklyMinutes": 600, "maxConcurrentSessions": 10}); code != http.StatusOK {
+			t.Fatal(code, b)
+		}
+		code, b := h.do(learning, http.MethodPut, "/v1/quota-accounts/class:tu-tao", map[string]any{
+			"parentRef": "instructor:cua-lop", "weeklyMinutes": 300, "maxConcurrentSessions": 5})
+		if code != http.StatusOK || b["parentRef"] != "instructor:cua-lop" {
+			t.Fatalf("mong đợi 200 và tài khoản thành con, nhận %d %v", code, b)
+		}
+		// Sau khi được ghi rõ, tài khoản không còn là tài khoản tự tạo.
+		var auto bool
+		_ = h.store.Pool.QueryRow(context.Background(), `SELECT auto_created FROM quota_accounts WHERE ref = 'class:tu-tao'`).Scan(&auto)
+		if auto {
+			t.Error("tài khoản vẫn đánh dấu tự tạo sau khi M3 ghi")
 		}
 	})
 }

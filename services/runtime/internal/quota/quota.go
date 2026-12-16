@@ -123,8 +123,9 @@ func (s *Service) Put(ctx context.Context, ref string, body api.PutQuotaAccountJ
 			return err
 		}
 		// BR-M1.21: tài khoản không có cha (trần của giảng viên, system:lab-ci) chỉ vai trò ADMIN ghi, kể cả khi yêu cầu
-		// muốn chuyển nó thành tài khoản con.
-		if !admin && existing != nil && existing.ParentRef == nil {
+		// muốn chuyển nó thành tài khoản con. Ngoại lệ: tài khoản do runtime-api tự tạo khi phiên dùng lớp trước khi M3
+		// tạo lớp (spec 006 FR-009); M3 được nhận nó làm tài khoản con (quyết định 16/12/2026).
+		if !admin && existing != nil && existing.ParentRef == nil && !existing.AutoCreated {
 			return problem.New(http.StatusForbidden, "FORBIDDEN", "Tài khoản không có tài khoản cha chỉ quản trị viên thay đổi được")
 		}
 		children, allocated, err := store.ChildrenSummary(ctx, tx, ref, "")

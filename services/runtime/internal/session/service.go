@@ -416,13 +416,17 @@ func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session
 	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
 		return err
 	}
-	acct, err := store.GetQuotaAccount(ctx, tx, sess.QuotaAccountRef)
+	// Khóa tài khoản rồi tới tài khoản gốc, cùng thứ tự con trước cha với putQuotaAccount: đọc parent_ref không khóa thì
+	// một lần chuyển tài khoản sang cha khác chen vào làm phép kiểm tra dùng tài khoản gốc cũ (review M1).
+	acct, err := store.LockQuotaAccount(ctx, tx, sess.QuotaAccountRef)
 	if err != nil {
 		return err
 	}
-	root, err := store.LockQuotaAccount(ctx, tx, acct.RootRef())
-	if err != nil {
-		return err
+	root := acct
+	if acct.ParentRef != nil {
+		if root, err = store.LockQuotaAccount(ctx, tx, *acct.ParentRef); err != nil {
+			return err
+		}
 	}
 	if sess.Priority != string(api.PRACTICE) {
 		return nil
@@ -431,8 +435,18 @@ func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session
 	if err != nil {
 		return err
 	}
-	if used >= acct.WeeklyMinutes {
-		return errQuota(fmt.Sprintf("Tài khoản %s đã dùng %d/%d phút giờ máy của tuần", acct.Ref, used, acct.WeeklyMinutes))
+	// BR-M1.18: tài khoản gốc chỉ tự dùng phần trần chưa chia cho tài khoản con, để tổng tiêu thụ của giảng viên và các
+	// lớp không vượt trần (quyết định 16/12/2026).
+	limit := acct.WeeklyMinutes
+	if acct.ParentRef == nil {
+		_, allocated, err := store.ChildrenSummary(ctx, tx, acct.Ref, "")
+		if err != nil {
+			return err
+		}
+		limit = max(0, acct.WeeklyMinutes-allocated)
+	}
+	if used >= limit {
+		return errQuota(fmt.Sprintf("Tài khoản %s đã dùng %d/%d phút giờ máy của tuần dành cho chính nó", acct.Ref, used, limit))
 	}
 	own, err := store.ActiveSessionsOf(ctx, tx, acct.Ref, false)
 	if err != nil {

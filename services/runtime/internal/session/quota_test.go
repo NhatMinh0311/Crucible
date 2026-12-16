@@ -64,6 +64,28 @@ func TestQuota(t *testing.T) {
 		}
 	})
 
+	t.Run("BR-M1.18 phiên của giảng viên chỉ dùng phần trần chưa chia cho lớp", func(t *testing.T) {
+		// Quyết định 16/12/2026: tổng tiêu thụ của giảng viên và các lớp không vượt trần.
+		h := newHarness(t, pg, 4*small)
+		h.account("instructor:a", nil, 30, 10)
+		parent := "instructor:a"
+		h.account("class:x", &parent, 25, 10)
+		id := h.mustCreate(req{quota: "instructor:a"})
+		h.settle()
+		h.wait(id, store.PhaseReady)
+		h.clock.advance(5 * time.Minute)
+		if _, err := h.svc.Terminate(ctx, id, api.EndReasonCOMPLETED); err != nil {
+			t.Fatal(err)
+		}
+		// Đã dùng 5 phút, phần chưa chia là 30 − 25 = 5 phút: hết.
+		if _, err := h.create(req{quota: "instructor:a"}); code(err) != "QUOTA_EXHAUSTED" {
+			t.Fatalf("mong đợi QUOTA_EXHAUSTED khi dùng hết phần chưa chia, nhận %v", err)
+		}
+		if _, err := h.create(req{quota: "class:x"}); err != nil {
+			t.Fatalf("lớp vẫn còn phần đã chia: %v", err)
+		}
+	})
+
 	t.Run("BR-M1.2 đạt số phiên đồng thời của tài khoản thì PRACTICE bị từ chối", func(t *testing.T) {
 		h := newHarness(t, pg, 0)
 		h.account("class:b", nil, 1000, 1)
