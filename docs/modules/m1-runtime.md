@@ -238,7 +238,9 @@ Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được x�
 | Một kết nối tương tác | Giữ trong bộ nhớ theo mã phiên (một bản `runtime-api`); kết nối mới đóng kết nối cũ với mã 4009 (BR-M1.14) |
 | Đóng kết nối | Kết nối tương tác đóng (tải lại trang, mất mạng, bị thay bằng kết nối mới) thì shell của kết nối đó bị dừng, chương trình chạy ở tiền cảnh nhận SIGHUP như khi ngắt SSH; tiến trình đã chạy nền (`nohup`, dịch vụ) không bị ảnh hưởng. Shell ghi PID vào `/run/crucible/term-<mã>` để M1 dừng đúng shell |
 | Xem trực tiếp | Đầu ra của kết nối tương tác được phát cho các kết nối xem trong cùng tiến trình. Khi mới kết nối, người xem nhận 64 KB đầu ra gần nhất. Không dùng `tmux` trong môi trường vì học viên có thể thoát hoặc dừng tiến trình đó |
-| Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối |
+| Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối; phím gõ trong lúc mở lại bị bỏ, kết nối không đóng |
+| Kích thước khung | Khung từ kết nối tương tác tối đa 1 MiB (dán đoạn văn bản dài) |
+| Phiên kết thúc | Mọi kết nối của phiên bị đóng; kết nối đến sau (vé còn hạn) bị đóng với mã 4004 |
 | Ghi phiên | Đầu ra (và đầu vào với phiên `recordInput`) ghi theo asciicast v2; đệm 64 KB hoặc 10 giây rồi tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự>.part`; khi phiên kết thúc, ghép thành `recordings/<sessionId>.cast` và phát `runtime.recording.available` |
 | Tái dựng dòng lệnh | Bộ đệm theo kết nối: ký tự in được thêm vào, `0x7f`/`0x08` xóa ký tự cuối, `Ctrl-U` xóa dòng, `\r` phát dòng; chuỗi escape bị bỏ qua. Khung nhập dài hơn 200 byte đánh dấu `pasted`. Tối đa 5 sự kiện mỗi giây mỗi phiên |
 | Hoạt động | Mỗi khung nhập cập nhật thời điểm hoạt động trong bộ nhớ; ghi vào `sessions.last_activity_at` tối đa mỗi 30 giây |
