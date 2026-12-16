@@ -41,7 +41,16 @@ type Recorder struct {
 
 	mu   sync.Mutex
 	recs map[uuid.UUID]*rec
+	// closed: phiên đang ghép hoặc đã ghép, bỏ qua đầu ra đến sau (không tạo phần mồ côi, không gọi CSDL mỗi lần).
+	closed map[uuid.UUID]time.Time
+	// finishing: phiên đang được Finish; lượt Finish thứ hai cho cùng phiên trả về ngay.
+	finishing map[uuid.UUID]bool
+	// backoff: lần tạo bản ghi gần nhất lỗi (CSDL); tạm bỏ qua để không chặn vòng đọc của terminal mỗi lần có đầu ra.
+	backoff map[uuid.UUID]time.Time
 }
+
+// closedTTL là thời gian nhớ phiên đã ghép; sau đó đầu ra hiếm hoi còn sót được bỏ qua nhờ finished_at trong CSDL.
+const closedTTL = time.Hour
 
 type rec struct {
 	mu       sync.Mutex
@@ -56,6 +65,8 @@ type rec struct {
 	height   uint
 	flushing bool
 	dropped  int
+	// inFlight: số sự kiện bị bỏ khỏi đầu hàng đợi trong lúc đang tải; các sự kiện này thuộc phần đang tải.
+	inFlight int
 }
 
 func (r *Recorder) now() time.Time {
@@ -69,23 +80,32 @@ func (r *Recorder) now() time.Time {
 // số phần đã tải để tiếp tục cùng bản ghi.
 func (r *Recorder) get(ctx context.Context, id uuid.UUID) (*rec, error) {
 	r.mu.Lock()
-	if r.recs == nil {
-		r.recs = map[uuid.UUID]*rec{}
+	r.init()
+	if _, ok := r.closed[id]; ok {
+		r.mu.Unlock()
+		return nil, errFinished
 	}
 	if x, ok := r.recs[id]; ok {
 		r.mu.Unlock()
 		return x, nil
 	}
+	if until, ok := r.backoff[id]; ok && r.now().Before(until) {
+		r.mu.Unlock()
+		return nil, errBackoff
+	}
 	r.mu.Unlock()
 	row, err := store.StartRecording(ctx, r.Store.Pool, id, r.now().UTC())
-	if err != nil {
-		return nil, err
-	}
-	if row.FinishedAt != nil {
-		return nil, errFinished
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err != nil {
+		r.backoff[id] = r.now().Add(30 * time.Second)
+		return nil, err
+	}
+	delete(r.backoff, id)
+	if row.FinishedAt != nil {
+		r.closed[id] = r.now()
+		return nil, errFinished
+	}
 	if x, ok := r.recs[id]; ok {
 		return x, nil
 	}
@@ -94,7 +114,24 @@ func (r *Recorder) get(ctx context.Context, id uuid.UUID) (*rec, error) {
 	return x, nil
 }
 
-var errFinished = errors.New("bản ghi đã ghép")
+var (
+	errFinished = errors.New("bản ghi đã ghép")
+	errBackoff  = errors.New("tạm bỏ qua sau lỗi")
+)
+
+// init tạo các bản đồ và dọn phiên đã ghép lâu; gọi khi giữ r.mu.
+func (r *Recorder) init() {
+	if r.recs == nil {
+		r.recs, r.closed = map[uuid.UUID]*rec{}, map[uuid.UUID]time.Time{}
+		r.finishing, r.backoff = map[uuid.UUID]bool{}, map[uuid.UUID]time.Time{}
+	}
+	now := r.now()
+	for k, t := range r.closed {
+		if now.Sub(t) > closedTTL {
+			delete(r.closed, k)
+		}
+	}
+}
 
 func (x *rec) add(at time.Time, kind, data string) {
 	t := max(0, at.Sub(x.started).Seconds())
@@ -110,6 +147,9 @@ func (x *rec) add(at time.Time, kind, data string) {
 		x.size -= len(x.events[0])
 		x.events = x.events[1:]
 		x.dropped++
+		if x.flushing {
+			x.inFlight++
+		}
 	}
 }
 
@@ -136,7 +176,7 @@ func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
 	defer cancel()
 	x, err := r.get(ctx, id)
 	if err != nil {
-		if !errors.Is(err, errFinished) {
+		if !errors.Is(err, errFinished) && !errors.Is(err, errBackoff) {
 			r.Log.Warn("bắt đầu bản ghi", "session", id, "err", err)
 		}
 		return
@@ -185,6 +225,7 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 		return nil
 	}
 	x.flushing = true
+	x.inFlight = 0
 	n, part := len(x.events), x.parts
 	var buf bytes.Buffer
 	if part == 0 {
@@ -209,12 +250,15 @@ func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.flushing = false
+	inFlight := x.inFlight
+	x.inFlight = 0
 	if err != nil {
 		return fmt.Errorf("tải phần %d của bản ghi: %w", part, err)
 	}
 	x.parts = part + 1
-	// Sự kiện mới đến trong lúc tải nằm sau n sự kiện đã tải; phần cũ có thể đã bị bỏ do vượt giới hạn.
-	sent := min(n, len(x.events))
+	// Sự kiện mới đến trong lúc tải nằm sau phần đã tải. Sự kiện bị bỏ khỏi đầu hàng đợi trong lúc tải thuộc phần đã tải,
+	// nên chỉ còn n - inFlight sự kiện của phần đó trong hàng đợi (review PR #81: từng xóa nhầm sự kiện mới).
+	sent := min(max(0, n-inFlight), len(x.events))
 	for _, e := range x.events[:sent] {
 		x.size -= len(e)
 	}
@@ -275,21 +319,39 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	if row.FinishedAt != nil {
 		return nil
 	}
+	// Một lượt Finish cho mỗi phiên; từ lúc này đầu ra mới của phiên bị bỏ qua để không tải phần sau khi đã liệt kê.
 	r.mu.Lock()
+	r.init()
+	if r.finishing[id] {
+		r.mu.Unlock()
+		return nil
+	}
+	r.finishing[id] = true
+	r.closed[id] = r.now()
 	x, ok := r.recs[id]
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.finishing, id)
+		r.mu.Unlock()
+	}()
 	if !ok {
 		x = &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
 	}
-	for attempt := 0; ; attempt++ {
+	for attempt := 0; ; {
 		x.mu.Lock()
 		pending := len(x.events) > 0 || x.parts == 0
+		busy := x.flushing
 		x.mu.Unlock()
 		if !pending {
 			break
 		}
+		if busy { // lượt tải của Run đang chạy: chờ thay vì quay vòng
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
 		if err := r.flush(ctx, x, true); err != nil {
-			if attempt >= 2 {
+			if attempt++; attempt >= 3 {
 				return err
 			}
 			time.Sleep(time.Second)
@@ -298,6 +360,13 @@ func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
 	keys, err := r.Objects.List(ctx, "recordings/"+id.String()+"/")
 	if err != nil {
 		return fmt.Errorf("liệt kê phần của bản ghi: %w", err)
+	}
+	x.mu.Lock()
+	parts := x.parts
+	x.mu.Unlock()
+	if len(keys) < parts {
+		// Thiếu phần đã ghi nhận (lượt ghép khác đã xóa, kho lỗi): không ghi đè bản ghi bằng nội dung thiếu.
+		return fmt.Errorf("bản ghi có %d phần, kho chỉ còn %d", parts, len(keys))
 	}
 	// Ghép bằng luồng: phần được đọc lần lượt và ghi thẳng vào đối tượng mới, không nạp cả bản ghi vào bộ nhớ.
 	pr, pw := io.Pipe()

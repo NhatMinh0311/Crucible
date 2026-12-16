@@ -129,13 +129,18 @@ func run(log *slog.Logger) error {
 		// Tải phần đến hạn mỗi giây; dừng thì đẩy phần còn đệm (FR-003, FR-005).
 		wg.Go(func() { recorder.Run(bg) })
 		wg.Go(func() {
-			// Ghép bản ghi còn dở của lần chạy trước, rồi xóa bản ghi quá hạn mỗi giờ (FR-005, FR-010).
-			recorder.FinishPending(bg)
-			t := time.NewTicker(time.Hour)
+			// Ghép bản ghi còn dở (lần chạy trước, lần ghép lỗi vì kho tạm lỗi) mỗi 5 phút; xóa bản ghi quá hạn mỗi giờ
+			// (FR-005, FR-010).
+			t := time.NewTicker(5 * time.Minute)
 			defer t.Stop()
+			var lastExpire time.Time
 			for {
-				v := sessions.Settings(bg)
-				recorder.Expire(bg, v.RecordingExamRetentionDays, v.RecordingRetentionDays)
+				recorder.FinishPending(bg)
+				if time.Since(lastExpire) >= time.Hour {
+					v := sessions.Settings(bg)
+					recorder.Expire(bg, v.RecordingExamRetentionDays, v.RecordingRetentionDays)
+					lastExpire = time.Now()
+				}
 				select {
 				case <-bg.Done():
 					return

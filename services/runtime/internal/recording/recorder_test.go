@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -233,6 +234,93 @@ func TestRecorder(t *testing.T) {
 		r.Expire(ctx, 7, 15) // ADMIN giảm thời hạn thi: áp dụng cho bản ghi đã có
 		if _, _, err := r.Open(ctx, exam); err != store.ErrNotFound {
 			t.Errorf("đổi tham số không áp dụng cho bản ghi đã có: %v", err)
+		}
+	})
+
+	t.Run("FR-003 sự kiện mới không mất khi đệm vượt 4 MB trong lúc đang tải", func(t *testing.T) {
+		// Review PR #81: sự kiện bị bỏ khỏi đầu hàng đợi trong lúc tải từng làm flush xóa nhầm sự kiện mới.
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		for range 60 {
+			r.Output(id, bytes.Repeat([]byte("a"), 64<<10))
+		}
+		block := make(chan struct{})
+		objs.SetBlock(block)
+		done := make(chan struct{})
+		go func() { r.flushAll(ctx, true); close(done) }()
+		time.Sleep(100 * time.Millisecond) // lượt tải đang chờ
+		for i := range 10 {
+			r.Output(id, append(bytes.Repeat([]byte("b"), 64<<10), byte('0'+i)))
+		}
+		for i := range 5 {
+			r.Output(id, []byte("moi-"+string(rune('0'+i))))
+		}
+		objs.SetBlock(nil)
+		close(block)
+		<-done
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		cast := string(objs.Bytes(castKey(id)))
+		// Mọi sự kiện đến sau khi bắt đầu tải phải còn: 10 khối "b" (khối thứ i kết thúc bằng chữ số i) và 5 dòng "moi".
+		for i := range 10 {
+			if !strings.Contains(cast, "b"+string(rune('0'+i))+`"]`) {
+				t.Errorf("mất khối mới thứ %d", i)
+			}
+		}
+		for i := range 5 {
+			if !strings.Contains(cast, "moi-"+string(rune('0'+i))) {
+				t.Errorf("mất sự kiện mới thứ %d", i)
+			}
+		}
+	})
+
+	t.Run("FR-004 đầu ra sau khi ghép không tạo phần mồ côi, hai lượt Finish không ghi đè", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		r.Output(id, []byte("truoc"))
+		endSession(t, st, id, clk.now())
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Go(func() {
+				if err := r.Finish(ctx, id); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		r.Output(id, []byte("sau-khi-ghep")) // container chưa bị xóa vẫn in ra
+		r.flushAll(ctx, true)
+		if keys, _ := objs.List(ctx, "recordings/"+id.String()+"/"); len(keys) != 0 {
+			t.Errorf("phần mồ côi: %v", keys)
+		}
+		if cast := string(objs.Bytes(castKey(id))); !strings.Contains(cast, "truoc") || strings.Contains(cast, "sau-khi-ghep") {
+			t.Errorf("bản ghi: %q", cast)
+		}
+		var n int
+		_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM crucible_outbox WHERE subject = $1`, id.String()).Scan(&n)
+		if n != 1 {
+			t.Errorf("phát %d sự kiện recording.available", n)
+		}
+	})
+
+	t.Run("FR-005 Finish lỗi được ghép lại ở lượt FinishPending kế tiếp", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "EXAM")
+		r.Output(id, []byte("can-giu"))
+		endSession(t, st, id, clk.now())
+		objs.SetFail(true)
+		if err := r.Finish(ctx, id); err == nil {
+			t.Fatal("kho lỗi mà Finish không báo lỗi")
+		}
+		objs.SetFail(false)
+		r.FinishPending(ctx)
+		if cast := string(objs.Bytes(castKey(id))); !strings.Contains(cast, "can-giu") {
+			t.Errorf("bản ghi sau khi ghép lại: %q", cast)
 		}
 	})
 

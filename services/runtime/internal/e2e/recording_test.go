@@ -90,4 +90,32 @@ func TestRecording(t *testing.T) {
 	if gap := tTwo - tOne; gap < 1.9 || gap > 3.5 {
 		t.Errorf("nhịp thời gian giữa hai lệnh %.2f giây, mong đợi khoảng 2 giây", gap)
 	}
+
+	// US3.4: phiên recordInput = false được ghi đầu ra nhưng không có sự kiện đầu vào và không phát input-line.
+	owner2 := uuid.New()
+	code, created = e.create(owner2, "PRACTICE", environment(nil))
+	if code != http.StatusAccepted {
+		t.Fatal(code, created)
+	}
+	id2 := created["id"].(string)
+	e.waitPhase(id2, "READY")
+	_, tk2 := e.do(caller{sub: owner2.String()}, http.MethodPost, "/v1/sessions/"+id2+"/terminal-tickets", nil)
+	c2, _, err := websocket.Dial(context.Background(), tk2["url"].(string), &websocket.DialOptions{Subprotocols: []string{terminal.Subprotocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, c2, func(b string) bool { return strings.Contains(b, "root@") })
+	_ = c2.Write(context.Background(), websocket.MessageBinary, []byte("echo luyen-$((2+1))\r"))
+	readUntil(t, c2, func(b string) bool { return strings.Contains(b, "luyen-3") })
+	if code, b := e.do(service, http.MethodPost, "/v1/sessions/"+id2+"/terminate", map[string]any{"reason": "COMPLETED"}); code != http.StatusOK {
+		t.Fatal(code, b)
+	}
+	e.waitEvent("runtime.recording.available", id2)
+	var lines int
+	_ = e.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM crucible_outbox WHERE subject = $1 AND type = $2`,
+		id2, "runtime.terminal.input-line").Scan(&lines)
+	cast2 := string(e.objects.Bytes("recordings/" + id2 + ".cast"))
+	if lines != 0 || strings.Contains(cast2, `, "i", `) || strings.Contains(cast2, `,"i",`) || !strings.Contains(cast2, "luyen-3") {
+		t.Errorf("phiên không recordInput: %d input-line, bản ghi %q", lines, cast2)
+	}
 }

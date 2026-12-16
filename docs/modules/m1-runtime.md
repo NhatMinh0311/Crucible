@@ -418,6 +418,7 @@ Mọi tác vụ chạy trong `runtime-api`.
 | Chuyển tiếp outbox | 1 giây | CR-DOC-03 mục 5.2 |
 | Dọn vé, khóa lặp lại an toàn, outbox, inbox | 1 giờ | Xóa bản ghi quá hạn (outbox đã gửi và inbox sau 7 ngày) |
 | Tải phần bản ghi phiên | 1 giây | Tải phần đủ 64 KB hoặc 10 giây (mục 6) |
+| Ghép bản ghi phiên còn dở | 5 phút | Bản ghi của phiên đã kết thúc chưa ghép (lần ghép trước lỗi) |
 | Xóa bản ghi phiên quá hạn | 1 giờ | Theo `recording.*` (mục 6) |
 
 ## 11. Kiểm thử

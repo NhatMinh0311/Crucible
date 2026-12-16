@@ -99,6 +99,8 @@ type Memory struct {
 	mu   sync.Mutex
 	objs map[string][]byte
 	Fail bool
+	// Block, khi khác nil, làm Put chờ tới khi kênh đóng (kiểm thử tải chậm).
+	Block chan struct{}
 }
 
 var errMemoryDown = errors.New("kho đối tượng giả đang lỗi")
@@ -114,6 +116,12 @@ func (m *Memory) SetFail(v bool) {
 }
 
 func (m *Memory) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+	m.mu.Lock()
+	block := m.Block
+	m.mu.Unlock()
+	if block != nil {
+		<-block
+	}
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return err
@@ -164,6 +172,13 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 	}
 	delete(m.objs, key)
 	return nil
+}
+
+// SetBlock đặt kênh chặn Put.
+func (m *Memory) SetBlock(c chan struct{}) {
+	m.mu.Lock()
+	m.Block = c
+	m.mu.Unlock()
 }
 
 // Bytes trả nội dung đối tượng (kiểm thử).

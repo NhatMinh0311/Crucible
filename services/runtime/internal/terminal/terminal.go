@@ -503,6 +503,9 @@ func (h *Handler) recordInput(ctx context.Context, sess *store.Session, lines *r
 		h.Recorder.Input(sess.ID, data)
 	}
 	for _, l := range lines.Feed(data, time.Now().UTC()) {
+		if l.Text == "" {
+			continue // Enter trên dòng trống: không phải lệnh, không tốn hạn mức 5 sự kiện mỗi giây
+		}
 		if !h.limiter().Allow(sess.ID.String(), l.EnteredAt) {
 			h.Log.Warn("bỏ sự kiện dòng lệnh vượt 5 mỗi giây", "session", sess.ID)
 			continue
