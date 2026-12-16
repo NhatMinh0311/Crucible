@@ -146,7 +146,12 @@ func (h *Handler) enqueue(id uuid.UUID, f func(), last bool) {
 	select {
 	case ch <- f:
 	default:
-		h.Log.Warn("bỏ khung trạng thái vì hàng đợi gửi đầy", "session", id)
+		if last {
+			// Khung closing và đóng kết nối không được bỏ: closeShell dựa vào CloseSession để đóng kết nối.
+			go f()
+		} else {
+			h.Log.Warn("bỏ khung trạng thái vì hàng đợi gửi đầy", "session", id)
+		}
 	}
 	if last {
 		close(ch)
@@ -389,7 +394,7 @@ func (h *Handler) serveInteractive(ctx context.Context, sess *store.Session, c *
 	}
 	if err := open(); err != nil {
 		h.Log.Warn("mở shell", "session", id, "err", err)
-		_ = c.Close(CloseNoSession, "cannot open shell")
+		h.closeShell(id, c, "cannot open shell")
 		return
 	}
 	defer func() {

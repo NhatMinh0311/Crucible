@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -318,5 +319,67 @@ func TestNotifyOrder(t *testing.T) {
 			t.Fatalf("khung thứ %d mang số %d", want, m.I)
 		}
 		want++
+	}
+}
+
+// Người xem không đọc (mạng treo) không làm đứng đầu ra của học viên: phần phát lại ghi có thời hạn (review PR #74).
+func TestSlowViewerDoesNotStallStudent(t *testing.T) {
+	e := newEnv(t)
+	// Bộ đệm TCP nhỏ ở cả hai phía để phần phát lại 64 KiB không vừa bộ đệm khi người xem không đọc.
+	e.srv.Close()
+	e.srv = httptest.NewUnstartedServer(e.srv.Config.Handler)
+	e.srv.Config.ConnState = func(c net.Conn, st http.ConnState) {
+		if tc, ok := c.(*net.TCPConn); ok && st == http.StateNew {
+			_ = tc.SetWriteBuffer(2048)
+		}
+	}
+	e.srv.Start()
+	t.Cleanup(e.srv.Close)
+	ic := e.dial("interactive")
+	echo := make(chan []byte, 64)
+	go func() {
+		for {
+			_, b, err := ic.Read(context.Background())
+			if err != nil {
+				return
+			}
+			echo <- b
+		}
+	}()
+	eventually(t, "shell chưa mở", func() bool { return e.drv.count() == 1 })
+	sh := e.drv.last()
+	if _, err := sh.out.Write(bytes.Repeat([]byte("x"), 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	for got := 0; got < 64<<10; got += len(<-echo) {
+	}
+	dialer := &net.Dialer{}
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
+		c, err := dialer.DialContext(ctx, n, a)
+		if tc, ok := c.(*net.TCPConn); ok {
+			_ = tc.SetReadBuffer(2048)
+		}
+		return c, err
+	}}}
+	v, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(e.srv.URL, "http")+"/?mode=view",
+		&websocket.DialOptions{HTTPClient: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.CloseNow() // người xem không bao giờ đọc
+	time.Sleep(100 * time.Millisecond)
+	for i := range 5 {
+		start := time.Now()
+		if _, err := sh.out.Write([]byte{'a' + byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-echo:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("đầu ra thứ %d của học viên không tới sau 5 giây", i)
+		}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("đầu ra thứ %d trễ %v", i, d)
+		}
 	}
 }
