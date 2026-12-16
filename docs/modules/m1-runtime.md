@@ -86,8 +86,9 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 |---|---|
 | Container, mạng mang nhãn của Crucible nhưng không thuộc phiên chưa kết thúc | Xóa (BR-M1.12) |
 | Phiên ở `READY`, `EXPIRING` mà container không còn | Phiên chuyển `TERMINATED` (BR-M1.12) |
-| Phiên ở `PROVISIONING` khi `runtime-api` khởi động lại | Xóa container dở dang, dựng lại từ đầu trong thời hạn `PROVISION_TIMEOUT` |
-| Container của phiên đã dừng | Xử lý theo BR-M1.17 |
+| Phiên ở `PROVISIONING` khi `runtime-api` khởi động lại | Phiên chuyển `FAILED` với lý do `PROVISION_FAILED`; container dở dang bị xóa như tài nguyên mồ côi (mục 5.2) |
+| Container của phiên đã dừng | Xử lý theo BR-M1.17, kể cả container dừng trong lúc `runtime-api` không chạy |
+| Bộ chuyển tiếp, mạng riêng của phiên không còn container phiên | Xóa (BR-M1.12) |
 
 ## 4. Quy tắc nghiệp vụ
 
