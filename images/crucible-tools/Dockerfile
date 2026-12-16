@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1.10
-# Bộ công cụ chỉ đọc cho lệnh kiểm tra, gắn vào môi trường tại /opt/crucible/bin (ADR-0011, CR-DOC-03 mục 7).
+# Bộ công cụ chỉ đọc cho lệnh kiểm tra, gắn vào môi trường (ADR-0011, CR-DOC-03 mục 7).
 # Mọi chương trình liên kết tĩnh để chạy được trên image bài lab bất kỳ. Phiên bản và mã băm được ghim.
+# Lệnh của BusyBox là liên kết cứng, không phải liên kết mềm tuyệt đối tới /opt/crucible/bin/busybox: liên kết mềm được
+# phân giải theo đường dẫn trong môi trường, nên học viên đổi tên /opt/crucible rồi đặt busybox giả là chiếm được mọi lệnh
+# kể cả khi bộ công cụ được gắn ở điểm khác (T6). Từ 1.2.0 runtime-api gắn bộ công cụ tại /.crucible-bin.
 
 ARG BUSYBOX_IMAGE=busybox:1.37.0-musl@sha256:5cec3fc171c87218698e85a52af7087de727372aae264a787b8112901a5b0092
 ARG JQ_VERSION=1.8.2
@@ -32,7 +35,7 @@ RUN CGO_ENABLED=0 GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /o
 FROM fetch-${TARGETARCH} AS assemble
 RUN mkdir -p /opt/crucible/bin \
  && cp /bin/busybox /opt/crucible/bin/busybox \
- && /opt/crucible/bin/busybox --install -s /opt/crucible/bin \
+ && /opt/crucible/bin/busybox --install /opt/crucible/bin \
  && tar -xJf /fetch/curl.tar.xz -C /fetch \
  && install -m 0755 /fetch/curl /opt/crucible/bin/curl \
  && install -m 0755 /fetch/jq /opt/crucible/bin/jq
