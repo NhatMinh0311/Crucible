@@ -18,6 +18,7 @@ func (s *Service) Run(ctx context.Context) error {
 	if err := s.Reconcile(ctx); err != nil {
 		return err
 	}
+	s.readyOne.Do(func() { close(s.ready) })
 	exits := s.drv.Watch(ctx)
 	s.RefreshMemory(ctx)
 	s.RunQueue(ctx)

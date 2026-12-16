@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"math/big"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
@@ -14,15 +15,21 @@ import (
 // maxBody giới hạn kích thước yêu cầu; đặc tả môi trường tối đa 256 KiB (RenderedEnvironment).
 const maxBody = 1 << 20
 
-// normalizeJSON giới hạn kích thước thân yêu cầu và viết lại số nguyên ở dạng thập phân (10.0, 1e1) thành 10. JSON
-// Schema coi các giá trị này là số nguyên nhưng encoding/json của Go không đọc được vào kiểu int.
+// normalizeJSON giới hạn kích thước mọi thân yêu cầu và viết lại số nguyên ở dạng thập phân (10.0, 1e1) thành 10. JSON
+// Schema coi các giá trị này là số nguyên nhưng encoding/json của Go không đọc được vào kiểu int. Giới hạn áp cho mọi
+// Content-Type: bộ kiểm tra yêu cầu đọc hết thân trước khi xét Content-Type.
 func normalizeJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body == nil || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		if r.Body == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		raw, err := io.ReadAll(r.Body)
 		if err != nil {
 			problem.Write(w, problem.Validation("thân yêu cầu vượt 1 MiB hoặc không đọc được"))
 			return
@@ -59,16 +66,18 @@ func integralNumbers(v *any) bool {
 			}
 		}
 	case json.Number:
+		// Chỉ viết lại số trong khoảng số nguyên chính xác của float64. Không dùng số học độ chính xác tùy ý: số như
+		// 1e6000000 làm treo CPU và cạn bộ nhớ (review M1, API-N1). Số ngoài khoảng giữ nguyên, bộ kiểm tra yêu cầu
+		// báo lỗi theo lược đồ.
 		s := string(t)
-		if !strings.ContainsAny(s, ".eE") {
+		if !strings.ContainsAny(s, ".eE") || len(s) > 32 {
 			return false
 		}
-		f, ok := new(big.Float).SetString(s)
-		if !ok || !f.IsInt() {
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
 			return false
 		}
-		i, _ := f.Int(nil)
-		*v = json.Number(i.String())
+		*v = json.Number(strconv.FormatInt(int64(f), 10))
 		return true
 	}
 	return changed

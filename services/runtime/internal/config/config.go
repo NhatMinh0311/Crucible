@@ -48,7 +48,7 @@ func Load() (Config, error) {
 		OIDCJWKSURL: env("OIDC_JWKS_URL", strings.TrimSuffix(env("OIDC_ISSUER", "http://localhost:8180/realms/crucible"), "/")+
 			"/protocol/openid-connect/certs"),
 		TerminalPublicURL: env("TERMINAL_PUBLIC_URL", "ws://localhost:8081/v1/terminal"),
-		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.1.0"),
+		ToolsImage:        env("TOOLS_IMAGE", "ghcr.io/crucible-project/crucible/tools:1.2.0"),
 		SessionRuntime:    env("SESSION_RUNTIME", "runc"),
 		MirrorContainer:   env("MIRROR_CONTAINER", ""),
 		MirrorNetwork:     env("MIRROR_NETWORK", "crucible-mirror-net"),

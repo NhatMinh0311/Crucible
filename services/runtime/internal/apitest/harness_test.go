@@ -85,6 +85,12 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 	bg, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { _ = svc.Run(bg); close(done) }()
+	// Chờ đối soát khởi động xong: kiểm thử gọi RunQueue trực tiếp, phiên được cấp trước đó bị đối soát chuyển FAILED.
+	select {
+	case <-svc.Ready():
+	case <-done:
+		t.Fatal("vòng Run dừng trước khi đối soát xong")
+	}
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
