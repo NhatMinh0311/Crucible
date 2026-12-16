@@ -37,8 +37,8 @@ func TestMain(m *testing.M) {
 
 // Image phải được build trước theo images/README.md.
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.2.0"
+	labImage   = "ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0"
+	toolsImage = "ghcr.io/nhatminh0311/crucible/tools:1.2.0"
 )
 
 // sessionRuntime là runtime của container phiên trong kiểm thử: runc (mặc định) hoặc runsc khi máy có gVisor.
@@ -59,7 +59,9 @@ func newDriverWith(t *testing.T, opts docker.Options) *docker.Driver {
 	if os.Getenv("SKIP_DOCKER_TESTS") != "" {
 		t.Skip("SKIP_DOCKER_TESTS được đặt")
 	}
-	opts.ToolsImage = toolsImage
+	if opts.ToolsImage == "" {
+		opts.ToolsImage = toolsImage
+	}
 	if opts.Runtime == "" {
 		opts.Runtime = sessionRuntime()
 	}
@@ -176,11 +178,17 @@ done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
 		}
 		time.Sleep(500 * time.Millisecond)
 		res := check(t, d, h, `sleep 2; test -f /khong-co`)
-		// Dừng vòng tấn công trước khi sang ca khác; lệnh dừng chạy bằng exec không có ống chung với vòng lặp.
-		stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
-			Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
-		if err != nil || stop.TimedOut {
-			t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+		// Dừng vòng tấn công trước khi sang ca khác. Vòng tấn công cũng chèn vào ống stdin của chính lệnh dừng (script đi
+		// qua stdin, bị chèn thì sai mã băm, thoát 125, không chạy), nên gửi lại tới khi lệnh dừng chạy xong với mã 0.
+		for i := 0; ; i++ {
+			stop, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 30 * time.Second,
+				Script: `touch /tmp/dung-tan-cong; while [ ! -e /tmp/da-dung ]; do sleep 0.2; done`})
+			if err == nil && !stop.TimedOut && stop.ExitCode == 0 {
+				break
+			}
+			if i == 20 {
+				t.Fatalf("không dừng được vòng tấn công: %+v %v", stop, err)
+			}
 		}
 		if res.ExitCode == 0 {
 			t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
@@ -190,12 +198,14 @@ done; touch /tmp/da-dung) >/dev/null 2>&1 &`}); err != nil {
 	t.Run("T7 nội dung lệnh kiểm tra không lộ qua /proc/<pid>/cmdline", func(t *testing.T) {
 		// Tiến trình nền của học viên đọc dòng lệnh của mọi tiến trình trong lúc lệnh kiểm tra chạy.
 		if _, err := d.Exec(context.Background(), h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 10 * time.Second,
-			Script: `(i=0; while [ $i -lt 200 ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; i=$((i+1)); sleep 0.01; done > /tmp/nghe-len.txt) >/dev/null 2>&1 &`}); err != nil {
+			Script: `rm -f /tmp/dung-nghe /tmp/nghe-xong; (while [ ! -e /tmp/dung-nghe ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' '; sleep 0.01; done > /tmp/nghe-len.txt; touch /tmp/nghe-xong) >/dev/null 2>&1 &`}); err != nil {
 			t.Fatal(err)
 		}
 		check(t, d, h, `sleep 1; [ "$(cat /etc/hostname)" = GIA-TRI-BI-MAT-42 ]; true`)
-		time.Sleep(2 * time.Second)
-		res := check(t, d, h, `wc -c < /tmp/nghe-len.txt; grep -c GIA-TRI-BI-MAT-42 /tmp/nghe-len.txt`)
+		// Dừng vòng nghe lén trước khi đếm, và dựng mẫu bằng printf (lệnh dựng sẵn của sh) để chuỗi cần tìm không nằm
+		// trong tham số dòng lệnh của grep: CI chậm thì vòng nghe lén còn chạy và đọc được chính tham số đó.
+		res := check(t, d, h, `touch /tmp/dung-nghe; while [ ! -e /tmp/nghe-xong ]; do sleep 0.1; done
+printf 'GIA-TRI-BI-%s\n' MAT-42 > /tmp/mau; wc -c < /tmp/nghe-len.txt; grep -c -f /tmp/mau /tmp/nghe-len.txt`)
 		if lines := strings.Fields(res.Stdout); len(lines) != 2 || lines[0] == "0" || lines[1] != "0" {
 			t.Fatalf("tiến trình nghe lén phải chạy và không thấy nội dung lệnh kiểm tra: %q", res.Stdout)
 		}
@@ -499,6 +509,86 @@ func TestToolsMountCannotBeRenamed(t *testing.T) {
 	}
 	if res := check(t, d, h, `test -f /khong-co`); res.ExitCode == 0 {
 		t.Fatalf("kết quả kiểm tra bị làm giả: %+v", res)
+	}
+}
+
+// DRV-N3: ghi tệp của bài lab không đổi quyền của thư mục cha đã có (/tmp phải giữ 1777, /root giữ 700).
+func TestFilesKeepParentModes(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, func(s *driver.Spec) {
+		s.Files = []driver.File{
+			{Path: "/tmp/goi-y.txt", Content: "a", Mode: 0o644},
+			{Path: "/root/a/b/c.txt", Content: "b", Mode: 0o600},
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := check(t, d, h, `stat -c '%a %n' /tmp /root /root/a/b /root/a/b/c.txt`)
+	want := "1777 /tmp\n700 /root\n755 /root/a/b\n600 /root/a/b/c.txt\n"
+	if res.Stdout != want {
+		t.Fatalf("quyền sau khi ghi tệp:\n%s\nmong đợi:\n%s", res.Stdout, want)
+	}
+}
+
+// DRV-N4: volume bộ công cụ dở dang (lần chép trước bị hủy) được chép lại, không dùng mãi với bộ công cụ thiếu. Dùng
+// image dẫn xuất riêng để volume của kiểm thử không trùng volume dùng chung của các kiểm thử khác.
+func TestToolsVolumeRepaired(t *testing.T) {
+	tag := "crucible-test/tools-n4:" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	build := exec.Command("docker", "build", "-q", "-t", tag, "-")
+	build.Stdin = strings.NewReader("FROM " + toolsImage + "\nLABEL crucible.test=" + tag + "\n")
+	out, err := build.CombinedOutput()
+	if err != nil {
+		t.Skipf("không build được image thử: %v %s", err, out)
+	}
+	id := strings.TrimPrefix(strings.TrimSpace(string(out)), "sha256:")
+	volume := "crucible-tools-" + id[:12]
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "volume", "rm", "-f", volume).Run()
+		_ = exec.Command("docker", "rmi", "-f", tag).Run()
+	})
+	// Volume đã có nhưng chỉ có một phần nội dung, không có tệp đánh dấu.
+	if out, err := exec.Command("docker", "volume", "create", volume).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if out, err := exec.Command("docker", "run", "--rm", "-v", volume+":/out", tag, "/opt/crucible/bin/touch", "/out/do-dang").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	d := newDriverWith(t, docker.Options{ToolsImage: tag})
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := check(t, d, h, `test -x /.crucible-bin/sh && test -x /.crucible-bin/curl && test ! -e /.crucible-bin/do-dang && echo du`)
+	if res.Stdout != "du\n" {
+		t.Fatalf("bộ công cụ sau khi chép lại: %+v", res)
+	}
+}
+
+// DRV-N5: đóng kết nối terminal dừng shell trong môi trường; trước đây mỗi lần kết nối lại để lại script, sh, bash.
+func TestTerminalShellStopsOnClose(t *testing.T) {
+	d := newDriver(t)
+	h, err := provision(t, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() string {
+		return strings.TrimSpace(check(t, d, h, `ps -o args | grep -c '^[b]ash -l'`).Stdout)
+	}
+	for range 3 {
+		st, err := d.Attach(context.Background(), h, 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		_ = st.Close()
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for count() != "0" {
+		if time.Now().After(deadline) {
+			t.Fatalf("còn %s shell sau khi đóng kết nối", count())
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 

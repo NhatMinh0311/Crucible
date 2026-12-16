@@ -117,6 +117,14 @@ func ListOpenReservations(ctx context.Context, q Querier, t time.Time) ([]*Reser
 	return out, rows.Err()
 }
 
+// HasOpenReservations cho biết tài khoản gốc rootRef còn đặt trước chưa hủy, chưa kết thúc tại t.
+func HasOpenReservations(ctx context.Context, q Querier, rootRef string, t time.Time) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE root_ref = $1 AND cancelled_at IS NULL
+		AND LEAST(ends_at, COALESCE(closed_at, ends_at)) > $2)`, rootRef, t).Scan(&ok)
+	return ok, err
+}
+
 // SlotsInUse đếm phiên chưa kết thúc đang dùng chỗ của đặt trước ref.
 func SlotsInUse(ctx context.Context, q Querier, ref string) (int, error) {
 	var n int

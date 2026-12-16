@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.8 |
+| Phiên bản | 1.10 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -51,7 +51,7 @@ cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DO
 | Lệnh | Theo image (`tini -- sleep infinity`); PID 1 là tiến trình khởi tạo do M1 chèn (`Init`, BR-M1.31); terminal và lệnh kiểm tra đều đi qua exec |
 | Giới hạn | `Memory` bằng `MemorySwap` = bộ nhớ của mức tài nguyên + `SANDBOX_OVERHEAD_MEMORY` (giới hạn áp dụng cho cả sandbox gVisor, CR-DOC-04 mục 10); `NanoCPUs` theo mức tài nguyên; `PidsLimit` 512; lớp ghi của hệ thống tệp gốc tối đa 1 GiB do cấu hình runtime `runsc` của máy phiên (CR-DOC-04 mục 3.4) |
 | Bảo mật | Bộ capability mặc định của Docker, `CapAdd` theo BR-M1.26; `no-new-privileges`; không gắn socket Docker, không gắn thư mục của máy |
-| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo một lần từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6) |
+| Bộ công cụ kiểm tra | Volume `crucible-tools-<phiên bản>` tạo từ image `crucible-tools`, gắn chỉ đọc tại `/.crucible-bin` (ADR-0011, CR-DOC-05 T6). Volume chỉ được dùng khi có tệp đánh dấu chép xong; thiếu thì xóa nội dung và chép lại dưới khóa `flock` |
 | Mạng | `none`, hoặc mạng riêng của phiên với `network: mirror` (mục 3.2) |
 | Khởi động lại | Không (`RestartPolicy: no`): vượt giới hạn bộ nhớ hoặc số tiến trình làm dừng cả sandbox; nếu khởi động lại, container thành môi trường mới trống trong khi phiên vẫn tiếp tục (BR-M1.17) |
 | Tên máy | `lab` |
@@ -113,7 +113,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.18 | Tổng `weekly_minutes` của các tài khoản con không vượt `weekly_minutes` của tài khoản cha; phần chưa chia dùng cho phiên tính trực tiếp vào tài khoản cha. Kiểm tra trong transaction có khóa dòng tài khoản cha | AC-R2.6 |
 | BR-M1.19 | Phiên `PRACTICE` bị từ chối khi tổng phiên chưa kết thúc (kể cả `PENDING`) của tài khoản cha và mọi tài khoản con đạt `max_concurrent_sessions` của tài khoản cha | AC-R2.6 |
 | BR-M1.20 | Chỗ × giờ của đặt trước = `slots` × thời lượng tính theo giờ, làm tròn lên theo nửa giờ; tính vào tháng dương lịch (giờ Việt Nam) chứa `startsAt` của tài khoản gốc. Tổng trong tháng không vượt `monthly_reservation_slot_hours`. Hủy trước `startsAt` hoàn lại; kết thúc sớm do kỳ thi đóng không hoàn lại | AC-R2.7 |
-| BR-M1.21 | Scope `runtime.quota.write` chỉ ghi tài khoản có `parent_ref` và không đang có tài khoản con; tài khoản không có cha chỉ vai trò `ADMIN` ghi. Tài khoản cha phải là tài khoản gốc (hai cấp). Tài khoản cha chưa tồn tại, và tài khoản của phiên hoặc đặt trước chưa tồn tại, được tạo thành tài khoản gốc với giá trị `quota.default*` hiện hành | AC-R2.8 |
+| BR-M1.21 | Scope `runtime.quota.write` chỉ ghi tài khoản có `parent_ref` và không đang có tài khoản con; tài khoản không có cha chỉ vai trò `ADMIN` ghi, trừ tài khoản lớp `class:` do `runtime-api` tự tạo khi phiên hoặc đặt trước dùng tài khoản chưa có và chưa có đặt trước còn mở (M3 nhận nó làm tài khoản con của lớp). Tài khoản cha phải là tài khoản gốc (hai cấp). Tài khoản cha chưa tồn tại, và tài khoản của phiên hoặc đặt trước chưa tồn tại, được tạo thành tài khoản gốc với giá trị `quota.default*` hiện hành | AC-R2.8 |
 | BR-M1.22 | Phiên `PRACTICE`, `EXAM` có CPU dùng trung bình trong `cpuAbuse.windowMinutes` từ `cpuAbuse.ratio` lần giới hạn CPU trở lên bị coi là dùng CPU bất thường. Không áp dụng cho phiên `LAB_CI` và phiên có `environment.cpuIntensive` | AC-R5.1, AC-R5.4 |
 | BR-M1.23 | Phiên `PRACTICE` dùng CPU bất thường nhận khung `warning` mã `CPU_ABUSE` với `terminateAt` = thời điểm phát hiện + `cpuAbuse.graceMinutes` và sự kiện `resource-alert` (`WARNED`). Tới `terminateAt`, nếu CPU trung bình trong `cpuAbuse.graceMinutes` vừa qua vẫn từ ngưỡng trở lên, phiên chuyển `TERMINATED` với lý do `RESOURCE_ABUSE`; nếu không, cảnh báo được gỡ và lần phát hiện ghi `WARNED` | AC-R5.1 |
 | BR-M1.24 | Phiên `EXAM` dùng CPU bất thường không bị kết thúc; phát `runtime.session.resource-alert` (`REPORTED`), tối đa một lần mỗi 10 phút cho một phiên | AC-R5.2, AC-L2.10 |
@@ -236,6 +236,7 @@ Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được x�
 |---|---|
 | Kết nối | `runtime-api` tiêu thụ vé (`UPDATE ... SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING ...`), mở exec có TTY chạy `script -qc "bash -l" /dev/null` (image không có `script` thì `bash -l`, không có `bash` thì `sh -l`) tới container phiên qua Docker Engine API: PTY của exec dưới gVisor không có tên `/dev/pts/N`, `script` tạo PTY bên trong sandbox để `tty`, `gpg`, `screen` hoạt động (S1) |
 | Một kết nối tương tác | Giữ trong bộ nhớ theo mã phiên (một bản `runtime-api`); kết nối mới đóng kết nối cũ với mã 4009 (BR-M1.14) |
+| Đóng kết nối | Kết nối tương tác đóng (tải lại trang, mất mạng, bị thay bằng kết nối mới) thì shell của kết nối đó bị dừng, chương trình chạy ở tiền cảnh nhận SIGHUP như khi ngắt SSH; tiến trình đã chạy nền (`nohup`, dịch vụ) không bị ảnh hưởng. Shell ghi PID vào `/run/crucible/term-<mã>` để M1 dừng đúng shell |
 | Xem trực tiếp | Đầu ra của kết nối tương tác được phát cho các kết nối xem trong cùng tiến trình. Khi mới kết nối, người xem nhận 64 KB đầu ra gần nhất. Không dùng `tmux` trong môi trường vì học viên có thể thoát hoặc dừng tiến trình đó |
 | Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối |
 | Ghi phiên | Đầu ra (và đầu vào với phiên `recordInput`) ghi theo asciicast v2; đệm 64 KB hoặc 10 giây rồi tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự>.part`; khi phiên kết thúc, ghép thành `recordings/<sessionId>.cast` và phát `runtime.recording.available` |
@@ -437,7 +438,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `DOCKER_HOST` | Docker Engine của máy phiên; môi trường chuẩn dùng `ssh://crucible@cr-lab`. Moby client không hỗ trợ `ssh://`; với lược đồ này `runtime-api` tự kết nối bằng `ssh -T -- <đích> docker system dial-stdio` (S1) | Socket cục bộ |
 | `SESSION_RUNTIME` | Runtime của container phiên (BR-M1.15) | `runc` (môi trường chuẩn: `runsc`) |
 | `LAB_RESERVED_MEMORY` | Bộ nhớ của máy phiên không dùng cho phiên (mục 5.1) | `2GiB` |
-| `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `64MiB`) |
+| `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `80MiB`, thử nghiệm S5) |
 | `LAB_LOST_AFTER` | Thời gian Docker Engine không phản hồi trước khi coi máy phiên mất kết nối (BR-M1.11); cộng chu kỳ theo dõi 10 giây không vượt 60 giây của AC-R4.1 | `45s` |
 | `MIRROR_CONTAINER` | Tên container máy chủ gói nội bộ trên máy phiên; rỗng thì phiên `mirror` dùng mạng `bridge` (máy phát triển) | Rỗng (môi trường chuẩn: `crucible-mirror`) |
 | `MIRROR_NETWORK` | Mạng `internal` chứa máy chủ gói, nơi bộ chuyển tiếp của từng phiên nối vào (mục 3.2) | `crucible-mirror-net` |
@@ -449,8 +450,8 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `SETUP_TIMEOUT` | Thời hạn setup | `60s` |
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
-| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/crucible-project/crucible-labs/` |
-| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/crucible-project/crucible/tools:1.2.0` |
+| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/nhatminh0311/crucible-labs/` |
+| `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` |
 | `PORT` | Cổng HTTP | `8081` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |
 | `TERMINAL_PUBLIC_URL` | Địa chỉ WebSocket trả trong vé terminal | `ws://localhost:8081/v1/terminal` |
@@ -469,3 +470,5 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc exec tự canh thời hạn thay cho `timeout` của BusyBox và dọn nhóm tiến trình của `CHECK`; lệnh shell khi image thiếu `script`, `bash` |
 | 1.7 | 12/12/2026 | Hiện thực hàng đợi, hạn mức, đặt trước (#19, #21): BR-M1.6 cấp phiên xét đặt trước trong thời gian dự kiến của phiên; BR-M1.19 tính cả phiên chờ; BR-M1.21 tài khoản chưa có được tạo với giá trị mặc định, hai cấp; mục 5.1 chi phí chỗ gồm bộ chuyển tiếp, khóa advisory; mục 5.2 phiên chờ chặn phiên thấp ưu tiên hơn; mục 8 đếm số lần thử lại |
 | 1.8 | 16/12/2026 | Review toàn bộ M1: bộ công cụ gắn tại `/.crucible-bin` (bộ công cụ 1.2.0, liên kết cứng), script của exec đi qua stdin; BR-M1.21 tài khoản gốc đã có chỉ ADMIN ghi |
+| 1.9 | 16/12/2026 | Mục 12: `SANDBOX_OVERHEAD_MEMORY` 80 MiB trên môi trường chuẩn theo thử nghiệm S5; image chuyển sang `ghcr.io/nhatminh0311` |
+| 1.10 | 16/12/2026 | Sửa theo review toàn bộ M1: mục 3.1 tệp đánh dấu của volume bộ công cụ, mục 6 đóng kết nối terminal dừng shell; BR-M1.21: `runtime.quota.write` nhận tài khoản lớp tự tạo làm tài khoản con; tạo đặt trước khóa tài khoản trước tài khoản gốc; kiểm tra giờ máy của tài khoản gốc theo phần trần chưa chia (BR-M1.18) |

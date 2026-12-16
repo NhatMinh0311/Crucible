@@ -1,0 +1,25 @@
+# Lối vào duy nhất của hệ thống (CR-DOC-04 mục 3.3; spec 008 FR-005).
+# Chứng chỉ do CA nội bộ của Caddy cấp; chứng chỉ gốc được deploy.sh chép ra /opt/crucible/caddy-root.crt để nhập vào
+# trình duyệt.
+{$CRUCIBLE_DOMAIN} {
+	tls internal
+	encode zstd gzip
+
+	@auth path /auth /auth/*
+	handle @auth {
+		reverse_proxy keycloak:8080
+	}
+	# Bỏ tiền tố /api/<module>; gồm WebSocket terminal /api/runtime/v1/terminal (CR-DOC-03 mục 6).
+	handle_path /api/runtime/* {
+		reverse_proxy runtime-api:8081
+	}
+	handle_path /api/content/* {
+		reverse_proxy content-service:8082
+	}
+	handle_path /api/learning/* {
+		reverse_proxy learning-service:8083
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}

@@ -2,16 +2,20 @@
 
 | Thư mục | Image | Nội dung |
 |---|---|---|
-| `crucible-tools/` | `ghcr.io/crucible-project/crucible/tools:1.2.0` | BusyBox, curl, jq liên kết tĩnh trong `/opt/crucible/bin`; gắn chỉ đọc vào môi trường cho lệnh kiểm tra (ADR-0011). Từ 1.1.0 có thêm `crucible-relay` (mã nguồn tại `relay/`) cho bộ chuyển tiếp của phiên `mirror` |
-| `crucible-mirror/` | `ghcr.io/crucible-project/crucible/mirror:1.0.0` | Máy chủ gói nội bộ (apt-cacher-ng) cho phiên `network: mirror`: chỉ phục vụ kho Ubuntu, Debian khai báo trong `acng.conf`, từ chối địa chỉ khác và `CONNECT` (CR-MOD-M1 mục 3.2; CR-DOC-05 I11) |
-| `lab-ubuntu-nginx/` | `ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0` | Image nền bài lab: Ubuntu 24.04, nginx, BusyBox, công cụ quản trị; PID 1 là `tini` chạy `sleep infinity` |
+| `crucible-tools/` | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` | BusyBox, curl, jq liên kết tĩnh trong `/opt/crucible/bin`; gắn chỉ đọc vào môi trường cho lệnh kiểm tra (ADR-0011). Từ 1.1.0 có thêm `crucible-relay` (mã nguồn tại `relay/`) cho bộ chuyển tiếp của phiên `mirror` |
+| `crucible-mirror/` | `ghcr.io/nhatminh0311/crucible/mirror:1.0.0` | Máy chủ gói nội bộ (apt-cacher-ng) cho phiên `network: mirror`: chỉ phục vụ kho Ubuntu, Debian khai báo trong `acng.conf`, từ chối địa chỉ khác và `CONNECT` (CR-MOD-M1 mục 3.2; CR-DOC-05 I11) |
+| `lab-ubuntu-nginx/` | `ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0` | Image nền bài lab: Ubuntu 24.04, nginx, BusyBox, công cụ quản trị; PID 1 là `tini` chạy `sleep infinity` |
+
+Phiên bản của mỗi image nằm trong tệp `VERSION` của thư mục. Khi merge vào `main`, workflow `images.yml` build, quét và
+đẩy image lên GHCR nếu tag chưa có; tag đã đẩy không bị ghi đè, đổi nội dung image thì tăng `VERSION` cùng các giá trị
+mặc định tham chiếu tới nó (`TOOLS_IMAGE`, ví dụ trong `contracts/lab-spec/examples/`).
 
 Build trên máy phát triển (`runtime-api` dùng đúng các tên này):
 
 ```bash
-docker build -t ghcr.io/crucible-project/crucible/tools:1.2.0 images/crucible-tools
-docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
-docker build -t ghcr.io/crucible-project/crucible/mirror:1.0.0 images/crucible-mirror
+docker build -t ghcr.io/nhatminh0311/crucible/tools:1.2.0 images/crucible-tools
+docker build -t ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
+docker build -t ghcr.io/nhatminh0311/crucible/mirror:1.0.0 images/crucible-mirror
 ```
 
 Trên máy phiên, máy chủ gói chạy thường trực trong gVisor, nối mạng `bridge` để tải gói từ kho gốc và mạng `internal`
@@ -22,7 +26,7 @@ mạng trước khi khởi động và gắn resolver của máy. Cho tới khi 
 ```bash
 docker network create --internal --label crucible.dev/component=mirror crucible-mirror-net
 docker create --name crucible-mirror --runtime runsc --restart unless-stopped --label crucible.dev/component=mirror \
-  --network bridge -v /run/systemd/resolve/resolv.conf:/etc/resolv.conf:ro ghcr.io/crucible-project/crucible/mirror:1.0.0
+  --network bridge -v /run/systemd/resolve/resolv.conf:/etc/resolv.conf:ro ghcr.io/nhatminh0311/crucible/mirror:1.0.0
 docker network connect crucible-mirror-net crucible-mirror
 docker start crucible-mirror
 ```

@@ -46,8 +46,8 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.2.0"
+	labImage   = "ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0"
+	toolsImage = "ghcr.io/nhatminh0311/crucible/tools:1.2.0"
 	m2         = "service-account-content-service"
 )
 
@@ -110,7 +110,7 @@ func setup(t *testing.T) *env {
 	clk := &clock{}
 	sessions := session.New(st, drv, slog.Default(), session.Options{
 		SetupTimeout: 20 * time.Second, ProvisionTimeout: 2 * time.Minute, EventsSource: "/crucible/runtime-api",
-		ImagePrefixes: []string{"ghcr.io/crucible-project/crucible-labs/"},
+		ImagePrefixes: []string{"ghcr.io/nhatminh0311/crucible-labs/"},
 		Now:           clk.now,
 	})
 	term := &terminal.Handler{Store: st, Sessions: sessions, Driver: drv, Events: events.Writer{Source: "/crucible/runtime-api"},

@@ -1,0 +1,10 @@
+# Ngữ cảnh build ở gốc kho mã (services/content, services/learning, web): bỏ phần không cần để build nhanh và không
+# đưa tệp cục bộ vào image.
+.git
+**/node_modules
+**/build
+**/.gradle
+**/dist
+**/.env
+**/.env.local
+web/src/shell/api/generated
