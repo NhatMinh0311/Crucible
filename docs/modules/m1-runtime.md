@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.10 |
+| Phiên bản | 1.11 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -481,3 +481,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.8 | 16/12/2026 | Review toàn bộ M1: bộ công cụ gắn tại `/.crucible-bin` (bộ công cụ 1.2.0, liên kết cứng), script của exec đi qua stdin; BR-M1.21 tài khoản gốc đã có chỉ ADMIN ghi |
 | 1.9 | 16/12/2026 | Mục 12: `SANDBOX_OVERHEAD_MEMORY` 80 MiB trên môi trường chuẩn theo thử nghiệm S5; image chuyển sang `ghcr.io/nhatminh0311` |
 | 1.10 | 16/12/2026 | Sửa theo review toàn bộ M1: mục 3.1 tệp đánh dấu của volume bộ công cụ, mục 6 đóng kết nối terminal dừng shell; BR-M1.21: `runtime.quota.write` nhận tài khoản lớp tự tạo làm tài khoản con; tạo đặt trước khóa tài khoản trước tài khoản gốc; kiểm tra giờ máy của tài khoản gốc theo phần trần chưa chia (BR-M1.18) |
+| 1.11 | 16/12/2026 | Sửa theo review toàn bộ M1 (nhóm P2): mục 3.3 đối soát khi khởi động (phiên `PROVISIONING`, container đã dừng, bộ chuyển tiếp và mạng mồ côi); mục 6 terminal; mục 8 truy vết `traceparent`; mục 12 `SESSION_IMAGE_PREFIXES` kết thúc bằng `/` |

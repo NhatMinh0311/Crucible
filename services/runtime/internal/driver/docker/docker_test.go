@@ -357,26 +357,37 @@ func TestProvisionFailures(t *testing.T) {
 
 func TestOutOfMemory(t *testing.T) {
 	d := newDriver(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	exits := d.Watch(ctx)
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	exits := d.Watch(watchCtx)
 	id := uuid.New()
+	// Dựng môi trường không tính vào thời gian chờ sự kiện: trên CI bước này chậm (lần hỏng 16/12/2026 hết 60 giây chung).
 	h, err := provision(t, d, func(s *driver.Spec) { s.SessionID = id; s.MemoryBytes = 64 << 20 })
 	if err != nil {
 		t.Fatal(err)
 	}
+	type result struct {
+		res driver.ExecResult
+		err error
+	}
+	ran := make(chan result, 1)
 	go func() {
-		_, _ = d.Exec(ctx, h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
+		res, err := d.Exec(watchCtx, h, driver.ExecSpec{Purpose: driver.PurposeRestore, Timeout: 20 * time.Second,
 			Script: "head -c 300m /dev/zero | tail > /dev/null"})
+		ran <- result{res, err}
 	}()
+	deadline := time.After(60 * time.Second)
+	var execDone *result
 	for {
 		select {
 		case e := <-exits:
 			if e.SessionID == id && e.OOM {
 				return
 			}
-		case <-ctx.Done():
-			t.Fatal("D8 không nhận được sự kiện hết bộ nhớ")
+		case r := <-ran:
+			execDone = &r
+		case <-deadline:
+			t.Fatalf("D8 không nhận được sự kiện hết bộ nhớ; exec: %+v", execDone)
 		}
 	}
 }
