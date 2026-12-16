@@ -77,6 +77,8 @@ type Instance struct {
 	SessionID uuid.UUID
 	Handle    string
 	Running   bool
+	// OOMKilled: môi trường đã dừng vì vượt giới hạn bộ nhớ (BR-M1.17); chỉ có nghĩa khi Running là false.
+	OOMKilled bool
 }
 
 // ProvisionError là lỗi dựng môi trường do bài lab (setup lỗi, quá hạn, image không có); Detail hiển thị cho bên gọi.

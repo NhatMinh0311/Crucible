@@ -569,7 +569,15 @@ func (d *Driver) List(ctx context.Context) ([]driver.Instance, error) {
 			// Container phụ được xóa cùng phiên qua Destroy, không phải môi trường của phiên.
 			continue
 		}
-		out = append(out, driver.Instance{SessionID: id, Handle: c.ID, Running: c.State == container.StateRunning})
+		in := driver.Instance{SessionID: id, Handle: c.ID, Running: c.State == container.StateRunning}
+		if !in.Running {
+			// Danh sách không có OOMKilled; container đã dừng ít nên đọc chi tiết từng cái (BR-M1.17 khi đối soát).
+			if insp, err := d.cli.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{}); err == nil &&
+				insp.Container.State != nil {
+				in.OOMKilled = insp.Container.State.OOMKilled
+			}
+		}
+		out = append(out, in)
 	}
 	return out, nil
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
@@ -145,6 +147,39 @@ func TestQueue(t *testing.T) {
 		}
 	})
 
+	t.Run("BR-M1.17 container dừng khi runtime-api không chạy: đối soát dùng lý do của BR-M1.17", func(t *testing.T) {
+		// Review M1, P2: đối soát từng gán ADMIN cho mọi phiên có container không chạy, kể cả container đã dừng vì
+		// hết bộ nhớ; ADMIN chỉ dành cho container không còn (BR-M1.12).
+		h := newHarness(t, pg, 10<<30)
+		oom, failed, gone := h.mustCreate(req{}), h.mustCreate(req{}), h.mustCreate(req{})
+		h.settle()
+		for _, id := range []uuid.UUID{oom, failed, gone} {
+			h.wait(id, store.PhaseReady)
+		}
+		handle := func(id uuid.UUID) string {
+			s, err := store.GetSession(ctx, h.store.Pool, id)
+			if err != nil || s.ContainerID == nil {
+				t.Fatal(err)
+			}
+			return *s.ContainerID
+		}
+		h.drv.MarkStopped(handle(oom), true)
+		h.drv.MarkStopped(handle(failed), false)
+		if err := h.drv.Destroy(ctx, handle(gone)); err != nil {
+			t.Fatal(err)
+		}
+		restarted := session.New(h.store, h.drv, slog.Default(), session.Options{EventsSource: "/x"})
+		if err := restarted.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[uuid.UUID]string{oom: "OUT_OF_MEMORY", failed: "ENVIRONMENT_FAILED", gone: "ADMIN"} {
+			s, _ := store.GetSession(ctx, h.store.Pool, id)
+			if s.Phase != store.PhaseTerminated || s.EndReason == nil || *s.EndReason != want {
+				t.Errorf("phiên %s: pha %s, lý do %v, mong đợi %s", id, s.Phase, deref(s.EndReason), want)
+			}
+		}
+	})
+
 	t.Run("khởi động lại giữ phiên đang chờ", func(t *testing.T) {
 		h := newHarness(t, pg, 0)
 		id := h.mustCreate(req{})
@@ -157,4 +192,11 @@ func TestQueue(t *testing.T) {
 			t.Fatalf("phiên chờ bị đổi thành %s", h.phase(id))
 		}
 	})
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
 }

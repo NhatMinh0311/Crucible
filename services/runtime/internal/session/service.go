@@ -716,5 +716,14 @@ func StatusFrame(sess *store.Session) map[string]any {
 	return f
 }
 
-// Wait chờ các goroutine dựng môi trường kết thúc; dùng khi dừng dịch vụ.
-func (s *Service) Wait() { s.wg.Wait() }
+// Wait hủy các lần dựng môi trường đang chạy rồi chờ goroutine của dịch vụ kết thúc; dùng khi dừng dịch vụ. Không hủy
+// thì dừng có kiểm soát chờ lần dựng tới PROVISION_TIMEOUT (5 phút) trong khi Docker chỉ cho 20 giây (review M1, P2);
+// phiên còn PROVISIONING được đối soát chuyển FAILED khi khởi động lại.
+func (s *Service) Wait() {
+	s.mu.Lock()
+	for _, cancel := range s.provisions {
+		cancel()
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+}
