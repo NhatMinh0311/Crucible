@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.8 |
+| Phiên bản | 1.9 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -437,7 +437,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `DOCKER_HOST` | Docker Engine của máy phiên; môi trường chuẩn dùng `ssh://crucible@cr-lab`. Moby client không hỗ trợ `ssh://`; với lược đồ này `runtime-api` tự kết nối bằng `ssh -T -- <đích> docker system dial-stdio` (S1) | Socket cục bộ |
 | `SESSION_RUNTIME` | Runtime của container phiên (BR-M1.15) | `runc` (môi trường chuẩn: `runsc`) |
 | `LAB_RESERVED_MEMORY` | Bộ nhớ của máy phiên không dùng cho phiên (mục 5.1) | `2GiB` |
-| `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `64MiB`) |
+| `SANDBOX_OVERHEAD_MEMORY` | Bộ nhớ cộng thêm vào giới hạn của container cho sandbox gVisor (mục 3.1) | `0` (môi trường chuẩn: `80MiB`, thử nghiệm S5) |
 | `LAB_LOST_AFTER` | Thời gian Docker Engine không phản hồi trước khi coi máy phiên mất kết nối (BR-M1.11); cộng chu kỳ theo dõi 10 giây không vượt 60 giây của AC-R4.1 | `45s` |
 | `MIRROR_CONTAINER` | Tên container máy chủ gói nội bộ trên máy phiên; rỗng thì phiên `mirror` dùng mạng `bridge` (máy phát triển) | Rỗng (môi trường chuẩn: `crucible-mirror`) |
 | `MIRROR_NETWORK` | Mạng `internal` chứa máy chủ gói, nơi bộ chuyển tiếp của từng phiên nối vào (mục 3.2) | `crucible-mirror-net` |
@@ -469,3 +469,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.6 | 11/12/2026 | Hiện thực gVisor (#13): BR-M1.29 `setup` quá hạn là `PROVISION_FAILED` theo `EndReason` của hợp đồng; phiên `mirror` dùng bộ chuyển tiếp chạy gVisor cho mỗi phiên thay cho nối máy chủ gói vào mạng phiên, tên `mirror` qua `/etc/hosts`, tệp cấu hình apt, chi phí sức chứa của bộ chuyển tiếp; lớp bọc exec tự canh thời hạn thay cho `timeout` của BusyBox và dọn nhóm tiến trình của `CHECK`; lệnh shell khi image thiếu `script`, `bash` |
 | 1.7 | 12/12/2026 | Hiện thực hàng đợi, hạn mức, đặt trước (#19, #21): BR-M1.6 cấp phiên xét đặt trước trong thời gian dự kiến của phiên; BR-M1.19 tính cả phiên chờ; BR-M1.21 tài khoản chưa có được tạo với giá trị mặc định, hai cấp; mục 5.1 chi phí chỗ gồm bộ chuyển tiếp, khóa advisory; mục 5.2 phiên chờ chặn phiên thấp ưu tiên hơn; mục 8 đếm số lần thử lại |
 | 1.8 | 16/12/2026 | Review toàn bộ M1: bộ công cụ gắn tại `/.crucible-bin` (bộ công cụ 1.2.0, liên kết cứng), script của exec đi qua stdin; BR-M1.21 tài khoản gốc đã có chỉ ADMIN ghi |
+| 1.9 | 16/12/2026 | Mục 12: `SANDBOX_OVERHEAD_MEMORY` 80 MiB trên môi trường chuẩn theo thử nghiệm S5; image chuyển sang `ghcr.io/nhatminh0311` |

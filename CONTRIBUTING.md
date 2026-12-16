@@ -237,7 +237,9 @@ git branch -D <tên-nhánh>                  # squash merge tạo commit mới n
 ### 3.4. Hạ tầng và triển khai
 
 - Thay đổi `infra/`, `deploy/` được áp dụng lên môi trường chuẩn bằng script triển khai sau khi merge (CR-DOC-04);
-  không sửa trực tiếp trên máy chủ.
+  không sửa trực tiếp trên máy chủ. Khi merge vào `main`, workflow `images.yml` đẩy image tag `main-<sha 7 ký tự>` lên
+  GHCR; trưởng nhóm triển khai bằng `infra/push-deploy.sh main-<sha>` (CR-DOC-04 mục 3.4, 5.1).
+- Đổi nội dung image trong `images/` thì tăng tệp `VERSION` của image đó; tag đã đẩy lên GHCR không bị ghi đè.
 - Bí mật không được commit; giá trị nằm trong tệp `.env` trên máy chủ, kho mã chỉ chứa tệp mẫu.
 
 ### 3.5. Tài liệu

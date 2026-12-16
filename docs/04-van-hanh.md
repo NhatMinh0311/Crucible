@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.4 |
-| Ngày ban hành | 11/12/2026 |
+| Phiên bản | 1.5 |
+| Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
 ## 1. Phạm vi
@@ -44,7 +44,8 @@ phiên bằng Docker với runtime `runc` (CR-DOC-03 mục 2.3).
 
 Ngân sách bộ nhớ ước tính của `cr-server`: hệ điều hành và Docker 0,5 GB; PostgreSQL 1,0 GB; Keycloak 0,8 GB;
 RabbitMQ, SeaweedFS 0,7 GB; Prometheus, Grafana 0,6 GB; dịch vụ M1–M3 và giao diện 1,6 GB; Caddy, Dozzle 0,1 GB; tổng
-khoảng 5,3 GB. Số đo thực tế được xác định ở thử nghiệm S5.
+khoảng 5,3 GB. Số đo thực tế (thử nghiệm S5): các dịch vụ ứng dụng và nền tảng dùng khoảng 1,3 GiB khi chạy kiểm tra
+sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 5,25 GiB.
 
 Trên `cr-lab`, hệ điều hành, Docker Engine và máy chủ gói nội bộ chiếm khoảng 1,5 GB; `LAB_RESERVED_MEMORY` đặt 2 GiB.
 Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
@@ -77,10 +78,23 @@ Hạ tầng được mô tả bằng mã trong `infra/`:
 Trình tự dựng lại toàn bộ môi trường (Q12):
 
 ```bash
-./infra/create-vms.sh                       # dựng hai máy ảo; cloud-init cài Docker, gVisor, Tailscale
-scp deploy/.env cr-server:/opt/crucible/    # bí mật lấy từ bản sao lưu (mục 8)
-ssh cr-server /opt/crucible/deploy.sh <tag> # kéo image, khởi động toàn bộ dịch vụ
+./infra/create-vms.sh                            # dựng hai máy ảo; cloud-init cài Docker, gVisor, Tailscale
+scp .env ops@10.77.0.10:/opt/crucible/.env       # bí mật lấy từ bản sao lưu (mục 8), quyền 600
+./infra/push-deploy.sh main-<sha>                # đưa deploy/ của commit lên cr-server, chạy deploy.sh
 ```
+
+`create-vms.sh` nhận `TAILSCALE_AUTHKEY` (tùy chọn) và kích thước máy ảo qua biến (`LAB_MEMORY_MIB` mặc định 16 GiB,
+có thể nâng khi máy vật lý còn đủ bộ nhớ). Đổi bộ nhớ của máy ảo đã dựng không cần dựng lại:
+
+```bash
+virsh -c qemu:///system shutdown cr-lab
+virsh -c qemu:///system setmaxmem cr-lab 20G --config && virsh -c qemu:///system setmem cr-lab 20G --config
+virsh -c qemu:///system start cr-lab
+```
+
+`runtime-api` đọc lại bộ nhớ của máy phiên mỗi 10 giây, sức chứa thay đổi theo. Máy vật lý của người dùng thêm dòng
+`10.77.0.10 crucible.local` vào `/etc/hosts` và nhập chứng chỉ gốc của Caddy (`/opt/crucible/caddy-root.crt` trên
+`cr-server`, do `deploy.sh` chép ra) vào trình duyệt.
 
 Cấu hình Docker của `cr-lab` (`/etc/docker/daemon.json`) do cloud-init ghi:
 
@@ -123,6 +137,25 @@ Mọi dịch vụ chạy trong một dự án Docker Compose `crucible` (`deploy
 
 Trên `cr-lab`, ngoài container phiên chỉ có `crucible-mirror` (apt-cacher-ng chỉ phục vụ kho gói đã khai báo, không
 chuyển tiếp `CONNECT`; CR-DOC-05 T3), bộ chuyển tiếp của từng phiên `mirror` (CR-MOD-M1 mục 3.2) và `node-exporter`.
+`crucible-mirror` chạy bằng dịch vụ systemd `crucible-mirror.service`: container được tạo mới mỗi lần dịch vụ khởi động,
+image ghi trong `/etc/crucible/mirror.env`, cache trong volume `crucible-mirror-cache`. Dịch vụ
+`crucible-gvisor-cleanup.service` xóa tệp `.gvisor.filestore.*` còn sót trước khi Docker khởi động, vì container gVisor
+có tệp này từ lần chạy trước không khởi động lại được (thử nghiệm S5).
+
+Định tuyến của Caddy (`deploy/caddy/Caddyfile`):
+
+| Đường dẫn công khai | Dịch vụ | Ghi chú |
+|---|---|---|
+| `/auth/*` | `keycloak:8080` | Keycloak chạy với `KC_HTTP_RELATIVE_PATH=/auth`, `KC_HOSTNAME=https://<tên miền>/auth`; token mang `iss` công khai |
+| `/api/runtime/*` | `runtime-api:8081` | Bỏ tiền tố; gồm WebSocket terminal |
+| `/api/content/*`, `/api/learning/*` | `content-service:8082`, `learning-service:8083` | Bỏ tiền tố |
+| Còn lại | `web:8080` | Ứng dụng một trang |
+
+Dịch vụ không gọi địa chỉ công khai từ bên trong (CA nội bộ của Caddy không được Java và Go tin): khóa công khai và token
+được lấy qua `http://keycloak:8080/auth/realms/crucible/...` (`OIDC_JWKS_URL` của `runtime-api`;
+`SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI`, `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI` của
+M2, M3), còn `iss` vẫn được kiểm tra theo địa chỉ công khai. `runtime-api` điều khiển Docker Engine của `cr-lab` qua
+`DOCKER_HOST=ssh://crucible@cr-lab` bằng khóa và `known_hosts` do `deploy.sh` chép vào `/opt/crucible/secrets/ssh`.
 
 ## 4. Máy của thành viên
 
@@ -273,17 +306,21 @@ Kết quả mỗi lần chạy (phiên bản dịch vụ, cấu hình máy ảo,
 
 | Mức tài nguyên | Bộ nhớ của học viên | CPU tối đa | Chi phí gVisor | Giới hạn bộ nhớ của container |
 |---|---|---|---|---|
-| `small` | 256 MiB | 1 CPU | 64 MiB | 320 MiB |
-| `medium` | 512 MiB | 2 CPU | 64 MiB | 576 MiB |
+| `small` | 256 MiB | 1 CPU | 80 MiB | 336 MiB |
+| `medium` | 512 MiB | 2 CPU | 80 MiB | 592 MiB |
 
 Với gVisor, giới hạn bộ nhớ của container áp dụng cho cả sandbox, nên `runtime-api` đặt giới hạn bằng bộ nhớ của mức
-tài nguyên cộng chi phí gVisor (`SANDBOX_OVERHEAD_MEMORY`, đo ở S5). Bộ nhớ đặt `MemorySwap` bằng `Memory` để không dùng
+tài nguyên cộng chi phí gVisor (`SANDBOX_OVERHEAD_MEMORY` = 80 MiB, theo số đo của thử nghiệm S5). Bộ nhớ đặt `MemorySwap` bằng `Memory` để không dùng
 swap; CPU chỉ đặt giới hạn trên vì phiên thực hành phần lớn thời gian chờ thao tác.
 
 | Cấu hình máy phiên | Bộ nhớ dành cho phiên | Số phiên `small` ước tính | Số phiên `medium` ước tính |
 |---|---|---|---|
-| `cr-lab` 16 GB | Khoảng 14 GB | Khoảng 44 | Khoảng 24 |
-| `cr-lab` 12 GB (khi máy vật lý cần thêm bộ nhớ) | Khoảng 10 GB | Khoảng 31 | Khoảng 17 |
+| `cr-lab` 20 GB (khi máy vật lý còn đủ bộ nhớ) | Khoảng 18 GB | Khoảng 54 | Khoảng 31 |
+| `cr-lab` 16 GB | Khoảng 14 GB | Khoảng 42 | Khoảng 24 |
+| `cr-lab` 12 GB (khi máy vật lý cần thêm bộ nhớ) | Khoảng 10 GB | Khoảng 30 | Khoảng 17 |
+
+Phiên `network: mirror` cộng thêm bộ chuyển tiếp 32 MiB + 80 MiB, nên `cr-lab` 16 GB chứa khoảng 32 phiên `small` dùng
+`mirror`.
 
 Số ước tính dùng để lập kế hoạch. Số phiên cam kết được xác định bằng kịch bản `capacity-search` (mục 9) và ghi vào
 báo cáo sức chứa. `runtime-api` tính sức chứa theo bộ nhớ thực tế của máy phiên (CR-MOD-M1 mục 5.1), không theo bảng trên.
@@ -323,3 +360,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.2 | 28/10/2026 | Cách đếm tác vụ của `PidsLimit` và tiến trình khởi tạo của container phiên |
 | 1.3 | 09/12/2026 | Kết quả thử nghiệm S4: số tiến trình tương ứng với `PidsLimit` dưới gVisor, hành vi khi chạm giới hạn |
 | 1.4 | 11/12/2026 | Mục 3: bộ chuyển tiếp của phiên `mirror` trên `cr-lab` |
+| 1.5 | 16/12/2026 | Triển khai (spec 008): `infra/push-deploy.sh`, định tuyến của Caddy, Keycloak tại `/auth`, máy chủ gói chạy bằng systemd trên `cr-lab`, đổi bộ nhớ máy ảo đã dựng; số đo thử nghiệm S5: chi phí gVisor 80 MiB, sức chứa, bộ nhớ của `cr-server` |
