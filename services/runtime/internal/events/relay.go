@@ -20,10 +20,13 @@ type Relay struct {
 	Exchange string
 	Interval time.Duration
 	Batch    int
-	Log      *slog.Logger
+	// ReturnRetry là khoảng chờ trước khi gửi lại sự kiện broker trả về vì chưa có hàng đợi nào nhận; mặc định 1 phút.
+	ReturnRetry time.Duration
+	Log         *slog.Logger
 
-	conn *amqp.Connection
-	ch   *amqp.Channel
+	conn    *amqp.Connection
+	ch      *amqp.Channel
+	returns chan amqp.Return
 }
 
 // Run chuyển tiếp cho tới khi ctx kết thúc; mất kết nối thì kết nối lại ở chu kỳ sau.
@@ -61,6 +64,9 @@ func (r *Relay) defaults() {
 	if r.Batch == 0 {
 		r.Batch = 100
 	}
+	if r.ReturnRetry == 0 {
+		r.ReturnRetry = time.Minute
+	}
 }
 
 func (r *Relay) connect() error {
@@ -85,6 +91,9 @@ func (r *Relay) connect() error {
 		_ = conn.Close()
 		return fmt.Errorf("bật publisher confirm: %w", err)
 	}
+	// Tin gửi với mandatory mà không hàng đợi nào nhận bị broker trả về (basic.return) trước khi xác nhận; không bắt
+	// thì relay coi là đã gửi và sự kiện mất (review M1, SES-S4).
+	r.returns = ch.NotifyReturn(make(chan amqp.Return, r.Batch))
 	r.conn, r.ch = conn, ch
 	return nil
 }
@@ -114,7 +123,8 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 	sent := 0
 	err := pgx.BeginFunc(ctx, r.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, type, payload::text FROM crucible_outbox
-			WHERE sent_at IS NULL ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED`, r.Batch)
+			WHERE sent_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+			ORDER BY position LIMIT $1 FOR UPDATE SKIP LOCKED`, r.Batch)
 		if err != nil {
 			return err
 		}
@@ -156,10 +166,36 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 				return errors.New("broker từ chối sự kiện")
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET sent_at = now() WHERE id = ANY($1)`, ids); err != nil {
+		// basic.return tới trước basic.ack của cùng tin, nên sau khi mọi xác nhận đã về, các tin bị trả về đã nằm trong kênh.
+		returned := map[string]bool{}
+	drain:
+		for {
+			select {
+			case ret := <-r.returns:
+				returned[ret.MessageId] = true
+			default:
+				break drain
+			}
+		}
+		var delivered, retry []uuid.UUID
+		for _, id := range ids {
+			if returned[id.String()] {
+				retry = append(retry, id)
+			} else {
+				delivered = append(delivered, id)
+			}
+		}
+		if len(retry) > 0 {
+			r.Log.Warn("sự kiện chưa có hàng đợi nhận, thử lại sau", "count", len(retry), "after", r.ReturnRetry)
+			if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET next_attempt_at = now() + make_interval(secs => $2)
+				WHERE id = ANY($1)`, retry, r.ReturnRetry.Seconds()); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE crucible_outbox SET sent_at = now() WHERE id = ANY($1)`, delivered); err != nil {
 			return err
 		}
-		sent = len(batch)
+		sent = len(delivered)
 		return nil
 	})
 	return sent, err

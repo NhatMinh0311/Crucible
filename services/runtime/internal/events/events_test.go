@@ -79,3 +79,98 @@ func TestOutboxRelay(t *testing.T) {
 		}
 	}
 }
+
+// Kiểm thử hồi quy của lượt review toàn bộ M1 (16/12/2026) cho relay.
+func TestRelayRegressions(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, testenv.Postgres(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	amqpURL := testenv.RabbitMQ(t)
+	conn, err := amqp.Dial(amqpURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ch, _ := conn.Channel()
+	w := events.Writer{Source: "/crucible/runtime-api"}
+	write := func(tx pgx.Tx, subject string) {
+		if _, err := w.Write(ctx, tx, events.SessionFailed, subject, map[string]any{"sessionId": subject}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receive := func(msgs <-chan amqp.Delivery) events.Envelope {
+		select {
+		case m := <-msgs:
+			var env events.Envelope
+			_ = json.Unmarshal(m.Body, &env)
+			return env
+		case <-time.After(10 * time.Second):
+			t.Fatal("không nhận được sự kiện")
+		}
+		return events.Envelope{}
+	}
+
+	t.Run("SES-S4 sự kiện chưa có hàng đợi nhận không bị đánh dấu đã gửi", func(t *testing.T) {
+		const exchange = "crucible.events.s4"
+		if err := ch.ExchangeDeclare(exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.InTx(ctx, func(tx pgx.Tx) error { write(tx, "s4"); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		r := &events.Relay{Pool: s.Pool, URL: amqpURL, Exchange: exchange, ReturnRetry: time.Second, Log: slog.Default()}
+		defer r.Close()
+		if n, err := r.RelayOnce(ctx); err != nil || n != 0 {
+			t.Fatalf("chưa có hàng đợi nhận mà báo đã gửi %d: %v", n, err)
+		}
+		q, _ := ch.QueueDeclare("", false, true, true, false, nil)
+		_ = ch.QueueBind(q.Name, "runtime.session.*", exchange, false, nil)
+		msgs, _ := ch.Consume(q.Name, "", true, true, false, false, nil)
+		time.Sleep(1500 * time.Millisecond)
+		if n, err := r.RelayOnce(ctx); err != nil || n != 1 {
+			t.Fatalf("lần thử lại gửi %d: %v", n, err)
+		}
+		if env := receive(msgs); env.Subject != "s4" {
+			t.Fatalf("sự kiện nhận được: %+v", env)
+		}
+	})
+
+	t.Run("SES-S5 sự kiện cùng subject gửi theo thứ tự sequence", func(t *testing.T) {
+		const exchange = "crucible.events.s5"
+		if err := ch.ExchangeDeclare(exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := ch.QueueDeclare("", false, true, true, false, nil)
+		_ = ch.QueueBind(q.Name, "runtime.session.*", exchange, false, nil)
+		msgs, _ := ch.Consume(q.Name, "", true, true, false, false, nil)
+		// Transaction bắt đầu trước (created_at nhỏ hơn) nhưng ghi sự kiện sau nên nhận sequence lớn hơn.
+		early, err := s.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = early.Rollback(ctx) }()
+		if _, err := early.Exec(ctx, `SELECT 1`); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if err := s.InTx(ctx, func(tx pgx.Tx) error { write(tx, "s5"); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		write(early, "s5")
+		if err := early.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r := &events.Relay{Pool: s.Pool, URL: amqpURL, Exchange: exchange, Log: slog.Default()}
+		defer r.Close()
+		if _, err := r.RelayOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		first, second := receive(msgs), receive(msgs)
+		if first.Sequence != 1 || second.Sequence != 2 {
+			t.Fatalf("thứ tự sequence nhận được: %d, %d", first.Sequence, second.Sequence)
+		}
+	})
+}
