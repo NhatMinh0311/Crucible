@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 
 const (
 	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.1.0"
+	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.2.0"
 	m2         = "service-account-content-service"
 )
 
@@ -297,7 +297,7 @@ func TestSessionLifecycle(t *testing.T) {
 		if code, _ := e.do(caller{sub: uuid.NewString()}, http.MethodPost, "/v1/sessions/"+id+"/terminal-tickets", nil); code != http.StatusNotFound {
 			t.Errorf("người khác không lấy được vé: %d", code)
 		}
-		if code, body := e.do(service, http.MethodGet, "/v1/capacity?from=2026-10-18T00:00:00Z&to=2026-10-18T01:00:00Z&profile=small", nil); code != http.StatusNotImplemented {
+		if code, body := e.do(service, http.MethodGet, "/v1/settings", nil); code != http.StatusNotImplemented {
 			t.Errorf("operation ngoài phạm vi trả 501: %d %v", code, body)
 		}
 	})
@@ -345,6 +345,9 @@ func TestSessionLifecycle(t *testing.T) {
 		if !strings.Contains(out, `"phase":"READY"`) {
 			t.Errorf("khung status đầu tiên: %q", out)
 		}
+		// Gõ trước khi shell hiện dấu nhắc thì dòng lệnh có thể bị mất khi shell khởi tạo terminal; chờ dấu nhắc như
+		// kiểm thử terminal của trình điều khiển.
+		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "root@") })
 		_ = c1.Write(context.Background(), websocket.MessageText, []byte(`{"type":"resize","cols":100,"rows":30}`))
 		_ = c1.Write(context.Background(), websocket.MessageBinary, []byte("echo ket-qua-$((6*7)); stty size\n"))
 		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "ket-qua-42") && strings.Contains(b, "30 100") })

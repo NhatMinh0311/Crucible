@@ -79,6 +79,10 @@ npx @stoplight/prism-cli@5.14.2 mock contracts/content-api.yaml -p 4012
 Các hạng mục sau nằm ngoài MVP. Thiết kế hiện tại đã chừa chỗ để bổ sung mà không thay đổi hợp đồng theo cách phá vỡ
 tương thích.
 
+- [ ] **Lớp bọc lệnh kiểm tra chống can thiệp.** Thay lớp bọc shell bằng chương trình tĩnh `crucible-exec` trong bộ công
+  cụ: tự chặn ptrace (`PR_SET_DUMPABLE`), nạp script từ vùng nhớ niêm phong, tự canh giờ và dọn nhóm tiến trình; cân nhắc
+  chạy lệnh kiểm tra bằng uid riêng. Hiện học viên là `root` cùng uid với lệnh kiểm tra nên một chương trình viết riêng
+  có thể dừng tiến trình và làm giả kết quả (CR-DOC-05 T6, rủi ro còn lại).
 - [ ] **Mở rộng lên nhiều máy phiên.** Thêm trình điều khiển cho cụm Kubernetes sau giao diện `driver.Driver`: operator
   đối soát phiên, nhiều node phiên, nhóm môi trường ấm theo lịch đặt trước, nhiều bản dịch vụ, triển khai GitOps. Hợp
   đồng giữa các module không đổi.

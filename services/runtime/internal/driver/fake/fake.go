@@ -1,0 +1,154 @@
+// Package fake là trình điều khiển giả trong bộ nhớ, dùng cho kiểm thử tích hợp của hàng đợi, hạn mức và đặt trước, nơi
+// không cần môi trường thật.
+package fake
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
+)
+
+// Driver giữ các môi trường giả theo handle.
+type Driver struct {
+	mu             sync.Mutex
+	memory         int64
+	memoryErr      error
+	provisionDelay time.Duration
+	envs           map[string]driver.Spec
+	pulled         []string
+	pullErr        error
+	exits          chan driver.Exit
+}
+
+var _ driver.Driver = (*Driver)(nil)
+
+// New tạo trình điều khiển giả với tổng bộ nhớ của máy phiên.
+func New(memory int64) *Driver {
+	return &Driver{memory: memory, envs: map[string]driver.Spec{}, exits: make(chan driver.Exit, 16)}
+}
+
+// SetMemory đổi tổng bộ nhớ; err khác nil làm MemoryTotal báo lỗi.
+func (d *Driver) SetMemory(memory int64, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.memory, d.memoryErr = memory, err
+}
+
+// SetProvisionDelay đặt thời gian dựng giả.
+func (d *Driver) SetProvisionDelay(delay time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.provisionDelay = delay
+}
+
+// SetPullErr làm Pull báo lỗi.
+func (d *Driver) SetPullErr(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.pullErr = err
+}
+
+// Running trả số môi trường đang tồn tại.
+func (d *Driver) Running() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.envs)
+}
+
+// Pulled trả các image đã kéo theo thứ tự.
+func (d *Driver) Pulled() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.pulled...)
+}
+
+// Provision ghi nhận môi trường sau thời gian dựng giả.
+func (d *Driver) Provision(ctx context.Context, spec driver.Spec) (string, error) {
+	d.mu.Lock()
+	delay := d.provisionDelay
+	d.mu.Unlock()
+	select {
+	case <-time.After(delay):
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	handle := "fake-" + spec.SessionID.String()
+	d.mu.Lock()
+	d.envs[handle] = spec
+	d.mu.Unlock()
+	return handle, nil
+}
+
+// Exec trả kết quả rỗng thành công.
+func (d *Driver) Exec(context.Context, string, driver.ExecSpec) (driver.ExecResult, error) {
+	return driver.ExecResult{}, nil
+}
+
+// Attach không được hỗ trợ.
+func (d *Driver) Attach(context.Context, string, uint, uint) (driver.Stream, error) {
+	return nil, errors.New("trình điều khiển giả không có terminal")
+}
+
+// Destroy xóa môi trường.
+func (d *Driver) Destroy(_ context.Context, handle string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.envs, handle)
+	return nil
+}
+
+// MemoryUsage luôn trả 0.
+func (d *Driver) MemoryUsage(context.Context, string) (int64, error) { return 0, nil }
+
+// Watch trả kênh sự kiện môi trường dừng; kiểm thử gửi qua Stop.
+func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
+	out := make(chan driver.Exit)
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e := <-d.exits:
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return out
+}
+
+// List trả các môi trường đang tồn tại.
+func (d *Driver) List(context.Context) ([]driver.Instance, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]driver.Instance, 0, len(d.envs))
+	for h, s := range d.envs {
+		out = append(out, driver.Instance{SessionID: s.SessionID, Handle: h, Running: true})
+	}
+	return out, nil
+}
+
+// MemoryTotal trả tổng bộ nhớ đã đặt.
+func (d *Driver) MemoryTotal(context.Context) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.memory, d.memoryErr
+}
+
+// Pull ghi nhận image.
+func (d *Driver) Pull(_ context.Context, image string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.pullErr != nil {
+		return d.pullErr
+	}
+	d.pulled = append(d.pulled, image)
+	return nil
+}

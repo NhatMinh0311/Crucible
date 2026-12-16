@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.21 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.25 |
+| Ngày ban hành | 16/12/2026 |
 
 ## 1. Mục đích
 
@@ -417,6 +417,47 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả, yêu cầu kiểm chứng trên máy
 phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc tả, mã, kiểm thử, kiểm chứng, tài liệu).
 
+### 7.5. M1: hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21)
+
+- **Yêu cầu:** `specs/006-runtime-hang-doi-han-muc/`; CR-MOD-M1 mục 5.1, 5.2, 7, 8, 10; BR-M1.2–BR-M1.8,
+  BR-M1.18–BR-M1.21, BR-M1.28, BR-M1.32; AC-R2.1–AC-R2.8, AC-L2.1, AC-L2.13.
+- **Phạm vi mã:** `services/runtime`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Thứ tự việc | Chọn làm #19 cùng #21 sau #13; nhờ thêm người review PR #60 | TV-QĐ |
+| Điểm làm rõ | Tài khoản hạn mức chưa có được tự tạo với giá trị mặc định; chỗ đặt trước tính chi phí bộ chuyển tiếp `mirror`; cấp phiên xét đặt trước sắp giữ chỗ trong thời gian dự kiến của phiên | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` cùng sáu quyết định kỹ thuật của công cụ trước khi viết mã | TV-QĐ |
+| Đặc tả | Soạn spec, plan, tasks; phát hiện các điểm tài liệu chưa trả lời (tài khoản chưa tồn tại, chi phí bộ chuyển tiếp, phiên luyện tập chồng khung giữ chỗ) và khóa dòng không chặn được đặt trước mới | AI-TH |
+| Mã | Gói `capacity` (chi phí, dòng thời gian, quyết định cấp phiên, tìm khung giờ); vòng xếp hàng; hạn mức và sổ giờ máy; tài khoản hạn mức phân cấp; đặt trước và sức chứa; nhận sự kiện với thử lại và DLQ; trình điều khiển giả | AI-TH |
+| Kiểm thử | Đơn vị cho `capacity`; tích hợp với CSDL thật và trình điều khiển giả cho hàng đợi, hạn mức, đặt trước qua HTTP; tích hợp với RabbitMQ cho bộ nhận sự kiện; kiểm thử tải SC-002, SC-004 | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 52 | Hỏi các đầu việc còn lại và tiến độ của M1; chọn làm #19, #21; trả lời ba điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T025 trên nhánh `feat/m1-hang-doi-han-muc`, mỗi nhóm việc một commit, kiểm thử viết trước. Phát hiện hàng đợi quorum của RabbitMQ 4 không tăng `x-delivery-count` khi trả tin để giao lại, chuyển sang tự đếm số lần thử lại | Chờ CI và review pull request |
+
+Ước lượng đóng góp: thành viên khoảng 10% (chọn thứ tự việc, trả lời điểm làm rõ, duyệt đặc tả), công cụ khoảng 90%
+(đặc tả, mã, kiểm thử, tài liệu).
+
+### 7.6. M1: sửa lỗi an ninh sau review toàn bộ module
+
+- **Yêu cầu:** CR-DOC-05 T6, T7, I7; BR-M1.21; ADR-0011; danh sách lỗi của lượt review toàn bộ M1 ngày 16/12/2026.
+- **Phạm vi mã:** `services/runtime`, `images/crucible-tools`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Yêu cầu review | Yêu cầu một agent khác review lại sau khi sửa lỗi chặn của PR #64, rồi review toàn bộ logic M1 | TV-QĐ |
+| Review | Bốn agent độc lập theo mảng (hàng đợi và hạn mức, vòng đời và sự kiện, API và phân quyền, trình điều khiển và cách ly), mỗi phát hiện kèm kiểm thử thăm dò; tổng hợp thành P0, P1, P2 | AI-TH |
+| Thứ tự sửa | Chọn sửa P0 ngay, P1 trước các chức năng của mốc MC; chọn gắn bộ công cụ ngay dưới `/` và đổi hợp đồng | TV-QĐ |
+| Sửa P0 | Gắn bộ công cụ tại `/.crucible-bin`; phát hiện thêm liên kết mềm tuyệt đối của BusyBox cũng bị chiếm được, đổi sang liên kết cứng (bộ công cụ 1.2.0); script của exec đi qua stdin; giới hạn chuẩn hóa số JSON; chặn ghi tài khoản gốc; kiểm chứng trên gVisor của `cr-lab` | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 53 | Yêu cầu review toàn bộ M1 và chọn thứ tự sửa, cách sửa lỗi làm giả kết quả chấm | Bốn lượt review độc lập; xác nhận lại các lỗi P0; sửa bốn lỗi P0 kèm kiểm thử hồi quy; pull request hợp đồng riêng cho đường dẫn bộ công cụ; cập nhật CR-DOC-05 1.4, ADR-0011, CR-MOD-M1 1.8 | Chờ review |
+
+Ước lượng đóng góp: thành viên khoảng 10% (yêu cầu review, quyết định thứ tự và cách sửa), công cụ khoảng 90% (review,
+kiểm thử thăm dò, mã, tài liệu).
+
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
@@ -445,3 +486,5 @@ phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc t�
 | 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
 | 1.22 | 10/12/2026 | Giai đoạn 5, vòng 48–50: Hoàn tất PR #56 (Issue #40) và hiện thực, hiệu đính Lộ trình luyện tập theo nhận xét PR #57 (Issue #41) |
 | 1.23 | 11/12/2026 | Giai đoạn 5, vòng 51: M1 phiên chạy bằng gVisor (Issue #13) |
+| 1.24 | 12/12/2026 | Giai đoạn 5, vòng 52: M1 hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21) |
+| 1.25 | 16/12/2026 | Giai đoạn 5, vòng 53: M1 sửa lỗi an ninh sau review toàn bộ module |
