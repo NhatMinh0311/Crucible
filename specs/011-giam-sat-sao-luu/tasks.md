@@ -8,4 +8,4 @@
 - [x] T006 [US2] Grafana với ba dashboard, Dozzle, định tuyến qua Caddy. Kiểm chứng: chạy cục bộ (dashboard nạp được, chưa đăng nhập trả 401); SC-001 trên môi trường chuẩn
 - [x] T007 [US3] Dịch vụ `backup`, chỉ số lần thành công gần nhất. Kiểm chứng: chạy cục bộ ba lượt với `KEEP_HOURLY=2`, còn đúng hai bản theo giờ và một bản theo ngày
 - [ ] T008 [US3] Diễn tập khôi phục, biên bản. Kiểm chứng: SC-002
-- [x] T009 Ngân sách bộ nhớ `cr-server`: tổng `mem_limit` 6,56 GiB. Kiểm chứng: SC-003
+- [x] T009 Ngân sách bộ nhớ `cr-server`: tổng `mem_limit` 6,62 GiB. Kiểm chứng: SC-003

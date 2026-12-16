@@ -45,7 +45,7 @@ phiên bằng Docker với runtime `runc` (CR-DOC-03 mục 2.3).
 Ngân sách bộ nhớ ước tính của `cr-server`: hệ điều hành và Docker 0,5 GB; PostgreSQL 1,0 GB; Keycloak 0,8 GB;
 RabbitMQ, SeaweedFS 0,7 GB; Prometheus, Grafana 0,6 GB; dịch vụ M1–M3 và giao diện 1,6 GB; Caddy, Dozzle 0,1 GB; tổng
 khoảng 5,3 GB. Số đo thực tế (thử nghiệm S5): các dịch vụ ứng dụng và nền tảng dùng khoảng 1,3 GiB khi chạy kiểm tra
-sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,56 GiB (Prometheus 512 MiB, Grafana
+sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,62 GiB (Prometheus 512 MiB, Grafana
 512 MiB, dịch vụ `backup` 256 MiB, node-exporter, Dozzle mỗi dịch vụ 64 MiB; spec 011 SC-003).
 
 Trên `cr-lab`, hệ điều hành, Docker Engine và máy chủ gói nội bộ chiếm khoảng 1,5 GB; `LAB_RESERVED_MEMORY` đặt 2 GiB.
@@ -308,7 +308,10 @@ Image `ghcr.io/nhatminh0311/crucible/backup` (`images/crucible-backup/`) chạy 
 
 Mỗi CSDL sao lưu thành công ghi `crucible_backup_last_success_timestamp{target="<csdl>"}` vào
 `/opt/crucible/backup-metrics`, node-exporter của `cr-server` đọc qua textfile collector; cảnh báo "Sao lưu thất bại"
-dựa trên chỉ số này. Chạy một lượt ngay: `docker compose run --rm backup once`.
+dựa trên chỉ số này; lượt lỗi được thử lại sau 5 phút. Chạy một lượt ngay: `docker compose run --rm backup once`.
+
+SeaweedFS chạy với `-volume.max=32`: mỗi bộ sưu tập (bucket) chiếm 7 volume khi ghi lần đầu, ba bộ sưu tập (siêu dữ liệu
+của filer, `recordings`, `backups`) cần 21 volume; giới hạn 8 trước đây làm bộ sưu tập tới sau không ghi được.
 
 Đổi mật khẩu giám sát: `GRAFANA_ADMIN_PASSWORD` chỉ áp dụng khi volume `grafana-data` khởi tạo lần đầu, về sau đổi bằng
 `docker compose exec grafana grafana cli admin reset-admin-password <mật khẩu>`; đổi `DOZZLE_PASSWORD` rồi chạy lại
@@ -331,8 +334,17 @@ docker compose start runtime-api
 ```
 
 CSDL và vai trò đích phải tồn tại (`deploy/postgres/` tạo khi khởi tạo volume mới). Không dùng `--no-owner`: bảng phải
-giữ chủ sở hữu là vai trò của dịch vụ, nếu không dịch vụ bị từ chối quyền sau khi khôi phục. Bản sao lưu nằm trên SeaweedFS của chính `cr-server`, nên bản theo ngày phải
-được chép ra máy vật lý (`mcli mirror s3/backups/daily <thư mục>`) để còn dùng được khi mất cả máy ảo.
+giữ chủ sở hữu là vai trò của dịch vụ, nếu không dịch vụ bị từ chối quyền sau khi khôi phục.
+
+Bản sao lưu nằm trên SeaweedFS của chính `cr-server` (cổng S3 không mở ra ngoài máy), nên bản theo ngày phải được chép ra
+máy vật lý để còn dùng được khi mất cả máy ảo: trên `cr-server` xuất ra thư mục rồi chép về bằng `scp` hoặc `rsync`.
+
+```bash
+sudo install -d -m 700 -o 70 -g 70 backup-export
+docker compose run --rm --entrypoint sh -v "$PWD/backup-export:/out" backup -c '
+  export MC_HOST_crucible="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@seaweedfs:8333"
+  mcli mirror --overwrite crucible/backups/daily /out'
+```
 
 Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu, PostgreSQL khởi tạo bằng `deploy/postgres/`): sao
 lưu, xoay vòng (giữ 2 bản theo giờ khi đặt `KEEP_HOURLY=2`), khôi phục bằng lệnh trên vào máy chủ PostgreSQL mới; vai trò

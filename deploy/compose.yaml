@@ -80,7 +80,9 @@ services:
   seaweedfs:
     <<: *app
     image: chrislusf/seaweedfs:4.48
-    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=8
+    # Mỗi bộ sưu tập (bucket) chiếm 7 volume khi ghi lần đầu; có ba bộ sưu tập ("" của filer, recordings, backups) nên
+    # 8 volume không đủ. Tệp volume lớn dần theo dữ liệu, không cấp trước dung lượng.
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=32
     volumes:
       - ./secrets/s3.json:/etc/seaweedfs/s3.json:ro
       - seaweedfs-data:/data

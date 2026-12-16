@@ -11,7 +11,7 @@ set -eu
 : "${PGHOST:=postgres}" "${PGUSER:=postgres}" "${PGPASSWORD:?}"
 : "${S3_ENDPOINT:=http://seaweedfs:8333}" "${S3_ACCESS_KEY:?}" "${S3_SECRET_KEY:?}" "${BACKUP_BUCKET:=backups}"
 : "${BACKUP_DATABASES:=runtime content learning keycloak}" "${BACKUP_INTERVAL:=3600}"
-: "${KEEP_HOURLY:=48}" "${KEEP_DAILY:=14}" "${METRICS_DIR:=/metrics}"
+: "${KEEP_HOURLY:=48}" "${KEEP_DAILY:=14}" "${METRICS_DIR:=/metrics}" "${BACKUP_RETRY:=300}"
 export PGHOST PGUSER PGPASSWORD
 export MC_CONFIG_DIR="${TMPDIR:-/tmp}/mcli"
 # Đích qua biến MC_HOST_<tên>: không có bí mật trên dòng lệnh, và không dùng alias "s3" vì mcli có sẵn alias đó trỏ tới
@@ -66,7 +66,13 @@ if [ "${1:-}" = once ]; then
   once
   exit
 fi
+# Lượt lỗi (thường là kho đối tượng chưa sẵn sàng sau khi khởi động lại) thử lại sau BACKUP_RETRY giây thay vì chờ cả
+# chu kỳ.
 while true; do
-  once || log error "lượt sao lưu có lỗi; thử lại ở lượt sau"
-  sleep "$BACKUP_INTERVAL"
+  if once; then
+    sleep "$BACKUP_INTERVAL"
+  else
+    log error "lượt sao lưu có lỗi; thử lại sau $BACKUP_RETRY giây"
+    sleep "$BACKUP_RETRY"
+  fi
 done
