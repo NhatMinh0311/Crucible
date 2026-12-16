@@ -1,7 +1,7 @@
 // learning-service: M3 Lớp học, lộ trình và thi. Thiết kế tại docs/modules/m3-learning.md.
 plugins {
     java
-    id("org.springframework.boot") version "4.1.1"
+    id("org.springframework.boot") version "4.1.3"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.openapi.generator") version "7.26.0"
 }
