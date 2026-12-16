@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-05 |
-| Phiên bản | 1.4 |
+| Phiên bản | 1.5 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc, CR-DOC-03 Hợp đồng, CR-DOC-04 Vận hành, ADR-0003, ADR-0004, ADR-0011, ADR-0016 |
 
@@ -81,7 +81,7 @@ flowchart LR
 | Mã | Mối đe dọa | Biện pháp |
 |---|---|---|
 | T8 | Truy cập phiên, lượt làm bài, bản ghi của người khác | Kiểm tra chủ sở hữu ở mọi operation; trả 404 cho đối tượng không có quyền; vé terminal gắn với chủ phiên và dùng một lần |
-| T9 | Chiếm terminal bằng vé bị lộ | Vé hết hạn sau 30 giây, dùng một lần, chỉ truyền qua WebSocket TLS; không xuất hiện trong log (`runtime-api` và Caddy che tham số `ticket`) |
+| T9 | Chiếm terminal bằng vé bị lộ; tải bản ghi phiên bằng đường dẫn bị lộ | Vé hết hạn sau 30 giây, dùng một lần, chỉ truyền qua WebSocket TLS; không xuất hiện trong log (`runtime-api` và Caddy che tham số `ticket`). Đường dẫn tải bản ghi hết hạn sau 5 phút, chữ ký `sig` không được ghi vào log; phản hồi có `Cache-Control: no-store`, `Referrer-Policy: no-referrer` (spec 009) |
 | T10 | Học viên giả mạo vai trò giảng viên | Vai trò lấy từ token do Keycloak ký; vai trò `INSTRUCTOR`, `ADMIN` chỉ được cấp bởi quản trị trong Keycloak |
 | T11 | Giảng viên xem bài của lớp không phụ trách | M3 kiểm tra quan hệ giảng viên – lớp trước khi xin vé xem và trước khi trả bản ghi; M1 ghi nhật ký mọi vé xem |
 | T12 | Lạm dụng tạo phiên hoặc đặt trước để chiếm sức chứa | Giới hạn phiên đồng thời theo học viên; hạn mức giờ máy; giới hạn tần suất tạo phiên 10 lần mỗi phút mỗi người dùng; trần hạn mức theo giảng viên cho giờ máy, phiên đồng thời và chỗ × giờ đặt trước, chỉ quản trị đặt được |
@@ -162,3 +162,4 @@ kiểm chứng Q6.
 | 1.2 | 09/12/2026 | Kết quả thử nghiệm S4: I12 bỏ bước xóa quy tắc tường lửa vì `iptables` không chạy trong gVisor với cấu hình hiện tại |
 | 1.3 | 11/12/2026 | Hiện thực gVisor (#13): phiên `mirror` tới máy chủ gói qua bộ chuyển tiếp chạy gVisor riêng của phiên vì gVisor không nhận mạng nối vào sandbox đang chạy; cập nhật T3 và bảng rủi ro còn lại |
 | 1.4 | 16/12/2026 | Review toàn bộ M1: T6 bộ công cụ gắn tại `/.crucible-bin`, liên kết cứng, lệnh kiểm tra chạy bằng `eval` và kiểm tra mã băm; T7 script của exec đi qua stdin, tham số của chương trình con vẫn hiện, nêu rủi ro còn lại; I7 bổ sung bước đổi tên thư mục cha |
+| 1.5 | 16/12/2026 | T9: đường dẫn tải bản ghi phiên có chữ ký, không ghi `sig` vào log (spec 009) |

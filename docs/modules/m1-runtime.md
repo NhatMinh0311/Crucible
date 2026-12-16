@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.11 |
+| Phiên bản | 1.12 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -34,7 +34,7 @@ với `Tty: true` (terminal) luồng là byte thô. Nhật ký của tiến trì
 ra của exec.
 | Terminal | `coder/websocket` | Terminal WebSocket, người xem trực tiếp, ghi asciicast, tái dựng dòng lệnh |
 | Sự kiện | `amqp091-go` | Chuyển tiếp outbox; nhận sự kiện của M2, M3 |
-| Lưu bản ghi | AWS SDK for Go v2 (S3) | Tải bản ghi phiên lên SeaweedFS |
+| Lưu bản ghi | `minio-go` (S3) | Tải bản ghi phiên lên SeaweedFS (spec 009) |
 
 Tầng phiên làm việc với môi trường qua giao diện `driver.Driver`, không biết môi trường chạy ở đâu. Trên máy phát triển,
 cùng chương trình gọi Docker Engine cục bộ với runtime `runc` (CR-DOC-03 mục 2.3).
@@ -242,7 +242,9 @@ Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được x�
 | Shell thoát | Học viên gõ `exit`: mở shell mới trong cùng kết nối; phím gõ trong lúc mở lại bị bỏ, kết nối không đóng |
 | Kích thước khung | Khung từ kết nối tương tác tối đa 1 MiB (dán đoạn văn bản dài) |
 | Phiên kết thúc | Mọi kết nối của phiên bị đóng; kết nối đến sau (vé còn hạn) bị đóng với mã 4004 |
-| Ghi phiên | Đầu ra (và đầu vào với phiên `recordInput`) ghi theo asciicast v2; đệm 64 KB hoặc 10 giây rồi tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự>.part`; khi phiên kết thúc, ghép thành `recordings/<sessionId>.cast` và phát `runtime.recording.available` |
+| Ghi phiên | Mọi phiên có kết nối tương tác được ghi (spec 009). Đầu ra (sự kiện `o`), đổi kích thước (`r`) và đầu vào với phiên `recordInput` (`i`) ghi theo asciicast v2, thời gian tính từ kết nối tương tác đầu tiên; đệm 64 KB hoặc 10 giây rồi tải lên SeaweedFS thành phần `recordings/<sessionId>/<số thứ tự>.part` (kho lỗi thì giữ đệm, quá 4 MB bỏ phần cũ nhất); khi phiên kết thúc, ghép bằng luồng thành `recordings/<sessionId>.cast`, ghi `recordings` và phát `runtime.recording.available` trong một transaction. Khởi động lại thì ghép tiếp bản ghi còn dở |
+| Tải bản ghi | `getRecording` trả đường dẫn `downloadRecording` có chữ ký HMAC-SHA256 (nhãn `recording.v1`, mã phiên, thời điểm hết hạn) hết hạn sau 5 phút; `runtime-api` kiểm chữ ký trước khi tra bản ghi rồi đọc từ SeaweedFS theo luồng; SeaweedFS không mở ra ngoài |
+| Thời hạn giữ | Bản ghi của phiên `EXAM` giữ `recording.examRetentionDays` ngày, phiên khác `recording.retentionDays` ngày kể từ khi phiên kết thúc (CR-DOC-01 mục 5.6) |
 | Tái dựng dòng lệnh | Bộ đệm theo kết nối: ký tự in được thêm vào, `0x7f`/`0x08` xóa ký tự cuối, `Ctrl-U` xóa dòng, `\r` phát dòng; chuỗi escape bị bỏ qua. Khung nhập dài hơn 200 byte đánh dấu `pasted`. Tối đa 5 sự kiện mỗi giây mỗi phiên |
 | Hoạt động | Mỗi khung nhập cập nhật thời điểm hoạt động trong bộ nhớ; ghi vào `sessions.last_activity_at` tối đa mỗi 30 giây |
 | Dừng có kiểm soát | Nhận SIGTERM: ngừng nhận kết nối mới, gửi `closing` mã 4010 cho mọi kết nối, đẩy phần bản ghi còn đệm, thoát sau tối đa 20 giây. Giao diện lấy vé mới và kết nối lại; môi trường của phiên không bị ảnh hưởng |
@@ -259,6 +261,7 @@ erDiagram
     sessions ||--o{ terminal_tickets : ""
     sessions ||--o{ view_access_log : ""
     sessions ||--o{ resource_violations : ""
+    sessions ||--o| recordings : ""
     reservations ||--o{ sessions : "reservation_ref"
     settings ||--o{ settings_history : ""
 
@@ -334,6 +337,15 @@ erDiagram
         uuid viewer_user_id
         timestamptz issued_at
     }
+    recordings {
+        uuid session_id PK
+        timestamptz started_at
+        int parts
+        timestamptz finished_at
+        int duration_seconds
+        bigint size_bytes
+        timestamptz deleted_at
+    }
     resource_violations {
         uuid id PK
         uuid session_id FK
@@ -405,6 +417,8 @@ Mọi tác vụ chạy trong `runtime-api`.
 | Đối soát và dọn tài nguyên mồ côi | 60 giây | Mục 3.3, BR-M1.12; cập nhật `crucible_orphan_resources` |
 | Chuyển tiếp outbox | 1 giây | CR-DOC-03 mục 5.2 |
 | Dọn vé, khóa lặp lại an toàn, outbox, inbox | 1 giờ | Xóa bản ghi quá hạn (outbox đã gửi và inbox sau 7 ngày) |
+| Tải phần bản ghi phiên | 1 giây | Tải phần đủ 64 KB hoặc 10 giây (mục 6) |
+| Xóa bản ghi phiên quá hạn | 1 giờ | Theo `recording.*` (mục 6) |
 
 ## 11. Kiểm thử
 
@@ -455,7 +469,9 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `AMQP_URL` | Kết nối RabbitMQ | `amqp://crucible:rabbitmq-dev@localhost:5672/` |
 | `OIDC_ISSUER`, `OIDC_AUDIENCE` | Xác thực token | `http://localhost:8180/realms/crucible`, `runtime-api` |
 | `OIDC_JWKS_URL` | Địa chỉ JWKS khi dịch vụ không tới được Keycloak qua địa chỉ issuer (chạy trong container) | `<OIDC_ISSUER>/protocol/openid-connect/certs` |
-| `S3_ENDPOINT`, `S3_BUCKET` | Lưu bản ghi | `http://localhost:8333`, `recordings` |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Lưu bản ghi; `S3_ENDPOINT` rỗng thì tắt ghi phiên (máy phát triển) | Rỗng, `recordings` (môi trường chuẩn: `http://seaweedfs:8333`) |
+| `RECORDING_URL_KEY` | Khóa ký đường dẫn tải bản ghi, ít nhất 32 byte khi bật ghi phiên (bí mật) | |
+| `PUBLIC_BASE_URL` | Địa chỉ công khai của `runtime-api`, dùng trong đường dẫn tải bản ghi | `http://localhost:8081` (môi trường chuẩn: `https://<miền>/api/runtime`) |
 | `SETUP_TIMEOUT` | Thời hạn setup | `60s` |
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
@@ -482,3 +498,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.9 | 16/12/2026 | Mục 12: `SANDBOX_OVERHEAD_MEMORY` 80 MiB trên môi trường chuẩn theo thử nghiệm S5; image chuyển sang `ghcr.io/nhatminh0311` |
 | 1.10 | 16/12/2026 | Sửa theo review toàn bộ M1: mục 3.1 tệp đánh dấu của volume bộ công cụ, mục 6 đóng kết nối terminal dừng shell; BR-M1.21: `runtime.quota.write` nhận tài khoản lớp tự tạo làm tài khoản con; tạo đặt trước khóa tài khoản trước tài khoản gốc; kiểm tra giờ máy của tài khoản gốc theo phần trần chưa chia (BR-M1.18) |
 | 1.11 | 16/12/2026 | Sửa theo review toàn bộ M1 (nhóm P2): mục 3.3 đối soát khi khởi động (phiên `PROVISIONING`, container đã dừng, bộ chuyển tiếp và mạng mồ côi); mục 6 terminal; mục 8 truy vết `traceparent`; mục 12 `SESSION_IMAGE_PREFIXES` kết thúc bằng `/` |
+| 1.12 | 16/12/2026 | Ghi phiên (spec 009, #14): mục 6 ghi phiên, tải bản ghi, thời hạn giữ; mục 7 bảng `recordings`; mục 10 tác vụ tải phần, xóa bản ghi quá hạn; mục 12 `S3_*`, `RECORDING_URL_KEY`, `PUBLIC_BASE_URL`; thư viện `minio-go` |
