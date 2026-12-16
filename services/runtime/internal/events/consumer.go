@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 // Kiểu sự kiện M1 nhận (CR-DOC-03 mục 5.1).
@@ -30,6 +32,17 @@ type Incoming struct {
 	Sequence int64           `json:"sequence"`
 	Time     time.Time       `json:"time"`
 	Data     json.RawMessage `json:"data"`
+}
+
+// traceOf đọc traceparent của sự kiện (ADR-0012); thiếu, sai định dạng hoặc không phải chuỗi thì tạo mã truy vết mới,
+// không làm sự kiện bị coi là hỏng.
+func traceOf(body []byte) trace.Context {
+	var v struct {
+		Traceparent any `json:"traceparent"`
+	}
+	_ = json.Unmarshal(body, &v)
+	tp, _ := v.Traceparent.(string)
+	return trace.FromHeader(tp)
 }
 
 // Handler xử lý một sự kiện trong transaction ghi inbox; lỗi làm sự kiện được thử lại.
@@ -143,6 +156,8 @@ func (c *Consumer) consume(ctx context.Context) error {
 const retryHeader = "x-crucible-retry"
 
 func (c *Consumer) deliver(ctx context.Context, ch *amqp.Channel, d amqp.Delivery, wg *sync.WaitGroup) {
+	// Xử lý sự kiện và log của lần xử lý tiếp tục mã truy vết của sự kiện.
+	ctx = trace.With(ctx, traceOf(d.Body))
 	err := c.process(ctx, d.Body)
 	if err == nil {
 		_ = d.Ack(false)
@@ -150,12 +165,12 @@ func (c *Consumer) deliver(ctx context.Context, ch *amqp.Channel, d amqp.Deliver
 	}
 	attempt := retries(d.Headers)
 	if errors.Is(err, errPoison) || attempt >= len(c.Delays) {
-		c.Log.Error("chuyển sự kiện vào DLQ", "queue", c.Queue, "type", d.Type, "messageId", d.MessageId,
+		c.Log.ErrorContext(ctx, "chuyển sự kiện vào DLQ", "queue", c.Queue, "type", d.Type, "messageId", d.MessageId,
 			"attempts", attempt+1, "err", err)
 		_ = d.Nack(false, false)
 		return
 	}
-	c.Log.Warn("xử lý sự kiện lỗi, sẽ thử lại", "type", d.Type, "messageId", d.MessageId, "attempt", attempt+1, "err", err)
+	c.Log.WarnContext(ctx, "xử lý sự kiện lỗi, sẽ thử lại", "type", d.Type, "messageId", d.MessageId, "attempt", attempt+1, "err", err)
 	delay := c.Delays[attempt]
 	wg.Go(func() {
 		select {

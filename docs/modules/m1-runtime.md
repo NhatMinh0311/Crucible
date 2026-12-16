@@ -375,6 +375,12 @@ CR-DOC-03 mục 5.2. Hàng đợi quorum của RabbitMQ 4 không tăng `x-delive
 số lần thử lại bằng header `x-crucible-retry`: hết khoảng chờ thì phát lại tin kèm số lần mới rồi xác nhận tin cũ; quá 5
 lần thì chuyển `runtime.events.dlq`. Tin bị giao trùng khi dịch vụ dừng giữa hai bước được bảng `crucible_inbox` loại.
 
+Truy vết (ADR-0012): yêu cầu REST mang header `traceparent` thì M1 giữ mã truy vết, tạo span mới; yêu cầu không có hoặc
+sai định dạng thì M1 tạo mã mới. Mã truy vết có trong log JSON (`trace_id`), trong trường `traceId` của lỗi RFC 9457 và
+trong thuộc tính `traceparent` của sự kiện sinh ra khi xử lý yêu cầu. Sự kiện nhận được xử lý tiếp với mã truy vết của
+nó. Sự kiện sinh ra ngoài luồng xử lý yêu cầu không có `traceparent`: tác vụ định kỳ (hết hạn, nhàn rỗi) và bước dựng
+môi trường chạy nền sau khi phiên được cấp (`runtime.session.ready`, `runtime.session.failed`).
+
 ## 9. Giao diện
 
 | Màn hình, thành phần | Vai trò | Nội dung |
@@ -450,7 +456,7 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | `SETUP_TIMEOUT` | Thời hạn setup | `60s` |
 | `PROVISION_TIMEOUT` | Thời hạn dựng môi trường, gồm kéo image và setup | `5m` |
 | `SESSION_ALLOWED_CAPABILITIES` | Capability được cấp cho bài lab khai báo (BR-M1.26); chỉ đặt khi phiên chạy `runsc` | Rỗng (môi trường chuẩn: `NET_ADMIN`) |
-| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép; image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/nhatminh0311/crucible-labs/` |
+| `SESSION_IMAGE_PREFIXES` | Tiền tố image bài lab được phép, mỗi tiền tố kết thúc bằng `/` (sai thì dịch vụ không khởi động); image khác bị từ chối với 422 `ENVIRONMENT_NOT_ALLOWED` | `ghcr.io/nhatminh0311/crucible-labs/` |
 | `TOOLS_IMAGE` | Image bộ công cụ kiểm tra | `ghcr.io/nhatminh0311/crucible/tools:1.2.0` |
 | `PORT` | Cổng HTTP | `8081` |
 | `EVENTS_EXCHANGE`, `EVENTS_SOURCE` | Exchange và `source` của sự kiện | `crucible.events`, `/crucible/runtime-api` |

@@ -14,6 +14,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 func TestOutboxRelay(t *testing.T) {
@@ -39,9 +40,12 @@ func TestOutboxRelay(t *testing.T) {
 	msgs, _ := ch.Consume(q.Name, "", true, true, false, false, nil)
 
 	w := events.Writer{Source: "/crucible/runtime-api"}
+	// ADR-0012: sự kiện mang traceparent của thao tác gây ra nó.
+	tc, _ := trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	tctx := trace.With(ctx, tc)
 	err = s.InTx(ctx, func(tx pgx.Tx) error {
 		for i := 0; i < 2; i++ {
-			if _, err := w.Write(ctx, tx, events.SessionReady, "s-1", map[string]any{"sessionId": "s-1", "i": i}); err != nil {
+			if _, err := w.Write(tctx, tx, events.SessionReady, "s-1", map[string]any{"sessionId": "s-1", "i": i}); err != nil {
 				return err
 			}
 		}
@@ -72,7 +76,8 @@ func TestOutboxRelay(t *testing.T) {
 			if err := json.Unmarshal(m.Body, &env); err != nil {
 				t.Fatal(err)
 			}
-			if env.SpecVersion != "1.0" || env.Subject != "s-1" || env.Sequence != want || env.Source != "/crucible/runtime-api" {
+			if env.SpecVersion != "1.0" || env.Subject != "s-1" || env.Sequence != want || env.Source != "/crucible/runtime-api" ||
+				env.Traceparent != tc.String() {
 				t.Fatalf("envelope sai: %+v", env)
 			}
 		case <-time.After(10 * time.Second):

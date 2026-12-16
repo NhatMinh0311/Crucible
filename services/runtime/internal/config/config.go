@@ -76,8 +76,12 @@ func Load() (Config, error) {
 		}
 	}
 	// Image bài lab được phép (CR-DOC-03 mục 3.4, ENVIRONMENT_NOT_ALLOWED; CR-DOC-05 session-image-allowlist).
+	// Tiền tố phải kết thúc bằng "/": tiền tố "ghcr.io/x/labs" cũng khớp kho khác như "ghcr.io/x/labs-khac/...".
 	for _, v := range strings.Split(env("SESSION_IMAGE_PREFIXES", "ghcr.io/nhatminh0311/crucible-labs/"), ",") {
 		if v = strings.TrimSpace(v); v != "" {
+			if !strings.HasSuffix(v, "/") {
+				return c, fmt.Errorf("SESSION_IMAGE_PREFIXES: tiền tố %q phải kết thúc bằng /", v)
+			}
 			c.ImagePrefixes = append(c.ImagePrefixes, v)
 		}
 	}

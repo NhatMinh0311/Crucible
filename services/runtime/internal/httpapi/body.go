@@ -30,8 +30,12 @@ func normalizeJSON(next http.Handler) http.Handler {
 			return
 		}
 		raw, err := io.ReadAll(r.Body)
+		if tooLarge(err) {
+			problem.Write(w, r, problem.ErrPayloadTooLarge)
+			return
+		}
 		if err != nil {
-			problem.Write(w, problem.Validation("thân yêu cầu vượt 1 MiB hoặc không đọc được"))
+			problem.Write(w, r, problem.Validation("thân yêu cầu không đọc được"))
 			return
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))

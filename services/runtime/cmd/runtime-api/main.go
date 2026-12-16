@@ -24,6 +24,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
 )
 
 func main() {
@@ -31,7 +32,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(trace.LogHandler{Handler: slog.NewJSONHandler(os.Stdout, nil)})
 	slog.SetDefault(log)
 	if err := run(log); err != nil {
 		log.Error("runtime-api dừng vì lỗi", "err", err)
@@ -107,7 +108,8 @@ func run(log *slog.Logger) error {
 	runErr := make(chan error, 1)
 	wg.Go(func() { runErr <- sessions.Run(bg) })
 
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute}
 	srvErr := make(chan error, 1)
 	go func() {
 		log.Info("runtime-api lắng nghe", "port", cfg.Port, "driver", cfg.Driver)

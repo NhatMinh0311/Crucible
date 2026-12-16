@@ -307,6 +307,14 @@ func TestReservations(t *testing.T) {
 		if code, b := h.reserve(body); code != http.StatusBadRequest {
 			t.Errorf("reservationRef trùng: %d %v", code, b)
 		}
+		// CR-DOC-03 mục 3.3: gửi lại cùng khóa sau khi giờ bắt đầu đã qua vẫn nhận phản hồi đã lưu, không bị kiểm tra lại.
+		past := start.Sub(h.clock.now()) + time.Minute
+		h.clock.advance(past)
+		code, late := h.do(learning, http.MethodPost, "/v1/reservations", body, "Idempotency-Key", key)
+		h.clock.advance(-past)
+		if code != http.StatusCreated || late["id"] != first["id"] {
+			t.Errorf("gửi lại cùng khóa sau giờ bắt đầu: %d %v", code, late)
+		}
 		deadline := time.Now().Add(5 * time.Second)
 		for !slices.Contains(h.drv.Pulled(), "img/lab:2") {
 			if time.Now().After(deadline) {
