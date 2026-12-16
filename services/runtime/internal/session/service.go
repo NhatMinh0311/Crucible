@@ -240,9 +240,25 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 	return result, nil
 }
 
+// maxEnvironmentBytes là giới hạn tổng kích thước tệp và setup của RenderedEnvironment (hợp đồng runtime-api).
+const maxEnvironmentBytes = 256 << 10
+
 func files(env api.RenderedEnvironment) ([]driver.File, error) {
+	total := 0
+	if env.Setup != nil {
+		total = len(*env.Setup)
+	}
 	if env.Files == nil {
+		if total > maxEnvironmentBytes {
+			return nil, fmt.Errorf("tổng kích thước tệp và setup %d byte vượt 256 KiB", total)
+		}
 		return nil, nil
+	}
+	for _, f := range *env.Files {
+		total += len(f.Content)
+	}
+	if total > maxEnvironmentBytes {
+		return nil, fmt.Errorf("tổng kích thước tệp và setup %d byte vượt 256 KiB", total)
 	}
 	out := make([]driver.File, 0, len(*env.Files))
 	for _, f := range *env.Files {

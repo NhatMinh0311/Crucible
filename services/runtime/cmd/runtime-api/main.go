@@ -108,7 +108,8 @@ func run(log *slog.Logger) error {
 	runErr := make(chan error, 1)
 	wg.Go(func() { runErr <- sessions.Run(bg) })
 
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute}
 	srvErr := make(chan error, 1)
 	go func() {
 		log.Info("runtime-api lắng nghe", "port", cfg.Port, "driver", cfg.Driver)

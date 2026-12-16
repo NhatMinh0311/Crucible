@@ -33,3 +33,15 @@ func TestLabReservedMemory(t *testing.T) {
 		t.Fatal("giá trị sai phải báo lỗi")
 	}
 }
+
+// CR-DOC-05 session-image-allowlist: tiền tố image phải kết thúc bằng "/" để không khớp kho có tên bắt đầu giống.
+func TestImagePrefixesEndWithSlash(t *testing.T) {
+	t.Setenv("SESSION_IMAGE_PREFIXES", "ghcr.io/a/labs/, ghcr.io/b/labs/")
+	if c, err := Load(); err != nil || len(c.ImagePrefixes) != 2 {
+		t.Fatalf("tiền tố hợp lệ: %v, %v", c.ImagePrefixes, err)
+	}
+	t.Setenv("SESSION_IMAGE_PREFIXES", "ghcr.io/a/labs")
+	if _, err := Load(); err == nil {
+		t.Fatal("tiền tố không kết thúc bằng / phải báo lỗi")
+	}
+}

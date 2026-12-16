@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
@@ -79,6 +80,8 @@ type Verifier struct {
 // NewVerifier tạo bộ kiểm tra lấy khóa công khai từ JWKS của realm. Không gọi discovery khi khởi động để dịch vụ chạy
 // được khi Keycloak chưa sẵn sàng.
 func NewVerifier(ctx context.Context, issuer, jwksURL, audience string) *Verifier {
+	// Lần tải JWKS không theo context của yêu cầu; không có thời hạn thì Keycloak treo làm mọi yêu cầu chờ cùng lần tải.
+	ctx = oidc.ClientContext(ctx, &http.Client{Timeout: 10 * time.Second})
 	keys := oidc.NewRemoteKeySet(ctx, jwksURL)
 	return &Verifier{v: oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: audience})}
 }
