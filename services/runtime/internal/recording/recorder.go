@@ -1,0 +1,412 @@
+package recording
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
+)
+
+// RecordingAvailable là kiểu sự kiện báo bản ghi đã sẵn sàng (CR-DOC-03 mục 5.1).
+const RecordingAvailable = "runtime.recording.available"
+
+// Giới hạn đệm (spec 009 FR-003).
+const (
+	FlushSize = 64 << 10
+	FlushAge  = 10 * time.Second
+	MaxBuffer = 4 << 20
+)
+
+// Recorder ghi luồng terminal của các phiên. Một bản Recorder cho mỗi runtime-api.
+type Recorder struct {
+	Objects Objects
+	Store   *store.Store
+	Events  events.Writer
+	Log     *slog.Logger
+	// Now thay đồng hồ trong kiểm thử.
+	Now func() time.Time
+
+	mu   sync.Mutex
+	recs map[uuid.UUID]*rec
+}
+
+type rec struct {
+	mu       sync.Mutex
+	id       uuid.UUID
+	started  time.Time
+	parts    int
+	events   [][]byte // dòng sự kiện đã mã hóa, chưa tải lên
+	size     int
+	oldest   time.Time
+	carry    []byte // byte UTF-8 chưa trọn ở cuối khối đầu ra trước
+	width    uint
+	height   uint
+	flushing bool
+	dropped  int
+}
+
+func (r *Recorder) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// get trả bộ đệm của phiên, tạo dòng bản ghi trong CSDL ở lần đầu; runtime-api khởi động lại thì đọc mốc thời gian và
+// số phần đã tải để tiếp tục cùng bản ghi.
+func (r *Recorder) get(ctx context.Context, id uuid.UUID) (*rec, error) {
+	r.mu.Lock()
+	if r.recs == nil {
+		r.recs = map[uuid.UUID]*rec{}
+	}
+	if x, ok := r.recs[id]; ok {
+		r.mu.Unlock()
+		return x, nil
+	}
+	r.mu.Unlock()
+	row, err := store.StartRecording(ctx, r.Store.Pool, id, r.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	if row.FinishedAt != nil {
+		return nil, errFinished
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if x, ok := r.recs[id]; ok {
+		return x, nil
+	}
+	x := &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
+	r.recs[id] = x
+	return x, nil
+}
+
+var errFinished = errors.New("bản ghi đã ghép")
+
+func (x *rec) add(at time.Time, kind, data string) {
+	t := max(0, at.Sub(x.started).Seconds())
+	line, _ := json.Marshal([]any{float64(int64(t*1e6)) / 1e6, kind, data})
+	line = append(line, '\n')
+	if len(x.events) == 0 {
+		x.oldest = at
+	}
+	x.events = append(x.events, line)
+	x.size += len(line)
+	// Kho đối tượng lỗi lâu: bỏ sự kiện cũ nhất thay vì dùng bộ nhớ không giới hạn (FR-003).
+	for x.size > MaxBuffer && len(x.events) > 1 {
+		x.size -= len(x.events[0])
+		x.events = x.events[1:]
+		x.dropped++
+	}
+}
+
+// utf8Text ghép phần dư của khối trước, giữ lại byte chưa trọn ở cuối, thay byte sai bằng U+FFFD.
+func (x *rec) utf8Text(p []byte) string {
+	data := append(x.carry, p...)
+	x.carry = nil
+	// Tối đa 3 byte cuối có thể là phần đầu của một ký tự nhiều byte chưa nhận đủ.
+	for n := 1; n <= 3 && n <= len(data); n++ {
+		b := data[len(data)-n]
+		if utf8.RuneStart(b) {
+			if !utf8.FullRune(data[len(data)-n:]) {
+				x.carry = append([]byte(nil), data[len(data)-n:]...)
+				data = data[:len(data)-n]
+			}
+			break
+		}
+	}
+	return strings.ToValidUTF8(string(data), "�")
+}
+
+func (r *Recorder) record(id uuid.UUID, fn func(x *rec, at time.Time)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	x, err := r.get(ctx, id)
+	if err != nil {
+		if !errors.Is(err, errFinished) {
+			r.Log.Warn("bắt đầu bản ghi", "session", id, "err", err)
+		}
+		return
+	}
+	x.mu.Lock()
+	fn(x, r.now())
+	x.mu.Unlock()
+}
+
+// Output ghi đầu ra của terminal (sự kiện "o").
+func (r *Recorder) Output(id uuid.UUID, p []byte) {
+	r.record(id, func(x *rec, at time.Time) {
+		if s := x.utf8Text(p); s != "" {
+			x.add(at, "o", s)
+		}
+	})
+}
+
+// Input ghi đầu vào của học viên (sự kiện "i"); chỉ gọi với phiên recordInput (FR-002).
+func (r *Recorder) Input(id uuid.UUID, p []byte) {
+	r.record(id, func(x *rec, at time.Time) {
+		x.add(at, "i", strings.ToValidUTF8(string(p), "�"))
+	})
+}
+
+// Resize ghi kích thước terminal (sự kiện "r"); lần đầu của bản ghi chỉ đặt kích thước cho header.
+func (r *Recorder) Resize(id uuid.UUID, cols, rows uint) {
+	r.record(id, func(x *rec, at time.Time) {
+		if x.parts == 0 && len(x.events) == 0 {
+			x.width, x.height = cols, rows
+			return
+		}
+		x.add(at, "r", fmt.Sprintf("%dx%d", cols, rows))
+	})
+}
+
+func partKey(id uuid.UUID, n int) string { return fmt.Sprintf("recordings/%s/%06d.part", id, n) }
+func castKey(id uuid.UUID) string        { return "recordings/" + id.String() + ".cast" }
+
+// flush tải các sự kiện đang đệm thành một phần. force: tải cả khi chưa đủ 64 KB hoặc 10 giây, kể cả phần chỉ có header.
+func (r *Recorder) flush(ctx context.Context, x *rec, force bool) error {
+	x.mu.Lock()
+	due := x.size >= FlushSize || (len(x.events) > 0 && r.now().Sub(x.oldest) >= FlushAge)
+	if x.flushing || (!due && !force) || (len(x.events) == 0 && x.parts > 0) {
+		x.mu.Unlock()
+		return nil
+	}
+	x.flushing = true
+	n, part := len(x.events), x.parts
+	var buf bytes.Buffer
+	if part == 0 {
+		hdr, _ := json.Marshal(map[string]any{"version": 2, "width": x.width, "height": x.height,
+			"timestamp": x.started.Unix(), "env": map[string]string{"TERM": "xterm-256color"}})
+		buf.Write(append(hdr, '\n'))
+	}
+	for _, e := range x.events[:n] {
+		buf.Write(e)
+	}
+	dropped := x.dropped
+	x.dropped = 0
+	x.mu.Unlock()
+	if dropped > 0 {
+		r.Log.Warn("bỏ sự kiện bản ghi vì kho đối tượng lỗi lâu", "session", x.id, "events", dropped)
+	}
+
+	err := r.Objects.Put(ctx, partKey(x.id, part), bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err == nil {
+		err = store.SetRecordingParts(ctx, r.Store.Pool, x.id, part+1)
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.flushing = false
+	if err != nil {
+		return fmt.Errorf("tải phần %d của bản ghi: %w", part, err)
+	}
+	x.parts = part + 1
+	// Sự kiện mới đến trong lúc tải nằm sau n sự kiện đã tải; phần cũ có thể đã bị bỏ do vượt giới hạn.
+	sent := min(n, len(x.events))
+	for _, e := range x.events[:sent] {
+		x.size -= len(e)
+	}
+	x.events = x.events[sent:]
+	if len(x.events) > 0 {
+		x.oldest = r.now()
+	}
+	return nil
+}
+
+// Run tải các phần đến hạn mỗi giây cho tới khi ctx kết thúc, rồi đẩy hết phần còn đệm (dừng có kiểm soát, FR-005).
+func (r *Recorder) Run(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			r.flushAll(fctx, true)
+			cancel()
+			return
+		case <-t.C:
+			r.flushAll(ctx, false)
+		}
+	}
+}
+
+func (r *Recorder) flushAll(ctx context.Context, force bool) {
+	r.mu.Lock()
+	all := make([]*rec, 0, len(r.recs))
+	for _, x := range r.recs {
+		all = append(all, x)
+	}
+	r.mu.Unlock()
+	for _, x := range all {
+		x.mu.Lock()
+		empty := len(x.events) == 0
+		x.mu.Unlock()
+		if force && empty {
+			continue
+		}
+		if err := r.flush(ctx, x, force); err != nil {
+			r.Log.Warn("tải bản ghi", "session", x.id, "err", err)
+		}
+	}
+}
+
+// Finish đẩy phần còn đệm, ghép các phần thành recordings/<id>.cast, ghi CSDL và phát runtime.recording.available trong
+// cùng transaction, rồi xóa các phần (FR-004). Phiên không có bản ghi thì bỏ qua. Gọi lại an toàn.
+func (r *Recorder) Finish(ctx context.Context, id uuid.UUID) error {
+	row, err := store.GetRecording(ctx, r.Store.Pool, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.FinishedAt != nil {
+		return nil
+	}
+	r.mu.Lock()
+	x, ok := r.recs[id]
+	r.mu.Unlock()
+	if !ok {
+		x = &rec{id: id, started: row.StartedAt, parts: row.Parts, width: 80, height: 24}
+	}
+	for attempt := 0; ; attempt++ {
+		x.mu.Lock()
+		pending := len(x.events) > 0 || x.parts == 0
+		x.mu.Unlock()
+		if !pending {
+			break
+		}
+		if err := r.flush(ctx, x, true); err != nil {
+			if attempt >= 2 {
+				return err
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	keys, err := r.Objects.List(ctx, "recordings/"+id.String()+"/")
+	if err != nil {
+		return fmt.Errorf("liệt kê phần của bản ghi: %w", err)
+	}
+	// Ghép bằng luồng: phần được đọc lần lượt và ghi thẳng vào đối tượng mới, không nạp cả bản ghi vào bộ nhớ.
+	pr, pw := io.Pipe()
+	sizeCh := make(chan int64, 1)
+	go func() {
+		var size int64
+		defer func() { sizeCh <- size }()
+		for _, k := range keys {
+			rc, err := r.Objects.Get(ctx, k)
+			if err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+			n, err := io.Copy(pw, rc)
+			_ = rc.Close()
+			size += n
+			if err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		_ = pw.Close()
+	}()
+	if err := r.Objects.Put(ctx, castKey(id), pr, -1); err != nil {
+		_ = pr.CloseWithError(err)
+		<-sizeCh
+		return fmt.Errorf("ghép bản ghi: %w", err)
+	}
+	size := <-sizeCh
+	err = r.Store.InTx(ctx, func(tx pgx.Tx) error {
+		cur, err := store.LockRecording(ctx, tx, id)
+		if err != nil || cur.FinishedAt != nil {
+			return err
+		}
+		sess, err := store.GetSession(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		end := r.now().UTC()
+		if sess.EndedAt != nil {
+			end = *sess.EndedAt
+		}
+		duration := max(0, int(end.Sub(cur.StartedAt).Round(time.Second)/time.Second))
+		if err := store.FinishRecording(ctx, tx, id, r.now().UTC(), duration, size); err != nil {
+			return err
+		}
+		_, err = r.Events.Write(ctx, tx, RecordingAvailable, id.String(), map[string]any{
+			"sessionId": id, "durationSeconds": duration, "labels": sess.Labels,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("ghi bản ghi đã ghép: %w", err)
+	}
+	for _, k := range keys {
+		if err := r.Objects.Delete(ctx, k); err != nil {
+			r.Log.Warn("xóa phần của bản ghi", "key", k, "err", err)
+		}
+	}
+	r.mu.Lock()
+	delete(r.recs, id)
+	r.mu.Unlock()
+	return nil
+}
+
+// FinishPending ghép bản ghi của các phiên đã kết thúc mà chưa ghép (runtime-api dừng giữa chừng, FR-005).
+func (r *Recorder) FinishPending(ctx context.Context) {
+	ids, err := store.UnfinishedRecordings(ctx, r.Store.Pool)
+	if err != nil {
+		r.Log.Warn("đọc bản ghi chưa ghép", "err", err)
+		return
+	}
+	for _, id := range ids {
+		if err := r.Finish(ctx, id); err != nil {
+			r.Log.Warn("ghép bản ghi", "session", id, "err", err)
+		}
+	}
+}
+
+// Expire xóa bản ghi quá thời hạn giữ (FR-010).
+func (r *Recorder) Expire(ctx context.Context, examDays, otherDays int) {
+	ids, err := store.ExpiredRecordings(ctx, r.Store.Pool, r.now().UTC(), examDays, otherDays)
+	if err != nil {
+		r.Log.Warn("đọc bản ghi quá hạn", "err", err)
+		return
+	}
+	for _, id := range ids {
+		if err := r.Objects.Delete(ctx, castKey(id)); err != nil {
+			r.Log.Warn("xóa bản ghi quá hạn", "session", id, "err", err)
+			continue
+		}
+		if err := store.MarkRecordingDeleted(ctx, r.Store.Pool, id, r.now().UTC()); err != nil {
+			r.Log.Warn("ghi bản ghi đã xóa", "session", id, "err", err)
+		}
+	}
+}
+
+// Open mở bản ghi đã ghép để tải; bản ghi chưa có, chưa ghép hoặc đã xóa trả store.ErrNotFound.
+func (r *Recorder) Open(ctx context.Context, id uuid.UUID) (io.ReadCloser, *store.Recording, error) {
+	row, err := store.GetRecording(ctx, r.Store.Pool, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if row.FinishedAt == nil || row.DeletedAt != nil {
+		return nil, nil, store.ErrNotFound
+	}
+	rc, err := r.Objects.Get(ctx, castKey(id))
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil, store.ErrNotFound
+	}
+	return rc, row, err
+}

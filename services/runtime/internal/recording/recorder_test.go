@@ -1,0 +1,277 @@
+package recording
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
+)
+
+type clock struct{ t atomic.Int64 }
+
+func (c *clock) now() time.Time          { return time.Unix(0, c.t.Load()).UTC() }
+func (c *clock) advance(d time.Duration) { c.t.Add(int64(d)) }
+
+func newRecorder(t *testing.T, st *store.Store, objs Objects, clk *clock) *Recorder {
+	return &Recorder{Objects: objs, Store: st, Events: events.Writer{Source: "/test"}, Log: slog.Default(), Now: clk.now}
+}
+
+func newSession(t *testing.T, st *store.Store, priority string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	err := store.InsertSession(context.Background(), st.Pool, &store.Session{ID: id, OwnerUserID: uuid.New(),
+		Priority: priority, Profile: "small", Image: "img/lab:1", QuotaAccountRef: "class:rec",
+		Labels: map[string]string{"attemptId": "a1"}, Environment: []byte(`{}`), Phase: store.PhaseReady,
+		CreatedAt: time.Now().UTC(), TTLMinutes: 60, IdleMinutes: 15, MemoryLimitBytes: 256 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func endSession(t *testing.T, st *store.Store, id uuid.UUID, at time.Time) {
+	t.Helper()
+	if _, err := st.Pool.Exec(context.Background(), `UPDATE sessions SET phase = 'TERMINATED', ended_at = $2 WHERE id = $1`,
+		id, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// parseCast đọc asciicast v2: header và các sự kiện.
+func parseCast(t *testing.T, b []byte) (map[string]any, [][]any) {
+	t.Helper()
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	var hdr map[string]any
+	var evs [][]any
+	for i := 0; sc.Scan(); i++ {
+		if i == 0 {
+			if err := json.Unmarshal(sc.Bytes(), &hdr); err != nil {
+				t.Fatalf("header: %v: %s", err, sc.Text())
+			}
+			continue
+		}
+		var e []any
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			t.Fatalf("sự kiện %d: %v: %s", i, err, sc.Text())
+		}
+		evs = append(evs, e)
+	}
+	return hdr, evs
+}
+
+func TestRecorder(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+	open := func(t *testing.T) *store.Store {
+		st, err := store.Open(ctx, testenv.FreshDatabase(t, pg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(st.Close)
+		return st
+	}
+
+	t.Run("AC-R3.4 FR-002 FR-004 bản ghi đúng thứ tự, nhịp thời gian, phát recording.available", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		clk.t.Store(time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC).UnixNano())
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		r.Resize(id, 120, 32)
+		r.Output(id, []byte("$ "))
+		clk.advance(1500 * time.Millisecond)
+		r.Input(id, []byte("ls\r"))
+		r.Output(id, []byte("ls\r\nNHIEM-VU.txt\r\n"))
+		clk.advance(2 * time.Second)
+		r.Resize(id, 100, 30)
+		r.Output(id, []byte("ti\xe1\xba")) // "tiế" tách giữa hai khối
+		r.Output(id, []byte("\xbfng Vi\xe1\xbb\x87t\xff"))
+		clk.advance(10 * time.Second)
+		r.flushAll(ctx, false) // đến hạn 10 giây: tải phần 0
+		r.Output(id, []byte("cuối"))
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		hdr, evs := parseCast(t, objs.Bytes(castKey(id)))
+		if hdr["version"] != 2.0 || hdr["width"] != 120.0 || hdr["height"] != 32.0 {
+			t.Errorf("header: %v", hdr)
+		}
+		want := [][]any{{0.0, "o", "$ "}, {1.5, "i", "ls\r"}, {1.5, "o", "ls\r\nNHIEM-VU.txt\r\n"},
+			{3.5, "r", "100x30"}, {3.5, "o", "ti"}, {3.5, "o", "ếng Việt�"}, {13.5, "o", "cuối"}}
+		if len(evs) != len(want) {
+			t.Fatalf("sự kiện: %v", evs)
+		}
+		for i := range want {
+			if evs[i][0] != want[i][0] || evs[i][1] != want[i][1] || evs[i][2] != want[i][2] {
+				t.Errorf("sự kiện %d: %v, mong đợi %v", i, evs[i], want[i])
+			}
+		}
+		if keys, _ := objs.List(ctx, "recordings/"+id.String()+"/"); len(keys) != 0 {
+			t.Errorf("phần chưa xóa: %v", keys)
+		}
+		rec, err := store.GetRecording(ctx, st.Pool, id)
+		if err != nil || rec.FinishedAt == nil || *rec.DurationSeconds != 14 || *rec.SizeBytes != int64(len(objs.Bytes(castKey(id)))) {
+			t.Errorf("CSDL: %+v %v", rec, err)
+		}
+		var typ string
+		var payload []byte
+		if err := st.Pool.QueryRow(ctx, `SELECT type, payload FROM crucible_outbox WHERE subject = $1`, id.String()).
+			Scan(&typ, &payload); err != nil || typ != RecordingAvailable ||
+			!strings.Contains(string(payload), `"durationSeconds": 14`) || !strings.Contains(string(payload), `"attemptId": "a1"`) {
+			t.Errorf("sự kiện: %s %s %v", typ, payload, err)
+		}
+		// Gọi lại không phát thêm sự kiện.
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM crucible_outbox WHERE subject = $1`, id.String()).Scan(&n)
+		if n != 1 {
+			t.Errorf("Finish gọi lại phát %d sự kiện", n)
+		}
+		rc, row, err := r.Open(ctx, id)
+		if err != nil || row == nil {
+			t.Fatal(err)
+		}
+		_ = rc.Close()
+	})
+
+	t.Run("SC-002 FR-003 kho đối tượng lỗi tạm thời không mất sự kiện, lỗi lâu thì giới hạn 4 MB", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		objs.SetFail(true)
+		r.Output(id, bytes.Repeat([]byte("a"), FlushSize))
+		r.flushAll(ctx, false)
+		r.Output(id, []byte("sau lỗi"))
+		objs.SetFail(false)
+		r.flushAll(ctx, false)
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		_, evs := parseCast(t, objs.Bytes(castKey(id)))
+		if len(evs) != 2 || evs[1][2] != "sau lỗi" {
+			t.Fatalf("mất sự kiện khi kho lỗi: %d sự kiện", len(evs))
+		}
+
+		id2 := newSession(t, st, "PRACTICE")
+		objs.SetFail(true)
+		for i := range 100 {
+			r.Output(id2, []byte(strings.Repeat(string(rune('A'+i%26)), 64<<10)))
+		}
+		r.mu.Lock()
+		x := r.recs[id2]
+		r.mu.Unlock()
+		x.mu.Lock()
+		size, first := x.size, string(x.events[0])
+		x.mu.Unlock()
+		if size > MaxBuffer || strings.Contains(first, `"AAAA`) {
+			t.Errorf("đệm %d byte, sự kiện cũ nhất chưa bị bỏ", size)
+		}
+	})
+
+	t.Run("FR-005 khởi động lại tiếp tục số thứ tự, ghép bản ghi chưa ghép", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r1 := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "EXAM")
+		r1.Output(id, []byte("trước"))
+		ctx1, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { r1.Run(ctx1); close(done) }()
+		cancel() // dừng có kiểm soát: đẩy phần còn đệm
+		<-done
+		clk.advance(5 * time.Second)
+		r2 := newRecorder(t, st, objs, clk) // runtime-api khởi động lại
+		r2.Output(id, []byte("sau"))
+		r2.flushAll(ctx, true)
+		endSession(t, st, id, clk.now())
+		r3 := newRecorder(t, st, objs, clk) // chết trước khi ghép
+		r3.FinishPending(ctx)
+		_, evs := parseCast(t, objs.Bytes(castKey(id)))
+		if len(evs) != 2 || evs[0][2] != "trước" || evs[1][2] != "sau" || evs[1][0] != 5.0 {
+			t.Fatalf("bản ghi sau khởi động lại: %v", evs)
+		}
+	})
+
+	t.Run("FR-010 xóa bản ghi quá thời hạn theo loại phiên", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		clk.t.Store(time.Now().UnixNano())
+		r := newRecorder(t, st, objs, clk)
+		exam, practice := newSession(t, st, "EXAM"), newSession(t, st, "PRACTICE")
+		for _, id := range []uuid.UUID{exam, practice} {
+			r.Output(id, []byte("x"))
+			endSession(t, st, id, clk.now())
+			if err := r.Finish(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clk.advance(20 * 24 * time.Hour)
+		r.Expire(ctx, 60, 15)
+		if _, _, err := r.Open(ctx, practice); err != store.ErrNotFound {
+			t.Errorf("bản ghi luyện tập quá 15 ngày chưa bị xóa: %v", err)
+		}
+		if rc, _, err := r.Open(ctx, exam); err != nil {
+			t.Errorf("bản ghi thi 20 ngày bị xóa: %v", err)
+		} else {
+			_, _ = io.Copy(io.Discard, rc)
+			_ = rc.Close()
+		}
+		r.Expire(ctx, 7, 15) // ADMIN giảm thời hạn thi: áp dụng cho bản ghi đã có
+		if _, _, err := r.Open(ctx, exam); err != store.ErrNotFound {
+			t.Errorf("đổi tham số không áp dụng cho bản ghi đã có: %v", err)
+		}
+	})
+
+	t.Run("phiên không mở terminal không có bản ghi", func(t *testing.T) {
+		st, objs, clk := open(t), NewMemory(), &clock{}
+		r := newRecorder(t, st, objs, clk)
+		id := newSession(t, st, "PRACTICE")
+		endSession(t, st, id, clk.now())
+		if err := r.Finish(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := r.Open(ctx, id); err != store.ErrNotFound {
+			t.Errorf("mong đợi không có bản ghi: %v", err)
+		}
+	})
+}
+
+// FR-006, FR-007, SC-003: đường dẫn có chữ ký.
+func TestSigner(t *testing.T) {
+	s := Signer{Key: bytes.Repeat([]byte("k"), 32), BaseURL: "https://crucible.local/api/runtime/"}
+	id := uuid.New()
+	now := time.Unix(1797400000, 0)
+	u, exp := s.URL(id, now)
+	if !strings.HasPrefix(u, "https://crucible.local/api/runtime/v1/recordings/"+id.String()+"?") || !exp.Equal(now.Add(URLTTL)) {
+		t.Fatalf("url %s, hết hạn %v", u, exp)
+	}
+	sig := s.mac(id, exp.Unix())
+	if err := s.Verify(id, exp.Unix(), sig, now.Add(4*time.Minute)); err != nil {
+		t.Errorf("chữ ký đúng bị từ chối: %v", err)
+	}
+	for name, err := range map[string]error{
+		"hết hạn":      s.Verify(id, exp.Unix(), sig, now.Add(6*time.Minute)),
+		"sửa thời hạn": s.Verify(id, exp.Unix()+3600, sig, now),
+		"sửa mã phiên": s.Verify(uuid.New(), exp.Unix(), sig, now),
+		"sửa chữ ký":   s.Verify(id, exp.Unix(), strings.Repeat("0", 64), now),
+		"khóa khác ký": Signer{Key: bytes.Repeat([]byte("x"), 32)}.Verify(id, exp.Unix(), sig, now),
+	} {
+		if err == nil {
+			t.Errorf("%s: được chấp nhận", name)
+		}
+	}
+}

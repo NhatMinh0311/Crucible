@@ -1,0 +1,174 @@
+// Package recording ghi luồng terminal của phiên thành asciicast v2, lưu lên kho đối tượng S3 (SeaweedFS), ghép khi
+// phiên kết thúc, xóa theo thời hạn giữ và phục vụ đường dẫn tải có chữ ký (spec 009, CR-MOD-M1 mục 6).
+package recording
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+)
+
+// ErrNotFound là đối tượng không tồn tại.
+var ErrNotFound = errors.New("không có đối tượng")
+
+// Objects là kho đối tượng của bản ghi.
+type Objects interface {
+	Put(ctx context.Context, key string, r io.Reader, size int64) error
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	List(ctx context.Context, prefix string) ([]string, error)
+	Delete(ctx context.Context, key string) error
+}
+
+// S3 là kho đối tượng qua giao diện S3.
+type S3 struct {
+	c      *minio.Client
+	bucket string
+}
+
+// NewS3 nối kho S3 tại endpoint (ví dụ http://seaweedfs:8333) và tạo bucket nếu chưa có.
+func NewS3(ctx context.Context, endpoint, bucket, accessKey, secretKey string) (*S3, error) {
+	secure := strings.HasPrefix(endpoint, "https://")
+	host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
+	c, err := minio.New(host, &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, ""), Secure: secure})
+	if err != nil {
+		return nil, fmt.Errorf("kết nối kho đối tượng: %w", err)
+	}
+	ok, err := c.BucketExists(ctx, bucket)
+	if err != nil {
+		return nil, fmt.Errorf("kiểm tra bucket %s: %w", bucket, err)
+	}
+	if !ok {
+		if err := c.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil {
+			return nil, fmt.Errorf("tạo bucket %s: %w", bucket, err)
+		}
+	}
+	return &S3{c: c, bucket: bucket}, nil
+}
+
+// Put ghi đối tượng; size -1 khi chưa biết kích thước (ghi theo luồng).
+func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	_, err := s.c.PutObject(ctx, s.bucket, key, r, size, minio.PutObjectOptions{ContentType: "application/x-asciicast"})
+	return err
+}
+
+// Get mở đối tượng để đọc.
+func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	o, err := s.c.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	// GetObject không gọi mạng tới lần đọc đầu; Stat để báo không tồn tại ngay.
+	if _, err := o.Stat(); err != nil {
+		_ = o.Close()
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return o, nil
+}
+
+// List trả khóa có tiền tố, theo thứ tự từ điển.
+func (s *S3) List(ctx context.Context, prefix string) ([]string, error) {
+	var out []string
+	for o := range s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if o.Err != nil {
+			return nil, o.Err
+		}
+		out = append(out, o.Key)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// Delete xóa đối tượng; không có thì bỏ qua.
+func (s *S3) Delete(ctx context.Context, key string) error {
+	return s.c.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
+
+// Memory là kho đối tượng trong bộ nhớ cho kiểm thử; Fail làm mọi thao tác lỗi.
+type Memory struct {
+	mu   sync.Mutex
+	objs map[string][]byte
+	Fail bool
+}
+
+var errMemoryDown = errors.New("kho đối tượng giả đang lỗi")
+
+// NewMemory tạo kho đối tượng trong bộ nhớ.
+func NewMemory() *Memory { return &Memory{objs: map[string][]byte{}} }
+
+// SetFail bật, tắt lỗi.
+func (m *Memory) SetFail(v bool) {
+	m.mu.Lock()
+	m.Fail = v
+	m.mu.Unlock()
+}
+
+func (m *Memory) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail {
+		return errMemoryDown
+	}
+	m.objs[key] = b
+	return nil
+}
+
+func (m *Memory) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail {
+		return nil, errMemoryDown
+	}
+	b, ok := m.objs[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+
+func (m *Memory) List(_ context.Context, prefix string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail {
+		return nil, errMemoryDown
+	}
+	var out []string
+	for k := range m.objs {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (m *Memory) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail {
+		return errMemoryDown
+	}
+	delete(m.objs, key)
+	return nil
+}
+
+// Bytes trả nội dung đối tượng (kiểm thử).
+func (m *Memory) Bytes(key string) []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]byte(nil), m.objs[key]...)
+}
