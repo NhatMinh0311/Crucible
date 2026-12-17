@@ -172,7 +172,7 @@ func (s *Service) adminView(sess *store.Session, positions map[uuid.UUID]int) ap
 		ReadyAt: utcPtr(v.ReadyAt), ExpiresAt: utcPtr(v.ExpiresAt), EndedAt: utcPtr(v.EndedAt), EndReason: v.EndReason,
 		FailureDetail: v.FailureDetail, Labels: v.Labels, ResourceUsage: v.ResourceUsage,
 		Profile: api.Profile(sess.Profile), Image: sess.Image, QuotaAccountRef: sess.QuotaAccountRef,
-		ReservationRef: sess.ReservationRef,
+		ReservationRef: sess.ReservationRef, TtlMinutes: v.TtlMinutes,
 	}
 	if out.Labels == nil {
 		out.Labels = map[string]string{}

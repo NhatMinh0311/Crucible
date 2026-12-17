@@ -74,6 +74,16 @@ func UsedMinutes(ctx context.Context, q Querier, ref string, weekStart time.Time
 	return n, err
 }
 
+// HeldMinutes trả tổng số phút tối đa (thời hạn cộng gia hạn) của các phiên PRACTICE chưa kết thúc của tài khoản: phần
+// giữ chỗ trong trần giờ máy cho tới khi phiên kết thúc và được ghi sổ theo số phút thực tế (#113).
+func HeldMinutes(ctx context.Context, q Querier, ref string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(ttl_minutes + extension_minutes), 0) FROM sessions
+		WHERE quota_account_ref = $1 AND priority = 'PRACTICE' AND phase IN ('PENDING', 'PROVISIONING', 'READY', 'EXPIRING')`,
+		ref).Scan(&n)
+	return n, err
+}
+
 // ActiveSessionsOf đếm phiên chưa kết thúc của tài khoản; withChildren thì gồm cả các tài khoản con.
 func ActiveSessionsOf(ctx context.Context, q Querier, ref string, withChildren bool) (int, error) {
 	var n int

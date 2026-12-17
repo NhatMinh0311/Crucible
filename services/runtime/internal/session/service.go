@@ -489,23 +489,15 @@ func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session
 	if sess.Priority != string(api.PRACTICE) {
 		return nil
 	}
-	used, err := store.UsedMinutes(ctx, tx, acct.Ref, capacity.WeekStart(sess.CreatedAt))
+	room, err := quotaRoom(ctx, tx, acct, sess.CreatedAt)
 	if err != nil {
 		return err
 	}
-	// BR-M1.18: tài khoản gốc chỉ tự dùng phần trần chưa chia cho tài khoản con, để tổng tiêu thụ của giảng viên và các
-	// lớp không vượt trần (quyết định 16/12/2026).
-	limit := acct.WeeklyMinutes
-	if acct.ParentRef == nil {
-		_, allocated, err := store.ChildrenSummary(ctx, tx, acct.Ref, "")
-		if err != nil {
-			return err
-		}
-		limit = max(0, acct.WeeklyMinutes-allocated)
+	if room.left() < minTTLMinutes {
+		return errQuota(room.message(acct.Ref))
 	}
-	if used >= limit {
-		return errQuota(fmt.Sprintf("Tài khoản %s đã dùng %d/%d phút giờ máy của tuần dành cho chính nó", acct.Ref, used, limit))
-	}
+	// Cắt thời hạn về phần còn lại của trần: phiên không thể dùng quá số phút tài khoản còn (#113).
+	sess.TTLMinutes = min(sess.TTLMinutes, room.left())
 	own, err := store.ActiveSessionsOf(ctx, tx, acct.Ref, false)
 	if err != nil {
 		return err
@@ -523,6 +515,45 @@ func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session
 	return nil
 }
 
+// minTTLMinutes, minExtensionMinutes là giá trị nhỏ nhất của thời hạn và số phút gia hạn theo hợp đồng runtime-api.
+const (
+	minTTLMinutes       = 10
+	minExtensionMinutes = 5
+)
+
+// quotaUse là trạng thái trần giờ máy của một tài khoản trong tuần: đã ghi sổ, đang giữ cho phiên PRACTICE chưa kết thúc
+// và trần dành cho chính tài khoản.
+type quotaUse struct{ used, held, limit int }
+
+func (q quotaUse) left() int { return max(0, q.limit-q.used-q.held) }
+
+func (q quotaUse) message(ref string) string {
+	return fmt.Sprintf("Tài khoản %s đã dùng %d và đang giữ %d trên %d phút giờ máy của tuần dành cho chính nó",
+		ref, q.used, q.held, q.limit)
+}
+
+// quotaRoom tính trạng thái trần giờ máy của tài khoản đã khóa (BR-M1.2, #113). BR-M1.18: tài khoản gốc chỉ tự dùng phần
+// trần chưa chia cho tài khoản con, để tổng tiêu thụ của giảng viên và các lớp không vượt trần (quyết định 16/12/2026).
+func quotaRoom(ctx context.Context, tx pgx.Tx, acct *store.QuotaAccount, at time.Time) (quotaUse, error) {
+	var q quotaUse
+	var err error
+	if q.used, err = store.UsedMinutes(ctx, tx, acct.Ref, capacity.WeekStart(at)); err != nil {
+		return q, err
+	}
+	if q.held, err = store.HeldMinutes(ctx, tx, acct.Ref); err != nil {
+		return q, err
+	}
+	q.limit = acct.WeeklyMinutes
+	if acct.ParentRef == nil {
+		_, allocated, err := store.ChildrenSummary(ctx, tx, acct.Ref, "")
+		if err != nil {
+			return q, err
+		}
+		q.limit = max(0, acct.WeeklyMinutes-allocated)
+	}
+	return q, nil
+}
+
 // finish ghi sổ giờ máy trong transaction chuyển phiên sang pha kết thúc (BR-M1.3): số phút làm tròn lên từ readyAt
 // tới endedAt, 0 nếu chưa từng sẵn sàng, tính vào tuần chứa endedAt.
 func (s *Service) finish(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
@@ -532,7 +563,9 @@ func (s *Service) finish(ctx context.Context, tx pgx.Tx, sess *store.Session) er
 	}
 	used := 0
 	if sess.ReadyAt != nil {
-		used = capacity.UsedMinutes(*sess.ReadyAt, ended)
+		// Chốt phòng hờ: các đường kết thúc phiên đã cắt endedAt về expiresAt, phép min bảo đảm sổ không vượt phần đã giữ
+		// chỗ (thời hạn cộng gia hạn) kể cả khi một đường kết thúc mới quên cắt (#113).
+		used = min(capacity.UsedMinutes(*sess.ReadyAt, ended), sess.TTLMinutes+sess.ExtensionMinutes)
 	}
 	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
 		return err
@@ -627,7 +660,7 @@ func (s *Service) terminateIf(ctx context.Context, id uuid.UUID, reason api.EndR
 
 // Extend gia hạn phiên luyện tập (BR-M1.10).
 func (s *Service) Extend(ctx context.Context, id uuid.UUID, minutes int) (*store.Session, error) {
-	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
+	sess, err := s.transition(ctx, id, func(tx pgx.Tx, sess *store.Session) error {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring {
 			return errNotActive
 		}
@@ -640,6 +673,21 @@ func (s *Service) Extend(ctx context.Context, id uuid.UUID, minutes int) (*store
 			return problem.New(http.StatusConflict, "EXTENSION_LIMIT",
 				fmt.Sprintf("Đã gia hạn %d/%d phút; phiên thi không gia hạn", sess.ExtensionMinutes, sess.MaxExtensionMinutes))
 		}
+		// Khóa tài khoản sau dòng phiên, cùng thứ tự với ghi sổ khi kết thúc phiên; dòng phiên chỉ được cập nhật sau đó
+		// nên tạo phiên đang giữ khóa tài khoản không phải chờ dòng phiên này (review PR #72).
+		acct, err := store.LockQuotaAccount(ctx, tx, sess.QuotaAccountRef)
+		if err != nil {
+			return err
+		}
+		room, err := quotaRoom(ctx, tx, acct, s.now())
+		if err != nil {
+			return err
+		}
+		if room.left() < minExtensionMinutes {
+			return errQuota(room.message(acct.Ref))
+		}
+		// Cắt số phút gia hạn về phần còn lại của trần (#113).
+		minutes := min(minutes, room.left())
 		sess.ExtensionMinutes += minutes
 		expires := sess.ExpiresAt.Add(time.Duration(minutes) * time.Minute)
 		sess.ExpiresAt = &expires
@@ -729,7 +777,7 @@ func ToAPI(sess *store.Session) api.Session {
 	out := api.Session{
 		Id: sess.ID, Phase: api.Phase(sess.Phase), Priority: api.Priority(sess.Priority), OwnerUserId: sess.OwnerUserID,
 		CreatedAt: sess.CreatedAt, ReadyAt: sess.ReadyAt, ExpiresAt: sess.ExpiresAt, EndedAt: sess.EndedAt,
-		FailureDetail: sess.FailureDetail, Labels: sess.Labels,
+		FailureDetail: sess.FailureDetail, Labels: sess.Labels, TtlMinutes: &sess.TTLMinutes,
 	}
 	if out.Labels == nil {
 		out.Labels = map[string]string{}
