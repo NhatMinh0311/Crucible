@@ -1,0 +1,45 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initI18n } from '@/shell/i18n/i18n'
+
+const session = (phase: string) => ({
+  id: 'aaaaaaaa-0000-0000-0000-000000000001', phase, priority: 'PRACTICE', profile: 'small', image: 'img', ownerUserId: 'me',
+  quotaAccountRef: 'demo:me', createdAt: '2026-12-17T03:00:00Z', labels: {},
+})
+const api = vi.hoisted(() => ({
+  PROFILES: ['small', 'medium'],
+  PRIORITIES: ['EXAM', 'PRACTICE', 'LAB_CI'],
+  listSessions: vi.fn(),
+  createSession: vi.fn(),
+  extendSession: vi.fn(),
+  terminateSession: vi.fn(),
+}))
+vi.mock('../api/runtimeApi', () => api)
+vi.mock('./Terminal', () => ({ Terminal: () => <div data-testid="terminal" /> }))
+vi.mock('./RecordingPlayer', () => ({ RecordingPlayer: () => null }))
+const { SandboxTab } = await import('./SandboxTab')
+const i18n = initI18n('vi')
+
+beforeEach(async () => {
+  await i18n.changeLanguage('vi')
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+describe('Phòng thử (spec 015 FR-016)', () => {
+  it('phiên đang dựng: hỏi lại mỗi giây; READY thì thôi hỏi nhanh', async () => {
+    api.listSessions.mockResolvedValueOnce({ items: [session('PROVISIONING')], total: 1 }).mockResolvedValue({ items: [session('READY')], total: 1 })
+    render(<QueryClientProvider client={new QueryClient()}><SandboxTab me="me" /></QueryClientProvider>)
+    await screen.findByText(/aaaaaaaa/)
+    expect(api.listSessions).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })
+    expect(api.listSessions).toHaveBeenCalledTimes(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(api.listSessions).toHaveBeenCalledTimes(2)
+  })
+})

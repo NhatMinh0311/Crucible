@@ -31,6 +31,7 @@ import type { ServerFrame } from './terminalProtocol'
 
 const ALL_PHASES: Phase[] = ['PENDING', 'PROVISIONING', 'READY', 'EXPIRING', 'LOST', 'TERMINATED', 'FAILED']
 const MAX_BATCH = 10
+const FAST_REFRESH_MS = 1000
 
 /**
  * Phòng thử (spec 015 FR-016): quản trị viên tự tạo phiên cho chính mình, dùng terminal, gia hạn, kết thúc, xem lại bản
@@ -53,7 +54,9 @@ export function SandboxTab({ me }: { me: string }) {
   const mine = useQuery({
     queryKey: ['runtime', 'sessions', 'mine', me],
     queryFn: () => listSessions({ ownerUserId: me, phase: ALL_PHASES, sort: 'createdAt', size: 15 }),
-    refetchInterval: REFRESH_MS,
+    // Phiên đang chờ hoặc đang dựng: hỏi mỗi giây để mở terminal ngay khi READY (dựng dưới gVisor mất dưới 1–2 giây).
+    refetchInterval: (q) =>
+      q.state.data?.items.some((s) => s.phase === 'PENDING' || s.phase === 'PROVISIONING') ? FAST_REFRESH_MS : REFRESH_MS,
   })
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['runtime'] }), [qc])
 
