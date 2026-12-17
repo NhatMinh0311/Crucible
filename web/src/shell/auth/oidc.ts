@@ -1,5 +1,6 @@
 import { WebStorageStateStore } from 'oidc-client-ts'
 import type { AuthProviderProps } from 'react-oidc-context'
+import { safeReturnTo } from './session'
 
 // Môi trường chuẩn: Keycloak cùng tên miền với giao diện, sau reverse proxy tại /auth (CR-DOC-04 mục 3.3), nên một image
 // dùng được cho mọi tên miền. Khi phát triển, web/.env.development trỏ tới Keycloak của dev/compose.yaml.
@@ -16,7 +17,8 @@ export const oidcConfig: AuthProviderProps = {
   scope: 'openid profile email',
   userStore: new WebStorageStateStore({ store: window.sessionStorage }),
   automaticSilentRenew: true,
-  onSigninCallback: () => {
-    window.history.replaceState({}, document.title, window.location.pathname)
+  // Bỏ tham số code, state trên thanh địa chỉ; quay về trang đang xem trước khi đăng nhập.
+  onSigninCallback: (user) => {
+    window.history.replaceState({}, document.title, safeReturnTo(user?.state))
   },
 }

@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasAuthParams, useAuth } from 'react-oidc-context'
@@ -5,35 +6,49 @@ import { isLanguage } from '../i18n/i18n'
 import { storeLanguage } from '../i18n/language'
 import { Button } from '../ui/button'
 import { Card, CardTitle } from '../ui/card'
+import { currentPath, sessionEnded } from './session'
+
+/** Thời gian chờ trước khi thử gia hạn lại khi lần gia hạn lỗi vì mạng hoặc Keycloak tạm không phản hồi. */
+export const RENEW_RETRY_MS = 15_000
 
 /**
  * Chuyển tới trang đăng nhập Keycloak khi chưa đăng nhập; trang đăng nhập hiển thị theo ngôn ngữ đang chọn (W1).
- * Sau khi đăng nhập, ngôn ngữ theo claim `locale` của tài khoản nếu có (AC-P2.2).
- * Phiên đăng nhập ở Keycloak hết hạn (gia hạn token bị từ chối, "Token is not active"): bỏ phiên cũ, đăng nhập lại.
+ * Sau khi đăng nhập, ngôn ngữ theo claim `locale` của tài khoản nếu có (AC-P2.2); quay về trang đang xem.
+ * Gia hạn token lỗi: phiên ở Keycloak đã hết (invalid_grant…) thì đăng nhập lại; lỗi mạng thì giữ trang, báo và thử lại.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth()
   const { t, i18n } = useTranslation()
-  const relogging = useRef(false)
+  const autoRelogged = useRef(false)
 
-  const relogin = () => {
-    if (relogging.current) return
-    relogging.current = true
-    void auth.removeUser().then(() => auth.signinRedirect({ ui_locales: i18n.language }))
-  }
+  const signIn = () => auth.signinRedirect({ ui_locales: i18n.language, state: { returnTo: currentPath() } })
+  // Nút đăng nhập lại: luôn chạy, kể cả sau một lần chuyển hướng lỗi (review PR #100).
+  const relogin = () => void auth.removeUser().then(signIn)
 
   useEffect(() => {
     if (!hasAuthParams() && !auth.isAuthenticated && !auth.activeNavigator && !auth.isLoading && !auth.error) {
-      void auth.signinRedirect({ ui_locales: i18n.language })
+      void auth.signinRedirect({ ui_locales: i18n.language, state: { returnTo: currentPath() } })
     }
   }, [auth, i18n])
 
-  const expired = auth.error?.source === 'renewSilent'
+  const renewFailed = auth.error?.source === 'renewSilent'
+  const expired = renewFailed && sessionEnded(auth.error)
   useEffect(() => {
-    if (expired) relogin()
-    // relogin chỉ chạy một lần nhờ relogging.
+    // Tự đăng nhập lại đúng một lần cho mỗi lần tải trang (StrictMode gắn effect hai lần).
+    if (!expired || autoRelogged.current) return
+    autoRelogged.current = true
+    relogin()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expired])
+
+  const transient = renewFailed && !expired
+  useEffect(() => {
+    if (!transient) return
+    // Gia hạn thành công (USER_LOADED) thì lỗi tự được xóa và dải cảnh báo biến mất.
+    const timer = setTimeout(() => void auth.signinSilent().catch(() => undefined), RENEW_RETRY_MS)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transient, auth.error])
 
   const claim = auth.user?.profile.locale
   useEffect(() => {
@@ -44,6 +59,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [claim, i18n])
 
   if (expired) return <p className="p-8 text-muted-foreground">{t('auth.expired')}</p>
+  if (transient && auth.isAuthenticated)
+    // Lỗi mạng: giữ nguyên trang (terminal, bản nháp) và báo ở dải trên cùng.
+    return (
+      <>
+        <div role="status" className="flex items-center gap-3 border-b border-signal bg-signal-soft px-4 py-2 text-sm">
+          <RefreshCw className="size-4 text-signal" aria-hidden />
+          <span className="flex-1">{t('auth.renewFailed')}</span>
+          <Button size="sm" variant="outline" onClick={relogin}>{t('auth.signInAgain')}</Button>
+        </div>
+        {children}
+      </>
+    )
   if (auth.error)
     // Lỗi khác (callback đăng nhập lỗi, Keycloak không phản hồi): không tự chuyển hướng để tránh lặp, cho người dùng bấm.
     return (

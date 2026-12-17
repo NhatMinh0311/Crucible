@@ -5,7 +5,8 @@
     "expired": "Phiên đăng nhập đã hết hạn. Đang chuyển tới trang đăng nhập…",
     "errorTitle": "Không đăng nhập được",
     "errorBody": "Đăng nhập lại để tiếp tục. Nếu vẫn lỗi, báo quản trị kèm nội dung bên dưới.",
-    "signInAgain": "Đăng nhập lại"
+    "signInAgain": "Đăng nhập lại",
+    "renewFailed": "Không gia hạn được phiên đăng nhập (mất kết nối tới máy chủ đăng nhập). Đang thử lại; trang hiện tại được giữ nguyên."
   },
   "nav": {
     "main": "Điều hướng chính",

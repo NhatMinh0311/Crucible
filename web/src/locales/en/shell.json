@@ -5,7 +5,8 @@
     "expired": "Your session has expired. Redirecting to sign in…",
     "errorTitle": "Sign-in failed",
     "errorBody": "Sign in again to continue. If the problem persists, report it to an administrator with the details below.",
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "renewFailed": "Could not renew your sign-in session (the sign-in server is unreachable). Retrying; the current page is kept."
   },
   "nav": {
     "main": "Main navigation",
