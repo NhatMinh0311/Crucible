@@ -76,6 +76,10 @@ func (Unimplemented) GetSession(context.Context, api.GetSessionRequestObject) (a
 	return nil, problem.ErrNotImplemented
 }
 
+func (Unimplemented) ListSessionEvents(context.Context, api.ListSessionEventsRequestObject) (api.ListSessionEventsResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
 func (Unimplemented) ExecInSession(context.Context, api.ExecInSessionRequestObject) (api.ExecInSessionResponseObject, error) {
 	return nil, problem.ErrNotImplemented
 }
