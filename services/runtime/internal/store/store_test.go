@@ -30,7 +30,7 @@ func TestStore(t *testing.T) {
 	}
 	defer s.Close()
 
-	t.Run("migration 0002 lên, xuống, lên", func(t *testing.T) {
+	t.Run("migration mới nhất lên, xuống, lên", func(t *testing.T) {
 		if err := s.MigrateDownOne(); err != nil {
 			t.Fatalf("down: %v", err)
 		}
