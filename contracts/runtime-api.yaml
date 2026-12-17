@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.4.0
+  version: 1.5.0
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -33,13 +33,83 @@ tags:
 
 paths:
   /v1/sessions:
+    get:
+      tags: [sessions]
+      operationId: listSessions
+      summary: Liệt kê phiên cho quản trị
+      description: |
+        Chỉ vai trò `ADMIN` (SCR-40). Không có `phase` thì trả các pha chưa kết thúc (`PENDING`, `PROVISIONING`,
+        `READY`, `EXPIRING`). `sort`: `createdAt` mới nhất trước; `cpu` theo `cpuRatio` cao nhất trước, phiên chưa có
+        mẫu xếp sau; `queuePosition` theo vị trí hàng đợi, phiên không chờ xếp sau.
+      parameters:
+        - name: phase
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 9
+            items:
+              $ref: '#/components/schemas/Phase'
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/Priority'
+        - name: ownerUserId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, cpu, queuePosition]
+            default: createdAt
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Một trang phiên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminSession'
+                  total:
+                    description: Tổng số phiên khớp bộ lọc.
+                    type: integer
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
     post:
       tags: [sessions]
       operationId: createSession
       summary: Tạo phiên
       description: |
         Nhận yêu cầu và trả về ngay với pha `PENDING`. Trạng thái tiếp theo được thông báo qua sự kiện
-        `runtime.session.*` và đọc được bằng `getSession`. Scope yêu cầu: `runtime.sessions.write`.
+        `runtime.session.*` và đọc được bằng `getSession`. Scope yêu cầu: `runtime.sessions.write`, hoặc vai trò
+        `ADMIN` khi `ownerUserId` trùng `sub` của người gọi (phiên thử trên SCR-40; khác thì 403 `FORBIDDEN`).
       security:
         - oidc: [runtime.sessions.write]
       parameters:
@@ -259,7 +329,8 @@ paths:
       summary: Cấp vé xem chỉ đọc
       description: |
         Tài khoản dịch vụ có scope `runtime.view` (cấp cho M3). M3 kiểm tra quyền của giảng viên đối với lớp
-        trước khi gọi; M1 ghi nhận `viewerUserId` vào nhật ký truy cập.
+        trước khi gọi; M1 ghi nhận `viewerUserId` vào nhật ký truy cập. Vai trò `ADMIN` cũng được cấp vé (SCR-40);
+        khi đó `viewerUserId` phải trùng `sub` của người gọi, khác thì 403 `FORBIDDEN`.
       security:
         - oidc: [runtime.view]
       parameters:
@@ -340,7 +411,7 @@ paths:
       operationId: getRecording
       summary: Lấy đường dẫn tải bản ghi phiên
       description: >-
-        Tài khoản dịch vụ có scope `runtime.recordings.read`. Bản ghi chỉ có sau khi phiên kết thúc; phiên đang chạy, phiên
+        Tài khoản dịch vụ có scope `runtime.recordings.read` hoặc vai trò `ADMIN`. Bản ghi chỉ có sau khi phiên kết thúc; phiên đang chạy, phiên
         không có đầu ra terminal hoặc bản ghi đã quá thời hạn giữ trả 404. `url` trỏ tới `downloadRecording` kèm chữ ký, hết
         hạn sau 5 phút; bên gọi chuyển nguyên `url` cho trình duyệt.
       security:
@@ -372,6 +443,45 @@ paths:
           $ref: '#/components/responses/Problem'
 
   /v1/reservations:
+    get:
+      tags: [reservations]
+      operationId: listReservations
+      summary: Liệt kê đặt trước theo khoảng thời gian
+      description: |
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Trả các đặt trước có khung giờ giao với [`from`, `to`),
+        sắp theo giờ bắt đầu. `to` phải sau `from` và cách `from` không quá 92 ngày, khác thì 400.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
     post:
       tags: [reservations]
       operationId: createReservation
@@ -640,6 +750,26 @@ paths:
                           type: integer
         '400':
           $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /v1/lab:
+    get:
+      tags: [capacity]
+      operationId: getLabStatus
+      summary: Trạng thái máy phiên và sức chứa hiện tại
+      description: |
+        Chỉ vai trò `ADMIN` (SCR-40). Số liệu lấy từ lần theo dõi máy phiên gần nhất (mỗi 10 giây, CR-MOD-M1 mục 10)
+        và CSDL; không gọi Docker Engine theo yêu cầu.
+      responses:
+        '200':
+          description: Trạng thái
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabStatus'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -1121,6 +1251,95 @@ components:
           type: object
           additionalProperties:
             type: string
+
+    AdminSession:
+      description: Phiên kèm thông tin cho quản trị (`listSessions`).
+      allOf:
+        - $ref: '#/components/schemas/Session'
+        - type: object
+          required: [profile, image, quotaAccountRef]
+          properties:
+            profile:
+              $ref: '#/components/schemas/Profile'
+            image:
+              type: string
+            quotaAccountRef:
+              $ref: '#/components/schemas/Ref'
+            reservationRef:
+              $ref: '#/components/schemas/Ref'
+            cpuRatio:
+              description: >-
+                CPU dùng trung bình trên chuỗi mẫu đang giữ so với giới hạn CPU của mức tài nguyên (BR-M1.22). Chỉ có
+                khi phiên đang chạy và đã có ít nhất hai mẫu.
+              type: number
+            memoryBytes:
+              description: Bộ nhớ làm việc của lần lấy mẫu gần nhất; chỉ có khi phiên đang chạy.
+              type: integer
+              format: int64
+
+    LabStatus:
+      type: object
+      required: [connected, runtime, memoryTotalBytes, reservedMemoryBytes, availableMemoryBytes, pendingSessions,
+        runningSessions, profiles]
+      properties:
+        connected:
+          description: Lần theo dõi gần nhất đọc được Docker Engine của máy phiên và máy phiên không bị coi là mất kết nối (BR-M1.11).
+          type: boolean
+        lastSeenAt:
+          description: Lần đọc Docker Engine thành công gần nhất; không có khi chưa đọc được lần nào từ lúc khởi động.
+          type: string
+          format: date-time
+        lostSince:
+          description: Thời điểm coi máy phiên mất kết nối; chỉ có khi đang mất kết nối.
+          type: string
+          format: date-time
+        runtime:
+          description: Runtime cách ly của container phiên (`runsc` trên môi trường chuẩn).
+          type: string
+        memoryTotalBytes:
+          description: Tổng bộ nhớ của máy phiên theo lần đọc gần nhất; 0 khi chưa biết.
+          type: integer
+          format: int64
+        reservedMemoryBytes:
+          description: Bộ nhớ không dùng cho phiên (`LAB_RESERVED_MEMORY`).
+          type: integer
+          format: int64
+        availableMemoryBytes:
+          description: Bộ nhớ dành cho phiên (CR-MOD-M1 mục 5.1); 0 khi mất kết nối.
+          type: integer
+          format: int64
+        pendingSessions:
+          type: integer
+        runningSessions:
+          description: Phiên `PROVISIONING`, `READY`, `EXPIRING`.
+          type: integer
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileCapacity'
+
+    ProfileCapacity:
+      type: object
+      required: [profile, slotMemoryBytes, totalSlots, usedSlots, reservedSlots, freeSlots]
+      properties:
+        profile:
+          $ref: '#/components/schemas/Profile'
+        slotMemoryBytes:
+          description: Bộ nhớ một phiên của mức này chiếm khi tính sức chứa (giới hạn cộng chi phí gVisor).
+          type: integer
+          format: int64
+        totalSlots:
+          description: Số phiên của riêng mức này vừa bộ nhớ dành cho phiên.
+          type: integer
+        usedSlots:
+          description: Số chỗ quy đổi theo mức này mà các phiên đang chạy (mọi mức) chiếm.
+          type: integer
+        reservedSlots:
+          description: Số chỗ của mức này đặt trước đang giữ mà chưa có phiên dùng, trong khung giờ đang diễn ra.
+          type: integer
+        freeSlots:
+          description: Số phiên mức này cấp được ngay cho yêu cầu không gắn đặt trước.
+          type: integer
 
     ResourceUsage:
       description: Mức dùng tài nguyên đo được của phiên, lấy mẫu mỗi 15 giây; có từ khi phiên sẵn sàng (CR-MOD-M1 mục 5.5).
