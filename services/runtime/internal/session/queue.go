@@ -145,7 +145,6 @@ func (s *Service) RunQueue(ctx context.Context) {
 
 // capacityState đọc trạng thái sức chứa trong transaction đang giữ khóa sức chứa.
 func (s *Service) capacityState(ctx context.Context, tx pgx.Tx, now time.Time) (capacity.State, error) {
-	lead := s.settings.Get(ctx).ReservationLead
 	st := capacity.State{Available: s.Available(), Now: now}
 	reservations, err := store.ListHoldingReservations(ctx, tx, now)
 	if err != nil {
@@ -153,7 +152,7 @@ func (s *Service) capacityState(ctx context.Context, tx pgx.Tx, now time.Time) (
 	}
 	for _, r := range reservations {
 		st.Reservations = append(st.Reservations, capacity.Reservation{ID: r.Ref, Ref: r.Ref, Profile: r.Profile,
-			Slots: r.Slots, SlotCost: r.SlotCost, HoldFrom: r.StartsAt.Add(-lead), HoldTo: r.EndsAt})
+			Slots: r.Slots, SlotCost: r.SlotCost, HoldFrom: r.StartsAt.Add(-r.Lead), HoldTo: r.EndsAt})
 	}
 	admitted, err := store.ListAdmitted(ctx, tx)
 	if err != nil {

@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.13 |
+| Phiên bản | 1.14 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -99,7 +99,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.3 | Giờ máy của một phiên = số phút làm tròn lên từ `readyAt` tới `endedAt` (hoặc `lostAt`), bằng 0 nếu phiên chưa từng sẵn sàng; ghi một lần vào sổ khi phiên kết thúc. Tuần bắt đầu lúc 00:00 thứ Hai giờ Việt Nam | AC-R2.5 |
 | BR-M1.4 | Phiên chờ được cấp theo thứ tự ưu tiên `EXAM` > `PRACTICE` > `LAB_CI`, cùng ưu tiên thì theo thời điểm tạo | AC-R2.1 |
 | BR-M1.5 | Không dừng phiên đang chạy để lấy chỗ | AC-R2.1 |
-| BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` tới `endsAt` (hoặc tới lúc kỳ thi đóng); trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` và cùng mức tài nguyên. Phiên khác chỉ được cấp khi còn đủ chỗ trong suốt khoảng từ lúc cấp tới lúc cấp + `ttlMinutes`, sau khi trừ các đặt trước có khung giữ chỗ chồng lấn khoảng đó; gia hạn không xét lại | AC-R2.2 |
+| BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` (giá trị chốt khi tạo đặt trước, cột `lead_minutes`) tới `endsAt` (hoặc tới lúc kỳ thi đóng); trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` và cùng mức tài nguyên. Phiên khác chỉ được cấp khi còn đủ chỗ trong suốt khoảng từ lúc cấp tới lúc cấp + `ttlMinutes`, sau khi trừ các đặt trước có khung giữ chỗ chồng lấn khoảng đó; gia hạn không xét lại | AC-R2.2 |
 | BR-M1.7 | Đặt trước mới bị từ chối nếu làm tổng chỗ đặt trước của các đặt trước chồng lấn thời gian vượt `reservation.maxCapacityRatio` × sức chứa của mức tài nguyên; phần còn lại dành cho luyện tập. Đặt trước đã tạo được giữ khi tham số giảm | AC-L2.1 |
 | BR-M1.8 | Phiên ở `PENDING` quá `queue.timeoutMinutes` chuyển `FAILED` với lý do `QUEUE_TIMEOUT` | AC-R2.3 |
 | BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút. Không áp dụng cho `EXAM` | AC-R1.4 |
@@ -120,12 +120,12 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.24 | Phiên `EXAM` dùng CPU bất thường không bị kết thúc; phát `runtime.session.resource-alert` (`REPORTED`), tối đa một lần mỗi 10 phút cho một phiên | AC-R5.2, AC-L2.10 |
 | BR-M1.25 | Mỗi lần phát hiện được ghi vào `resource_violations` với cách xử lý cuối cùng; không có biện pháp tự động theo số lần vi phạm | AC-R5.3 |
 | BR-M1.26 | `environment.capabilities` chỉ chứa giá trị có trong `SESSION_ALLOWED_CAPABILITIES`, nếu không từ chối tạo phiên với 422 `ENVIRONMENT_NOT_ALLOWED`. Capability được thêm vào `CapAdd` của container phiên; phiên không khai báo không có capability bổ sung (ADR-0016) | AC-C1.9 |
-| BR-M1.27 | Tham số hệ thống của M1 (CR-DOC-01 mục 5.6) đọc từ bảng `settings` qua bộ nhớ đệm làm mới mỗi 30 giây; chỉ `ADMIN` sửa, giá trị ngoài khoảng hợp lệ trả 422 `SETTING_OUT_OF_RANGE`; mỗi lần sửa ghi `settings_history` trong cùng transaction | AC-P1.1–AC-P1.4 |
+| BR-M1.27 | Tham số hệ thống của M1 (CR-DOC-01 mục 5.6) đọc từ bảng `settings` lúc khởi động rồi qua bộ nhớ đệm làm mới ở nền khi cũ hơn 30 giây (đọc tham số không chờ CSDL; CSDL lỗi thì giữ giá trị đã đọc gần nhất); bản dịch vụ nhận sửa ghi giá trị mới vào bộ nhớ đệm ngay; chỉ `ADMIN` sửa, giá trị ngoài khoảng hợp lệ hoặc không nguyên với đơn vị khác tỉ lệ trả 422 `SETTING_OUT_OF_RANGE`, khóa không có trả 404; mỗi lần sửa ghi `settings_history` trong cùng transaction, sửa trùng giá trị hiện hành không ghi; các lần sửa cùng một khóa được tuần tự hóa bằng khóa advisory, lần sau ghi đè (spec 012) | AC-P1.1–AC-P1.4 |
 | BR-M1.28 | Đổi số chỗ của đặt trước chưa hủy và chưa qua `endsAt`: phần tăng được kiểm tra theo BR-M1.7 và BR-M1.20 như đặt trước mới, bị từ chối thì số chỗ giữ nguyên; giảm không xuống dưới số chỗ đang dùng; giảm trước `startsAt` hoàn lại chỗ × giờ của phần giảm | AC-L2.13 |
 | BR-M1.29 | `environment.setup` (đã nối script lỗi cài sẵn) chạy một lần khi dựng môi trường, bằng `/bin/sh -e` của image, với `stdin` từ `/dev/null` và `stdout`, `stderr` vào `/var/log/crucible/setup.log` trong môi trường. Dịch vụ nền do script khởi động thừa hưởng ba bộ mô tả tệp này nên không giữ luồng của lệnh exec. Script thoát với mã khác 0 hoặc không thoát trong `SETUP_TIMEOUT` làm phiên chuyển `FAILED` với lý do `PROVISION_FAILED`; `failureDetail` gồm mã thoát (hoặc quá hạn) và tối đa 4 KiB cuối của tệp nhật ký | CR-DOC-03 mục 4.7 |
 | BR-M1.30 | Lệnh exec trả mã thoát 126 hoặc 127 được trả về với `invalidCommand = true`. Sau khi lệnh exec với `purpose = CHECK` trả về hoặc hết thời hạn, M1 kết thúc cả nhóm tiến trình của lệnh trong môi trường; `setup` và lệnh với `purpose = RESTORE` tạo trạng thái nên tiến trình nền của chúng được giữ. Hủy `context` của bên gọi không tự dừng tiến trình trong container | CR-DOC-03 mục 7 |
 | BR-M1.31 | Container phiên được tạo với tiến trình khởi tạo của Docker (`HostConfig.Init`) làm PID 1, để tiến trình mồ côi luôn được thu dọn mà không phụ thuộc `ENTRYPOINT` của image bài lab. Với `runc`, tiến trình đã kết thúc chưa được thu dọn chiếm một suất của `PidsLimit` cho tới khi hủy phiên; với `runsc`, suất được tính theo tác vụ của sandbox nên không bị chiếm, tiến trình khởi tạo vẫn cần để chuyển tiếp tín hiệu và giữ danh sách tiến trình của môi trường gọn (thử nghiệm S4) | CR-DOC-03 mục 4.7, mục 7 |
-| BR-M1.32 | Đổi khung giờ của đặt trước chỉ được trước `startsAt` − `reservation.leadMinutes` của khung hiện tại, sau mốc này trả `RESERVATION_STARTED`. Khung giờ mới được kiểm tra theo BR-M1.7 không tính chính đặt trước đó; chỗ × giờ của khung cũ được hoàn lại và khung mới được tính theo BR-M1.20. Đổi số chỗ cùng lúc thì áp dụng cùng một thao tác, có khóa dòng đặt trước và tài khoản gốc; bị từ chối thì mọi trường giữ nguyên | CR-DOC-01 mục 5.6 |
+| BR-M1.32 | Đổi khung giờ của đặt trước chỉ được trước `startsAt` − `reservation.leadMinutes` (giá trị đã chốt khi tạo) của khung hiện tại, sau mốc này trả `RESERVATION_STARTED`. Khung giờ mới được kiểm tra theo BR-M1.7 không tính chính đặt trước đó; chỗ × giờ của khung cũ được hoàn lại và khung mới được tính theo BR-M1.20. Đổi số chỗ cùng lúc thì áp dụng cùng một thao tác, có khóa dòng đặt trước và tài khoản gốc; bị từ chối thì mọi trường giữ nguyên | CR-DOC-01 mục 5.6 |
 
 ## 5. Cấp phát
 
@@ -322,6 +322,7 @@ erDiagram
         text[] capabilities
         timestamptz cancelled_at
         timestamptz closed_at
+        int lead_minutes
     }
     terminal_tickets {
         bytea token_hash PK
@@ -514,3 +515,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.11 | 16/12/2026 | Sửa theo review toàn bộ M1 (nhóm P2): mục 3.3 đối soát khi khởi động (phiên `PROVISIONING`, container đã dừng, bộ chuyển tiếp và mạng mồ côi); mục 6 terminal; mục 8 truy vết `traceparent`; mục 12 `SESSION_IMAGE_PREFIXES` kết thúc bằng `/` |
 | 1.12 | 16/12/2026 | Ghi phiên (spec 009, #14): mục 6 ghi phiên, tải bản ghi, thời hạn giữ; mục 7 bảng `recordings`; mục 10 tác vụ tải phần, xóa bản ghi quá hạn; mục 12 `S3_*`, `RECORDING_URL_KEY`, `PUBLIC_BASE_URL`; thư viện `minio-go` |
 | 1.13 | 16/12/2026 | Mục 10.1 chỉ số Prometheus (spec 011, #17); mục 12 `METRICS_PORT` |
+| 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): mục 7 cột `reservations.lead_minutes` chốt `reservation.leadMinutes` khi tạo, BR-M1.32 dùng giá trị đã chốt; BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |

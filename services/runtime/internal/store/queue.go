@@ -65,19 +65,23 @@ type HoldingReservation struct {
 	StartsAt time.Time
 	// EndsAt là giờ kết thúc, hoặc thời điểm kỳ thi đóng nếu sớm hơn.
 	EndsAt time.Time
+	// Lead: thời gian giữ chỗ trước giờ bắt đầu, chốt khi tạo.
+	Lead time.Duration
 }
 
 // ListHoldingReservations trả các đặt trước chưa hủy có khung giờ kết thúc sau now.
 func ListHoldingReservations(ctx context.Context, q Querier, now time.Time) ([]HoldingReservation, error) {
 	rows, err := q.Query(ctx, `SELECT reservation_ref, profile, slots, slot_cost_bytes, starts_at,
-		LEAST(ends_at, COALESCE(closed_at, ends_at)) AS hold_end
+		LEAST(ends_at, COALESCE(closed_at, ends_at)) AS hold_end, lead_minutes
 		FROM reservations WHERE cancelled_at IS NULL AND LEAST(ends_at, COALESCE(closed_at, ends_at)) > $1`, now)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (HoldingReservation, error) {
 		var h HoldingReservation
-		err := r.Scan(&h.Ref, &h.Profile, &h.Slots, &h.SlotCost, &h.StartsAt, &h.EndsAt)
+		var lead int
+		err := r.Scan(&h.Ref, &h.Profile, &h.Slots, &h.SlotCost, &h.StartsAt, &h.EndsAt, &lead)
+		h.Lead = time.Duration(lead) * time.Minute
 		return h, err
 	})
 }
