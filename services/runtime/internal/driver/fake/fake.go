@@ -18,6 +18,7 @@ type Driver struct {
 	mu             sync.Mutex
 	memory         int64
 	memoryErr      error
+	destroyErr     error
 	provisionDelay time.Duration
 	envs           map[string]driver.Spec
 	pulled         []string
@@ -34,6 +35,13 @@ var _ driver.Driver = (*Driver)(nil)
 // New tạo trình điều khiển giả với tổng bộ nhớ của máy phiên.
 func New(memory int64) *Driver {
 	return &Driver{memory: memory, envs: map[string]driver.Spec{}, exits: make(chan driver.Exit, 16)}
+}
+
+// SetDestroyErr làm Destroy báo lỗi (nil: bình thường).
+func (d *Driver) SetDestroyErr(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.destroyErr = err
 }
 
 // SetMemory đổi tổng bộ nhớ; err khác nil làm MemoryTotal báo lỗi.
@@ -102,6 +110,9 @@ func (d *Driver) Attach(context.Context, string, uint, uint) (driver.Stream, err
 func (d *Driver) Destroy(_ context.Context, handle string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.destroyErr != nil {
+		return d.destroyErr
+	}
 	delete(d.envs, handle)
 	delete(d.stopped, handle)
 	return nil

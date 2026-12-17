@@ -38,6 +38,8 @@ func TestLabLost(t *testing.T) {
 		chờ := h.mustCreate(req{})
 		h.svc.RunQueue(ctx)
 
+		h.clock.advance(2 * time.Minute)
+		h.svc.RefreshMemory(ctx) // lần đọc thành công cuối: READY + 2 phút (dưới thời gian chờ cấp)
 		h.drv.SetMemory(0, errors.New("mất kết nối"))
 		h.clock.advance(40 * time.Second)
 		h.svc.RefreshMemory(ctx)
@@ -51,6 +53,14 @@ func TestLabLost(t *testing.T) {
 		}
 		if h.phase(ready) != store.PhaseLost || outboxCount(t, h, "runtime.session.lost", ready) != 1 {
 			t.Errorf("phiên chạy: pha %s, sự kiện lost %d", h.phase(ready), outboxCount(t, h, "runtime.session.lost", ready))
+		}
+		// Giờ máy tính tới lúc phát hiện mất kết nối (2 phút 50 giây, làm tròn lên 3) và ghi sổ một lần.
+		lostSess := must(store.GetSession(ctx, h.store.Pool, ready))
+		var ledger int
+		_ = h.store.Pool.QueryRow(ctx, `SELECT minutes FROM usage_ledger WHERE session_id = $1`, ready).Scan(&ledger)
+		if lostSess.UsedMinutes == nil || *lostSess.UsedMinutes != 3 || ledger != 3 ||
+			lostSess.EndedAt == nil || lostSess.EndedAt.Sub(sess.ReadyAt.Add(2*time.Minute+50*time.Second)).Abs() > 5*time.Second {
+			t.Errorf("giờ máy của phiên LOST: used %v, sổ %d, kết thúc %v, sẵn sàng %v", lostSess.UsedMinutes != nil && *lostSess.UsedMinutes == 3, ledger, lostSess.EndedAt, sess.ReadyAt)
 		}
 		if f := h.wait(dựng, store.PhaseFailed); f.EndReason == nil || *f.EndReason != "PROVISION_FAILED" {
 			t.Errorf("phiên đang dựng: %+v", f.EndReason)
@@ -66,7 +76,15 @@ func TestLabLost(t *testing.T) {
 		}
 
 		h.drv.SetProvisionDelay(0)
+		// Kết nối lại nhưng xóa môi trường lỗi: phiên vẫn LOST, hàng đợi vẫn mở lại; lần đọc sau xóa được thì dọn xong.
+		h.drv.SetDestroyErr(errors.New("xóa lỗi"))
 		h.drv.SetMemory(2*small, nil)
+		h.svc.RefreshMemory(ctx)
+		h.svc.Wait()
+		if h.phase(ready) != store.PhaseLost || h.svc.LabLost() {
+			t.Errorf("xóa lỗi: pha %s, còn coi mất kết nối %v", h.phase(ready), h.svc.LabLost())
+		}
+		h.drv.SetDestroyErr(nil)
 		h.svc.RefreshMemory(ctx)
 		h.svc.Wait()
 		got := h.wait(ready, store.PhaseTerminated)

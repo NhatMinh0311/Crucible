@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
@@ -104,7 +104,7 @@ func (s *Service) loseSession(ctx context.Context, id uuid.UUID, lostAt time.Tim
 		}
 		used := 0
 		if sess.ReadyAt != nil {
-			used = int(math.Ceil(end.Sub(*sess.ReadyAt).Minutes()))
+			used = capacity.UsedMinutes(*sess.ReadyAt, end)
 		}
 		sess.Phase, sess.EndedAt, sess.UsedMinutes = store.PhaseLost, &end, &used
 		if err := s.finish(ctx, tx, sess); err != nil {
