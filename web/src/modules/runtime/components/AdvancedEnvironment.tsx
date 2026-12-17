@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/shell/ui/button'
 import { cn } from '@/shell/ui/cn'
@@ -41,11 +42,17 @@ export function AdvancedEnvironment({ value, onChange }: { value: Advanced; onCh
   const { t } = useTranslation('runtime')
   const field = 'h-9 w-full border border-rule bg-surface px-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
   const set = (patch: Partial<Advanced>) => onChange({ ...value, ...patch })
+  // Trạng thái đóng/mở do người dùng quyết; chỉ tự mở khi vừa xuất hiện lỗi (nút Tạo phiên bị khóa vì nó). Gán `open` theo
+  // lỗi trực tiếp làm phần này đóng lại ngay khi gõ ký tự đầu hoặc xóa tệp (thuộc tính bị gỡ).
+  const [open, setOpen] = useState(false)
+  const hasErrors = advancedErrors(value).length > 0
+  useEffect(() => {
+    if (hasErrors) setOpen(true)
+  }, [hasErrors])
   const setFile = (i: number, patch: Partial<Advanced['files'][number]>) =>
     set({ files: value.files.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
   return (
-    // Mở sẵn khi có lỗi để người dùng thấy ô sai (nút Tạo phiên đang bị khóa vì nó).
-    <details className="border border-rule px-3 py-2 text-sm" open={advancedErrors(value).length > 0 ? true : undefined}>
+    <details className="border border-rule px-3 py-2 text-sm" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="label-mono cursor-pointer text-muted-foreground">{t('advanced.title')}</summary>
       <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">{t('advanced.note')}</p>

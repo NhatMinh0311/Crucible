@@ -120,4 +120,19 @@ describe('trình diễn M1 (spec 018 SC-002)', () => {
     expect(screen.getByText(/Phần Nâng cao có ô chưa hợp lệ/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Tạo phiên' }) as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('phần Nâng cao giữ mở khi gõ ký tự đầu của đường dẫn tệp và khi xóa tệp', async () => {
+    wrap(<SandboxTab me="me" />)
+    fireEvent.click(screen.getByText('Nâng cao (trình diễn)'))
+    const details = screen.getByText('Nâng cao (trình diễn)').closest('details')!
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm tệp' }))
+    expect(details.open).toBe(true)
+    fireEvent.change(screen.getByLabelText('Đường dẫn tệp 1'), { target: { value: '/' } })
+    expect(details.open).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm tệp' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ tệp 2' }))
+    expect(details.open).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ tệp 1' }))
+    expect(details.open).toBe(true)
+  })
 })
