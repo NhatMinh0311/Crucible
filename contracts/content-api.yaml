@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Content API (M2) — phần dành cho module khác
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Các operation của module M2 (bài lab và chấm điểm) được module M3 sử dụng. Các operation chỉ phục vụ
     giao diện của M2 (soạn bài lab, kiểm tra bước, gợi ý) thuộc thiết kế nội bộ của M2 và không nằm trong hợp đồng này.
@@ -281,7 +281,7 @@ paths:
       operationId: updateSetting
       summary: Sửa giá trị tham số
       description: >-
-        Chỉ vai trò `ADMIN`. Giá trị ngoài khoảng [`minimum`, `maximum`] bị từ chối với 422 `SETTING_OUT_OF_RANGE`.
+        Chỉ vai trò `ADMIN`. Giá trị ngoài khoảng [`minimum`, `maximum`], hoặc không nguyên với tham số có đơn vị khác `RATIO`, bị từ chối với 422 `SETTING_OUT_OF_RANGE`; khóa không có trong module trả 404; giá trị bằng giá trị hiện hành không ghi lịch sử (CR-DOC-03 mục 3.6).
         Giá trị mới áp dụng cho thao tác mới trong vòng 60 giây, không cần khởi động lại dịch vụ; đối tượng đã tạo
         trước đó không đổi theo (CR-DOC-03 mục 3.6).
       requestBody:
@@ -377,8 +377,10 @@ components:
       name: key
       in: path
       required: true
+      description: Khóa tham số (giá trị của `SettingKey`); khóa không có trong module trả 404 `NOT_FOUND`.
       schema:
-        $ref: '#/components/schemas/SettingKey'
+        type: string
+        maxLength: 100
 
   responses:
     Problem:
@@ -598,7 +600,7 @@ components:
 
     Setting:
       type: object
-      required: [key, value, defaultValue, minimum, maximum, unit, description, updatedAt]
+      required: [key, value, defaultValue, minimum, maximum, unit, description]
       properties:
         key:
           $ref: '#/components/schemas/SettingKey'
@@ -618,6 +620,7 @@ components:
         updatedAt:
           type: string
           format: date-time
+          description: Lần sửa gần nhất; không có khi tham số chưa từng được sửa.
         updatedBy:
           description: Người sửa gần nhất; không có khi tham số chưa từng được sửa.
           type: string
