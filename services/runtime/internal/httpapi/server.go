@@ -14,6 +14,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
@@ -28,6 +29,8 @@ type Server struct {
 	// Recordings, Signer: ghi phiên (spec 009); nil thì getRecording trả 404.
 	Recordings *recording.Recorder
 	Signer     *recording.Signer
+	// Settings: tham số hệ thống (spec 012); nil thì ba operation tham số trả 501.
+	Settings *settings.Store
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
