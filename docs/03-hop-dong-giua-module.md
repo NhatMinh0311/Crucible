@@ -329,7 +329,7 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | Vé | Lấy từ `createTerminalTicket` (tương tác) hoặc `createViewTicket` (xem); dùng một lần, hết hạn sau 30 giây |
 | Khung nhị phân | Dữ liệu terminal thô, hai chiều với kết nối tương tác; chỉ chiều máy chủ → trình duyệt với kết nối xem |
 | Khung văn bản từ trình duyệt | JSON: `{"type":"resize","cols":120,"rows":32}` |
-| Khung văn bản từ máy chủ | JSON: `{"type":"status","phase":"READY","expiresAt":"..."}`, `{"type":"expiring","expiresAt":"..."}`, `{"type":"warning","code":"IDLE","terminateAt":"..."}`, `{"type":"warning","code":"CPU_ABUSE","terminateAt":"..."}`, `{"type":"warning-cleared","code":"IDLE"}`, `{"type":"warning-cleared","code":"CPU_ABUSE"}`, `{"type":"closing","reason":"EXPIRED"}`. Khung `warning-cleared` gỡ cảnh báo cùng mã: học viên thao tác lại sau cảnh báo `IDLE`; mức dùng CPU giảm trong thời gian chờ sau cảnh báo `CPU_ABUSE` |
+| Khung văn bản từ máy chủ | JSON: `{"type":"status","phase":"READY","expiresAt":"..."}`, `{"type":"expiring","expiresAt":"..."}`, `{"type":"warning","code":"IDLE","terminateAt":"..."}`, `{"type":"warning","code":"CPU_ABUSE","terminateAt":"..."}`, `{"type":"warning-cleared","code":"IDLE"}`, `{"type":"warning-cleared","code":"CPU_ABUSE"}`, `{"type":"closing","reason":"EXPIRED"}`. Khung `warning-cleared` gỡ cảnh báo cùng mã: học viên thao tác lại sau cảnh báo `IDLE`; tới `terminateAt` của cảnh báo `CPU_ABUSE` mà CPU trung bình trong thời gian chờ dưới ngưỡng (BR-M1.23) |
 | Giữ kết nối | Máy chủ gửi ping mỗi 20 giây; không có pong sau 60 giây thì đóng kết nối |
 | Một kết nối tương tác | Mỗi phiên có tối đa một kết nối tương tác; kết nối mới đóng kết nối cũ với mã 4009 |
 
