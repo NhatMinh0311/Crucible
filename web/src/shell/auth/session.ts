@@ -28,8 +28,15 @@ export function temporary(error: unknown): boolean {
   return code === undefined || TEMPORARY.has(code)
 }
 
-/** Đường dẫn hiện tại để quay về sau khi đăng nhập. */
-export const currentPath = () => window.location.pathname + window.location.search
+/** Tham số của callback đăng nhập: không đưa vào đường quay về (quay về với code cũ sẽ lỗi callback lần nữa). */
+const AUTH_PARAMS = ['code', 'state', 'session_state', 'iss', 'error', 'error_description']
+
+/** Đường dẫn hiện tại để quay về sau khi đăng nhập, bỏ tham số callback. */
+export function currentPath(): string {
+  const u = new URL(window.location.href)
+  for (const p of AUTH_PARAMS) u.searchParams.delete(p)
+  return u.pathname + u.search
+}
 
 /** Chỉ quay về đường dẫn cùng nguồn (chặn `//khac`, `/\\khac`, URL tuyệt đối). */
 export function safeReturnTo(state: unknown, origin: string = window.location.origin): string {

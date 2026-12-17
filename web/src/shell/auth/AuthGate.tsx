@@ -66,21 +66,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [claim, i18n])
 
   if (expired) return <p className="p-8 text-muted-foreground">{t('auth.expired')}</p>
-  if (transient && auth.isAuthenticated)
-    // Lỗi mạng: giữ nguyên trang (terminal, bản nháp) và báo ở dải trên cùng.
-    return (
-      <>
-        <div role="status" className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center border-b border-signal bg-surface text-sm">
-          <div className="flex h-full items-center justify-center bg-signal text-signal-foreground">
-            <RefreshCw className="size-4" aria-hidden />
-          </div>
-          <span className="px-3 py-2">{t('auth.renewFailed')}</span>
-          <Button size="sm" variant="outline" className="mr-2" onClick={relogin}>{t('auth.signInAgain')}</Button>
+  const band =
+    transient && auth.isAuthenticated ? (
+      <div role="status" className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center border-b border-signal bg-surface text-sm">
+        <div className="flex h-full items-center justify-center bg-signal text-signal-foreground">
+          <RefreshCw className="size-4" aria-hidden />
         </div>
-        {children}
-      </>
-    )
-  if (auth.error)
+        <span className="px-3 py-2">{t('auth.renewFailed')}</span>
+        <Button size="sm" variant="outline" className="mr-2" onClick={relogin}>{t('auth.signInAgain')}</Button>
+      </div>
+    ) : null
+  if (auth.error && !band)
     // Lỗi khác (callback đăng nhập lỗi, Keycloak không phản hồi): không tự chuyển hướng để tránh lặp, cho người dùng bấm.
     return (
       <div className="flex min-h-svh items-center justify-center p-4">
@@ -93,5 +89,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </div>
     )
   if (!auth.isAuthenticated) return <p className="p-8 text-muted-foreground">{t('auth.redirecting')}</p>
-  return <>{children}</>
+  // children luôn ở vị trí thứ hai: dải cảnh báo hiện hay ẩn không làm gắn lại trang (terminal, bản nháp) (review PR #100).
+  return (
+    <>
+      {band}
+      {children}
+    </>
+  )
 }

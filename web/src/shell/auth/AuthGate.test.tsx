@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../i18n/i18n'
-import { safeReturnTo, sessionEnded, temporary } from './session'
+import { currentPath, safeReturnTo, sessionEnded, temporary } from './session'
 
 const auth = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
@@ -119,5 +119,50 @@ describe('AuthGate', () => {
     auth.state = { isAuthenticated: true, isLoading: false, error: renewError({ error: 'invalid_client' }) }
     render(<AuthGate><p>nội dung</p></AuthGate>)
     expect(screen.getByRole('alert')).toBeTruthy()
+  })
+
+  it('dải cảnh báo hiện rồi ẩn không gắn lại trang: trạng thái của trang (terminal, bản nháp) còn nguyên', async () => {
+    let mounts = 0
+    function Stateful() {
+      const [n, setN] = useState(0)
+      useEffect(() => { mounts++ }, [])
+      return <button onClick={() => setN(n + 1)}>đếm {n}</button>
+    }
+    auth.state = { isAuthenticated: true, isLoading: false }
+    const { rerender } = render(<AuthGate><Stateful /></AuthGate>)
+    fireEvent.click(screen.getByRole('button', { name: 'đếm 0' }))
+    auth.state = { ...auth.state, error: renewError(new TypeError('Failed to fetch')) }
+    rerender(<AuthGate><Stateful /></AuthGate>)
+    expect(screen.getByRole('status')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'đếm 1' })).toBeTruthy()
+    auth.state = { isAuthenticated: true, isLoading: false }
+    rerender(<AuthGate><Stateful /></AuthGate>)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('button', { name: 'đếm 1' })).toBeTruthy()
+    expect(mounts).toBe(1)
+  })
+
+  it('gia hạn thành công thì đếm lượt thử lại từ đầu', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const failing = () => ({ isAuthenticated: true, isLoading: false, error: renewError(new TypeError('x' + Math.random())) })
+    auth.state = failing()
+    const { rerender } = render(<AuthGate><p>nội dung</p></AuthGate>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS[0]! + 100) })
+    auth.state = failing(); rerender(<AuthGate><p>nội dung</p></AuthGate>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS[1]! + 100) })
+    expect(auth.signinSilent).toHaveBeenCalledTimes(2)
+    auth.state = { isAuthenticated: true, isLoading: false } // USER_LOADED xóa lỗi
+    rerender(<AuthGate><p>nội dung</p></AuthGate>)
+    auth.state = failing(); rerender(<AuthGate><p>nội dung</p></AuthGate>)
+    // Lượt mới bắt đầu lại từ 15 giây, không phải 60 giây.
+    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS[0]! + 100) })
+    expect(auth.signinSilent).toHaveBeenCalledTimes(3)
+  })
+
+  it('đường quay về bỏ tham số callback đăng nhập', () => {
+    window.history.replaceState({}, '', '/?code=old&state=old&session_state=s&iss=x')
+    expect(currentPath()).toBe('/')
+    window.history.replaceState({}, '', '/admin/cluster?tab=sandbox&code=old')
+    expect(currentPath()).toBe('/admin/cluster?tab=sandbox')
   })
 })
