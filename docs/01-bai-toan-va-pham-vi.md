@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-01 |
-| Phiên bản | 1.3 |
+| Phiên bản | 1.4 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, CR-DOC-03 Hợp đồng giữa các module, CR-DOC-04 Vận hành, CR-DOC-05 Cách ly và bảo mật |
 
@@ -258,6 +258,7 @@ Thời điểm có hiệu lực:
 - Người tự học không thuộc lớp nào; khóa học công khai.
 - Chấm bài lập trình theo đầu vào và đầu ra.
 - Bài mạng tầng liên kết dữ liệu và định tuyến giữa các máy (VLAN, DHCP, router là máy riêng, định tuyến động): mạng Docker của phiên chỉ kết nối các container ở tầng IP (ADR-0015). Định tuyến giữa các mạng con mô phỏng trong một môi trường là phạm vi mở rộng (mục 5.4).
+- Chạy phần chung của `setup` một lần cho mọi phiên của bài lab (bước chuẩn bị, lưu môi trường đã chuẩn bị): `setup` chạy lại ở mỗi phiên trong giới hạn `SETUP_TIMEOUT`. Thời gian này được bù cho phiên thi (AC-L2.13); việc cài công cụ nên đặt trong image của bài lab (CR-DOC-03 mục 4.7). Bước chuẩn bị là hướng phát triển (README).
 - Ứng dụng di động.
 - Ngôn ngữ giao diện ngoài tiếng Việt và tiếng Anh; dịch nội dung bài lab.
 
@@ -352,6 +353,7 @@ tại mục 5.6 là giá trị mặc định của tham số đó; kiểm thử 
 - AC-L2.10: Sự kiện `runtime.session.resource-alert` của phiên thi hiển thị thành cảnh báo trên dòng của học viên tại màn hình giám sát trong ≤ 30 giây; cảnh báo không phải tín hiệu gian lận và không ảnh hưởng điểm.
 - AC-L2.11: Phiên thi bị dừng với lý do `OUT_OF_MEMORY` hoặc `ENVIRONMENT_FAILED` khi sinh viên chưa nộp: sinh viên tiếp tục được bằng phiên mới, khôi phục tới các bước đã đạt theo lần chấm ngầm gần nhất, trong thời gian còn lại; đồng hồ không tạm dừng và không được bù giờ tự động.
 - AC-L2.12: Trong lúc thi, giảng viên phụ trách cộng giờ cho từng sinh viên chưa nộp, bắt buộc nhập lý do; tổng thời gian cộng của một sinh viên trong một kỳ thi không vượt 30 phút, tính riêng với bù giờ tự động (409 `EXTRA_TIME_LIMIT`). Trợ giảng gửi đề xuất cộng giờ để giảng viên phụ trách duyệt hoặc từ chối; đề xuất chưa xử lý hết hiệu lực khi sinh viên đã nộp. Mỗi lần cộng được ghi nhật ký (người duyệt, người đề xuất, số phút, lý do) và thông báo cho sinh viên; đồng hồ trên trang làm bài cập nhật theo thời gian mới.
+- AC-L2.13: Thời gian dựng phiên thi của một sinh viên, tính từ lúc vào thi tới lúc phiên sẵn sàng (`readyAt` của `runtime.session.ready`, gồm chạy `setup`), được cộng vào hạn của sinh viên đó; phần cộng này tính chung vào trần bù giờ tự động `exam.autoCompensationMaxMinutes` cùng với bù khi phiên `LOST`, mỗi lần cộng được ghi nhật ký. Lần dựng lại sau sự cố cũng được bù theo cách này.
 - AC-L2.13: Khi sĩ số lớp thay đổi sau khi kỳ thi được lên lịch và trước giờ kết thúc, số chỗ đặt trước được cập nhật bằng sĩ số. Khi không tăng được vì thiếu sức chứa hoặc vượt ngân sách chỗ × giờ, sinh viên vẫn được thêm vào lớp, số chỗ giữ nguyên, giảng viên phụ trách nhận cảnh báo kèm số chỗ thiếu và thử lại được từ trang kỳ thi. Sinh viên vượt số chỗ đặt trước được cấp phiên từ sức chứa chung với ưu tiên `EXAM`.
 
 **US-L3 (L08–L11, L13, L14)** — Là giảng viên, tôi muốn phát hiện dấu hiệu gian lận và xử lý khiếu nại.
@@ -414,3 +416,4 @@ CR-DOC-04 (máy ảo nền tảng `cr-server`, máy ảo chạy phiên `cr-lab`)
 | 1.1 | 09/12/2026 | Kết quả thử nghiệm S4: dạng bài mạng trong một máy gồm địa chỉ và tuyến; tường lửa cục bộ và `ping` chuyển sang mở rộng; AC-C1.9 kiểm tra bằng `ip addr`, `ip route` |
 | 1.2 | 16/12/2026 | Mục 5.6: tham số thời hạn giữ bản ghi phiên `recording.examRetentionDays`, `recording.retentionDays` (spec 009) |
 | 1.3 | 17/12/2026 | Mục 5.6 bảng "Có hiệu lực": `reservation.leadMinutes` chốt vào đặt trước khi tạo, `queue.timeoutMinutes` áp dụng cả phiên đang chờ (trưởng nhóm chốt, spec 012) |
+| 1.4 | 17/12/2026 | AC-L2.13 bù thời gian dựng phiên thi; mục 6: `setup` chạy ở mỗi phiên là hạn chế đã biết, bước chuẩn bị chạy một lần là hướng phát triển (trưởng nhóm chốt) |
