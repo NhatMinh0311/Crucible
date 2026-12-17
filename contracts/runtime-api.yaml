@@ -840,7 +840,7 @@ paths:
       operationId: updateSetting
       summary: Sửa giá trị tham số
       description: >-
-        Chỉ vai trò `ADMIN`. Giá trị ngoài khoảng [`minimum`, `maximum`] bị từ chối với 422 `SETTING_OUT_OF_RANGE`.
+        Chỉ vai trò `ADMIN`. Giá trị ngoài khoảng [`minimum`, `maximum`], hoặc không nguyên với tham số có đơn vị khác `RATIO`, bị từ chối với 422 `SETTING_OUT_OF_RANGE`; khóa không có trong module trả 404; giá trị bằng giá trị hiện hành không ghi lịch sử (CR-DOC-03 mục 3.6).
         Giá trị mới áp dụng cho thao tác mới trong vòng 60 giây, không cần khởi động lại dịch vụ; đối tượng đã tạo
         trước đó không đổi theo (CR-DOC-03 mục 3.6).
       requestBody:

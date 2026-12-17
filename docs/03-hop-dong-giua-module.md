@@ -4,7 +4,7 @@
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
 | Phiên bản | 1.10 |
-| Ngày ban hành | 16/12/2026 |
+| Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
 ## 1. Phạm vi
