@@ -104,3 +104,14 @@ export async function findCapacityWindows(query: CapacityWindowsQuery) {
 export async function listViolations(ownerUserId?: string) {
   return unwrap(await send(runtimeApi.GET('/v1/resource-violations', { params: { query: ownerUserId ? { ownerUserId } : {} } })))
 }
+
+export type QuotaAccount = S['QuotaAccount']
+export type QuotaAccountPut = operations['putQuotaAccount']['requestBody']['content']['application/json']
+
+export async function listQuotaAccounts(query: { rootOnly?: boolean; parentRef?: string }) {
+  return unwrap(await send(runtimeApi.GET('/v1/quota-accounts', { params: { query } })))
+}
+
+export async function putQuotaAccount(quotaAccountRef: string, body: QuotaAccountPut) {
+  return unwrap(await send(runtimeApi.PUT('/v1/quota-accounts/{quotaAccountRef}', { params: { path: { quotaAccountRef } }, body })))
+}

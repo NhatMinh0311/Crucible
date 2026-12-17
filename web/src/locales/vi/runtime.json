@@ -1,6 +1,7 @@
 {
   "nav": {
-    "cluster": "Sức chứa và phiên"
+    "cluster": "Sức chứa và phiên",
+    "quotas": "Hạn mức giảng viên"
   },
   "errors": {
     "NOT_IMPLEMENTED": "Chức năng này chưa có trên môi trường đang chạy.",
@@ -195,5 +196,42 @@
   "recording": {
     "processing": "Bản ghi đang được xử lý…",
     "notAvailable": "Chưa có bản ghi cho phiên này: phiên không có đầu ra terminal, bản ghi chưa xử lý xong, hoặc đã quá thời hạn giữ."
+  },
+  "quotas": {
+    "title": "Hạn mức giảng viên",
+    "subtitle": "Trần giờ máy, phiên đồng thời và ngân sách đặt trước của từng giảng viên; giảng viên chia lại cho lớp trên trang quản lý lớp.",
+    "keycloak": "Tài khoản, vai trò (Keycloak)",
+    "add": "Thêm giảng viên",
+    "account": "Tài khoản hạn mức",
+    "weekly": "Giờ máy tuần này",
+    "allocated": "Đã chia cho lớp (phút)",
+    "concurrent": "Phiên đồng thời",
+    "slotHours": "Chỗ × giờ tháng này",
+    "minutes": "phút",
+    "edit": "Sửa trần",
+    "nearLimit": "Gần hết",
+    "noClasses": "Chưa chia cho lớp nào.",
+    "class": "Lớp",
+    "note": "Mức dùng từ 90% trở lên được đánh dấu. M1 không lưu tên người dùng: tra mã người dùng trên Keycloak.",
+    "editTitle": "Sửa trần: {{ref}}",
+    "addTitle": "Thêm trần cho giảng viên",
+    "userId": "Mã người dùng (Keycloak)",
+    "userIdHint": "UUID của tài khoản giảng viên trên Keycloak; tài khoản hạn mức là instructor:<mã>.",
+    "weeklyCeiling": "Giờ máy mỗi tuần (phút)",
+    "concurrentCeiling": "Phiên đồng thời",
+    "slotHoursBudget": "Chỗ × giờ đặt trước mỗi tháng",
+    "range": "Từ 0 tới {{max}}.",
+    "allocatedHint": "Đã chia {{minutes}} phút cho các lớp; trần giờ máy không được nhỏ hơn số này.",
+    "save": "Lưu",
+    "pendingClass": "Lớp chưa gắn giảng viên (chờ M3)",
+    "systemAccount": "Tài khoản hệ thống (chỉ xem)",
+    "showClassesOf": "Xem các lớp đã chia của {{ref}}",
+    "editOf": "Sửa trần của {{ref}}",
+    "overLimit": "Vượt trần",
+    "duplicate": "Giảng viên này đã có trần; mở trần hiện có để sửa thay vì tạo mới.",
+    "editExisting": "Sửa trần hiện có",
+    "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô.",
+    "demoAccount": "Tài khoản phòng thử",
+    "addNeedsList": "Thêm giảng viên khi danh sách đã tải xong, để kiểm tra giảng viên đã có trần chưa."
   }
 }
