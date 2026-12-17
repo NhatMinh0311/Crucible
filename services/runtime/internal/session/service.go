@@ -146,6 +146,9 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 
 // Ready đóng khi Run đã đối soát xong sau khởi động. Phiên PROVISIONING có trước thời điểm này bị coi là còn sót từ lần
 // chạy trước và chuyển FAILED, nên mọi việc cấp phiên ngoài vòng Run phải chờ Ready.
+// Store trả kho dữ liệu của dịch vụ, cho các operation chỉ đọc của httpapi.
+func (s *Service) Store() *store.Store { return s.store }
+
 func (s *Service) Ready() <-chan struct{} { return s.ready }
 
 // SetNotifier gắn bộ phát khung trạng thái của terminal.
