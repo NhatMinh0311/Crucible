@@ -177,7 +177,9 @@
     "submit": "Create session",
     "mine": "My sessions",
     "empty": "Select or create a session to open a terminal.",
-    "failure": "Error details"
+    "failure": "Error details",
+    "idle": "Max idle time (minutes, 5–60)",
+    "extension": "Max extension (minutes, 0–60)"
   },
   "common": {
     "loading": "Loading…",

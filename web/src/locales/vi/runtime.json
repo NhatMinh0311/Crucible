@@ -177,7 +177,9 @@
     "submit": "Tạo phiên",
     "mine": "Phiên của tôi",
     "empty": "Chọn hoặc tạo một phiên để mở terminal.",
-    "failure": "Chi tiết lỗi"
+    "failure": "Chi tiết lỗi",
+    "idle": "Không hoạt động tối đa (phút, 5–60)",
+    "extension": "Gia hạn tối đa (phút, 0–60)"
   },
   "common": {
     "loading": "Đang tải…",

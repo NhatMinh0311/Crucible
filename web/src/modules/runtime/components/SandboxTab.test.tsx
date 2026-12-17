@@ -60,4 +60,24 @@ describe('Phòng thử (spec 015 FR-016)', () => {
     fireEvent.click(submit)
     await waitFor(() => expect(api.createSession).toHaveBeenCalledTimes(4))
   })
+
+  it('không hoạt động tối đa và gia hạn tối đa chỉnh được, ngoài khoảng thì khóa nút, gửi đúng vào environment', async () => {
+    api.listSessions.mockResolvedValue({ items: [], total: 0 })
+    api.createSession.mockResolvedValue({ id: 'x', phase: 'PENDING' })
+    render(<QueryClientProvider client={new QueryClient()}><SandboxTab me="me" /></QueryClientProvider>)
+    const idle = screen.getByLabelText(/Không hoạt động tối đa/) as HTMLInputElement
+    const ext = screen.getByLabelText(/Gia hạn tối đa/) as HTMLInputElement
+    const submit = screen.getByRole('button', { name: 'Tạo phiên' }) as HTMLButtonElement
+    fireEvent.change(idle, { target: { value: '4' } })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(idle, { target: { value: '60' } })
+    fireEvent.change(ext, { target: { value: '61' } })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(ext, { target: { value: '0' } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.createSession).toHaveBeenCalled())
+    const body = api.createSession.mock.calls[0]![0] as { environment: { idleMinutes: number; maxExtensionMinutes: number } }
+    expect(body.environment.idleMinutes).toBe(60)
+    expect(body.environment.maxExtensionMinutes).toBe(0)
+  })
 })
