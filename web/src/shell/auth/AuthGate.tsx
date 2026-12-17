@@ -65,7 +65,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [claim, i18n])
 
-  if (expired) return <p className="p-8 text-muted-foreground">{t('auth.expired')}</p>
+  if (expired)
+    // Nút phòng khi trang được khôi phục từ bộ nhớ đệm (bấm Back sau khi đã chuyển tới Keycloak) và không tự chuyển lại.
+    return (
+      <div className="space-y-3 p-8">
+        <p className="text-muted-foreground">{t('auth.expired')}</p>
+        <Button onClick={relogin}>{t('auth.signInAgain')}</Button>
+      </div>
+    )
   const band =
     transient && auth.isAuthenticated ? (
       <div role="status" className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center border-b border-signal bg-surface text-sm">

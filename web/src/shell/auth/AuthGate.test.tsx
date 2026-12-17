@@ -38,6 +38,9 @@ describe('AuthGate', () => {
     expect(auth.signinRedirect).toHaveBeenCalledWith({ ui_locales: 'vi', state: { returnTo: '/admin/cluster?tab=sandbox' } })
     expect(auth.removeUser).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('nội dung')).toBeNull()
+    // Quay lại bằng Back (bfcache): vẫn có nút để đăng nhập lại.
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập lại' }))
+    await waitFor(() => expect(auth.signinRedirect).toHaveBeenCalledTimes(2))
   })
 
   it('gia hạn lỗi vì mạng: giữ nguyên trang, báo ở dải trên, tự thử gia hạn lại, không chuyển hướng', async () => {
