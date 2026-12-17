@@ -63,4 +63,10 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
     open('/notifications')
     expect(screen.getByText(/SCR-02/)).toBeTruthy()
   })
+
+  it('quản trị viên vào trang chủ thì chuyển tới SCR-40', async () => {
+    roles = ['ADMIN']
+    open('/')
+    expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' })).toBeTruthy()
+  })
 })
