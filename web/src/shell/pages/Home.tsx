@@ -1,13 +1,18 @@
 import { useTranslation } from 'react-i18next'
+import { Navigate } from 'react-router'
 import { useRoles } from '../auth/roles'
 import { Card, CardTitle } from '../ui/card'
 import { SectionLabel } from '../ui/section-label'
 import { StatusBadge } from '../ui/status-badge'
 
-/** Trang chủ tạm thời; M3 thay bằng SCR-10 (sinh viên) và SCR-20 (giảng viên). */
+/**
+ * Trang chủ tạm thời; M3 thay bằng SCR-10 (sinh viên) và SCR-20 (giảng viên). Quản trị viên vào thẳng SCR-40 (trưởng
+ * nhóm chốt 17/12/2026).
+ */
 export function Home() {
   const roles = useRoles()
   const { t } = useTranslation()
+  if (roles.includes('ADMIN')) return <Navigate to="/admin/cluster" replace />
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="space-y-2">

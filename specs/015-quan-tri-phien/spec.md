@@ -48,7 +48,7 @@ của M2, M3 chưa có.
 
 | Mã | Yêu cầu |
 |---|---|
-| FR-010 | SCR-40 chỉ vai trò `ADMIN` vào được; dữ liệu tự làm mới mỗi 10 giây khi tab trình duyệt đang hiển thị |
+| FR-010 | SCR-40 chỉ vai trò `ADMIN` vào được; dữ liệu tự làm mới mỗi 10 giây khi tab trình duyệt đang hiển thị (tab Phòng thử hỏi mỗi giây khi có phiên của mình đang `PENDING`, `PROVISIONING`, để mở terminal ngay khi phiên sẵn sàng); quản trị viên vào trang chủ `/` được chuyển tới SCR-40 |
 | FR-011 | Thẻ tóm tắt: trạng thái kết nối máy phiên (mất kết nối thì nổi bật kèm thời điểm bắt đầu; chưa kết nối mà chưa coi là mất thì báo đang kiểm tra), bộ nhớ, số phiên chờ, đang chạy; sức chứa theo từng mức tài nguyên có trong hợp đồng |
 | FR-012 | Tab Phiên: bảng phiên đang chạy lọc theo pha, độ ưu tiên, người dùng; sắp theo CPU; hành động xem trực tiếp, kết thúc. Kết thúc mở hộp xác nhận nêu mã người dùng (M1 không lưu tên; phiên của chính quản trị viên ghi "Bạn"), image, thời gian còn lại; xác nhận thì kết thúc với lý do `ADMIN` |
 | FR-013 | Tab Hàng đợi: phiên `PENDING` theo vị trí, độ ưu tiên, thời gian đã chờ |
@@ -77,6 +77,7 @@ của M2, M3 chưa có.
 4. Kết thúc phiên: hộp xác nhận, lý do `ADMIN`, không bắt nhập ghi chú.
 5. Giao diện phải trình diễn được M1 khi M2, M3 chưa hoàn thành: quản trị viên tự tạo phiên và dùng terminal, xem
    trực tiếp phiên khác, xem lại bản ghi, tạo đặt trước. Đặt trong tab "Phòng thử" của SCR-40, không thêm màn hình.
+6. Quản trị viên vào trang chủ `/` thì chuyển tới SCR-40 (trang chủ theo vai trò của sinh viên, giảng viên do M3 làm).
 
 ### Quyết định kỹ thuật
 

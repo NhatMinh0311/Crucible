@@ -139,8 +139,9 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
   if (query.isPending) return <p className="label-mono text-muted-foreground">{t('settings.loading')}</p>
   if (query.isError) {
     const problem = query.error as ApiProblem
-    // Spec 016 FR-008: module chưa cung cấp API tham số thì chỉ báo, không coi là lỗi.
-    if (problem.status === 501)
+    // Spec 016 FR-008: module chưa cung cấp API tham số thì chỉ báo, không coi là lỗi. Module chưa hiện thực trả 501
+    // hoặc 404 (chưa có route), tùy khung của dịch vụ.
+    if (problem.status === 501 || problem.status === 404)
       return (
         <>
           {effect}

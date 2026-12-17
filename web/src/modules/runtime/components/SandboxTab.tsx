@@ -6,6 +6,7 @@ import { useFormat } from '@/shell/i18n/format'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
 import { Card, CardTitle } from '@/shell/ui/card'
+import { cn } from '@/shell/ui/cn'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import { SectionLabel } from '@/shell/ui/section-label'
 import {
@@ -31,6 +32,7 @@ import type { ServerFrame } from './terminalProtocol'
 
 const ALL_PHASES: Phase[] = ['PENDING', 'PROVISIONING', 'READY', 'EXPIRING', 'LOST', 'TERMINATED', 'FAILED']
 const MAX_BATCH = 10
+const FAST_REFRESH_MS = 1000
 
 /**
  * Phòng thử (spec 015 FR-016): quản trị viên tự tạo phiên cho chính mình, dùng terminal, gia hạn, kết thúc, xem lại bản
@@ -44,8 +46,13 @@ export function SandboxTab({ me }: { me: string }) {
   const [image, setImage] = useState(DEMO_IMAGES[0] ?? '')
   const [profile, setProfile] = useState<Profile>('small')
   const [priority, setPriority] = useState<Priority>('PRACTICE')
-  const [ttl, setTtl] = useState(30)
-  const [count, setCount] = useState(1)
+  // Ô số giữ dạng chuỗi để xóa hẳn rồi gõ lại được; chỉ kiểm khoảng khi tạo phiên.
+  const [ttlText, setTtlText] = useState('30')
+  const [countText, setCountText] = useState('1')
+  const ttl = /^\d+$/.test(ttlText) ? Number(ttlText) : NaN
+  const count = /^\d+$/.test(countText) ? Number(countText) : NaN
+  const ttlOk = ttl >= 10 && ttl <= 480
+  const countOk = priority !== 'LAB_CI' || (count >= 1 && count <= MAX_BATCH)
   const [reservationRef, setReservationRef] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<Warnings>({})
@@ -53,7 +60,9 @@ export function SandboxTab({ me }: { me: string }) {
   const mine = useQuery({
     queryKey: ['runtime', 'sessions', 'mine', me],
     queryFn: () => listSessions({ ownerUserId: me, phase: ALL_PHASES, sort: 'createdAt', size: 15 }),
-    refetchInterval: REFRESH_MS,
+    // Phiên đang chờ hoặc đang dựng: hỏi mỗi giây để mở terminal ngay khi READY (dựng dưới gVisor mất dưới 1–2 giây).
+    refetchInterval: (q) =>
+      q.state.data?.items.some((s) => s.phase === 'PENDING' || s.phase === 'PROVISIONING') ? FAST_REFRESH_MS : REFRESH_MS,
   })
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['runtime'] }), [qc])
 
@@ -118,11 +127,12 @@ export function SandboxTab({ me }: { me: string }) {
                 {PRIORITIES.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
               </select></label>
             <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.ttl')}</span>
-              <input type="number" min={10} max={480} className={field} value={Number.isNaN(ttl) ? '' : ttl} onChange={(e) => setTtl(e.target.valueAsNumber)} /></label>
+              <input type="number" min={10} max={480} className={cn(field, !ttlOk && 'border-danger')} value={ttlText} aria-invalid={!ttlOk}
+                onChange={(e) => setTtlText(e.target.value)} /></label>
             {priority === 'LAB_CI' && (
               <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.count')}</span>
-                <input type="number" min={1} max={MAX_BATCH} className={field} value={count}
-                  onChange={(e) => setCount(Math.min(MAX_BATCH, Math.max(1, Number(e.target.value))))} /></label>
+                <input type="number" min={1} max={MAX_BATCH} className={cn(field, !countOk && 'border-danger')} value={countText}
+                  aria-invalid={!countOk} onChange={(e) => setCountText(e.target.value)} /></label>
             )}
             {priority === 'EXAM' && (
               <label className="col-span-2 space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.reservationRef')}</span>
@@ -131,7 +141,7 @@ export function SandboxTab({ me }: { me: string }) {
           </div>
           <p className="text-xs text-muted-foreground">{t('sandbox.hint', { quota: `demo:${me.slice(0, 8)}…` })}</p>
           {create.isError && <ProblemAlert problem={create.error as ApiProblem} ns="runtime" />}
-          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !(ttl >= 10 && ttl <= 480)}>
+          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk}>
             <Play className="size-4" aria-hidden />
             {t('sandbox.submit')}
           </Button>

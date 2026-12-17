@@ -146,4 +146,16 @@ describe('SCR-42 tham số hệ thống (spec 016 SC-001)', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(within(screen.getByTestId('setting-queue.timeoutMinutes')).getByRole('alert')).toBeTruthy()
   })
+
+  it('FR-008 module chưa có route tham số (404) cũng báo chưa sẵn sàng', async () => {
+    api.listSettings.mockImplementation(async (m: string) => {
+      if (m === 'runtime') return [setting('queue.timeoutMinutes')]
+      throw { status: 404, code: 'NOT_FOUND' }
+    })
+    renderPage()
+    await screen.findByLabelText('Thời gian chờ cấp tối đa của phiên')
+    fireEvent.click(screen.getByRole('tab', { name: 'Soạn bài, chấm' }))
+    expect((await screen.findByTestId('module-unavailable')).textContent).toContain('chưa cung cấp tham số')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
