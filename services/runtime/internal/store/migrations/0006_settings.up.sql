@@ -8,7 +8,7 @@ CREATE TABLE settings (
 );
 CREATE TABLE settings_history (
     id         bigserial   PRIMARY KEY,
-    key        text        NOT NULL,
+    key        text        NOT NULL REFERENCES settings (key),
     old_value  numeric     NOT NULL,
     new_value  numeric     NOT NULL,
     changed_at timestamptz NOT NULL,

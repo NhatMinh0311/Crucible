@@ -87,7 +87,7 @@ func run(log *slog.Logger) error {
 	if err := params.Load(ctx); err != nil {
 		log.Warn("đọc tham số hệ thống lúc khởi động, dùng mặc định tới lần làm mới sau", "err", err)
 	}
-	defer params.Wait() // trước st.Close: lượt làm mới ở nền dùng pool
+	defer params.Close() // trước st.Close: lượt làm mới ở nền dùng pool
 	sessions := session.New(st, drv, log, session.Options{
 		SetupTimeout: cfg.SetupTimeout, ProvisionTimeout: cfg.ProvisionTimeout,
 		AllowedCapabilities: cfg.AllowedCapabilities, ImagePrefixes: cfg.ImagePrefixes, EventsSource: cfg.EventsSource,

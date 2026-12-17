@@ -45,6 +45,7 @@ type Store struct {
 	set        map[string]float64 // giá trị đã sửa đọc được gần nhất
 	loaded     time.Time          // lần đọc gần nhất (kể cả lỗi); 0: chưa đọc
 	refreshing bool
+	closed     bool // Wait đã gọi: không tạo lượt làm mới mới (wg.Go song song với wg.Wait gây panic)
 	// gen tăng mỗi lần apply; lượt làm mới bắt đầu trước một lần sửa thì bỏ kết quả, để giá trị cũ đọc từ trước khi sửa
 	// commit không ghi đè giá trị mới.
 	gen uint64
@@ -89,7 +90,7 @@ func (s *Store) Load(ctx context.Context) error {
 func (s *Store) Get(context.Context) Values {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if (s.loaded.IsZero() || s.now().Sub(s.loaded) >= s.ttl()) && !s.refreshing {
+	if (s.loaded.IsZero() || s.now().Sub(s.loaded) >= s.ttl()) && !s.refreshing && !s.closed {
 		s.refreshing = true
 		gen := s.gen
 		s.wg.Go(func() { s.refresh(gen) })
@@ -120,8 +121,17 @@ func (s *Store) refresh(gen uint64) {
 	s.set = set
 }
 
-// Wait chờ lượt làm mới ở nền đang chạy (kiểm thử, dừng dịch vụ).
+// Wait chờ lượt làm mới ở nền đang chạy (kiểm thử).
 func (s *Store) Wait() { s.wg.Wait() }
+
+// Close không tạo lượt làm mới mới nữa rồi chờ lượt đang chạy; gọi khi dừng dịch vụ, trước khi đóng pool. Get vẫn trả
+// giá trị đang giữ.
+func (s *Store) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.wg.Wait()
+}
 
 // apply ghi giá trị vừa sửa vào bộ nhớ đệm.
 func (s *Store) apply(key string, v float64) {

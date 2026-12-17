@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,4 +39,27 @@ func TestRefreshDoesNotOverwriteUpdate(t *testing.T) {
 	if got := s.Get(ctx).QueueTimeout; got != 30*time.Minute {
 		t.Errorf("lượt làm mới ghi đè giá trị vừa sửa: %v", got)
 	}
+}
+
+// Review PR #91: Get chạy song song với Close lúc dừng không làm panic (wg.Go song song với wg.Wait).
+func TestGetDuringClose(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, testenv.FreshDatabase(t, testenv.Postgres(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	var now atomic.Int64
+	s := &Store{Pool: st.Pool, TTL: time.Nanosecond, Now: func() time.Time { return time.Unix(0, now.Add(1)) }}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20000 {
+			s.Get(ctx)
+		}
+	}()
+	time.Sleep(time.Millisecond)
+	s.Close()
+	<-done
+	s.Close()
 }
