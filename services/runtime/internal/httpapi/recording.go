@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -21,7 +22,11 @@ func (s *Server) GetRecording(ctx context.Context, req api.GetRecordingRequestOb
 		return nil, err
 	}
 	if !p.HasScope(auth.ScopeRecordingsRead) {
-		return nil, problem.ErrForbidden
+		if !p.HasRole(auth.RoleAdmin) {
+			return nil, problem.ErrForbidden
+		}
+		// ADMIN đọc bản ghi trên SCR-40: ghi nhật ký kèm người đọc (spec 015 FR-006).
+		slog.InfoContext(ctx, "quản trị viên đọc bản ghi phiên", "session", req.SessionId, "sub", p.Subject)
 	}
 	if s.Recordings == nil || s.Signer == nil {
 		return nil, problem.ErrNotFound
