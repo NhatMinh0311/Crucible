@@ -23,7 +23,9 @@ func TestPathRefPercentEncoded(t *testing.T) {
 	if code, b := h.do(admin, http.MethodGet, "/v1/quota-accounts/demo%2Fx", nil); code == http.StatusOK {
 		t.Errorf("%%2F không được thành dấu /: %d %v", code, b)
 	}
-	if code, _ := h.do(admin, http.MethodGet, "/v1/settings/queue.timeoutMinutes%2Fhistory", nil); code == http.StatusOK {
-		t.Errorf("%%2F trong khóa tham số không được định tuyến sang /history")
+	for _, enc := range []string{"%2F", "%2f"} {
+		if code, _ := h.do(admin, http.MethodGet, "/v1/settings/queue.timeoutMinutes"+enc+"history", nil); code == http.StatusOK {
+			t.Errorf("%s trong khóa tham số không được định tuyến sang /history", enc)
+		}
 	}
 }
