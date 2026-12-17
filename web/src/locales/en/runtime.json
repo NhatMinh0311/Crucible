@@ -209,7 +209,6 @@
     "slotHours": "Slot-hours this month",
     "minutes": "min",
     "edit": "Edit ceiling",
-    "showClasses": "Show allocated classes",
     "nearLimit": "Near limit",
     "noClasses": "Nothing allocated to classes yet.",
     "class": "Class",
@@ -223,6 +222,14 @@
     "slotHoursBudget": "Reservation slot-hours per month",
     "range": "From 0 to {{max}}.",
     "allocatedHint": "{{minutes}} minutes are allocated to classes; the machine-time ceiling cannot be lower.",
-    "save": "Save"
+    "save": "Save",
+    "pendingClass": "Class without instructor (awaiting M3)",
+    "systemAccount": "System account (read-only)",
+    "showClassesOf": "Show classes allocated by {{ref}}",
+    "editOf": "Edit ceiling of {{ref}}",
+    "overLimit": "Over limit",
+    "duplicate": "This instructor already has a ceiling; open the existing ceiling to edit it instead.",
+    "editExisting": "Edit existing ceiling",
+    "defaultsUnavailable": "Default values (system settings) could not be loaded; fill in the fields manually."
   }
 }

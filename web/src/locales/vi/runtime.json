@@ -209,7 +209,6 @@
     "slotHours": "Chỗ × giờ tháng này",
     "minutes": "phút",
     "edit": "Sửa trần",
-    "showClasses": "Xem các lớp đã chia",
     "nearLimit": "Gần hết",
     "noClasses": "Chưa chia cho lớp nào.",
     "class": "Lớp",
@@ -223,6 +222,14 @@
     "slotHoursBudget": "Chỗ × giờ đặt trước mỗi tháng",
     "range": "Từ 0 tới {{max}}.",
     "allocatedHint": "Đã chia {{minutes}} phút cho các lớp; trần giờ máy không được nhỏ hơn số này.",
-    "save": "Lưu"
+    "save": "Lưu",
+    "pendingClass": "Lớp chưa gắn giảng viên (chờ M3)",
+    "systemAccount": "Tài khoản hệ thống (chỉ xem)",
+    "showClassesOf": "Xem các lớp đã chia của {{ref}}",
+    "editOf": "Sửa trần của {{ref}}",
+    "overLimit": "Vượt trần",
+    "duplicate": "Giảng viên này đã có trần; mở trần hiện có để sửa thay vì tạo mới.",
+    "editExisting": "Sửa trần hiện có",
+    "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô."
   }
 }
