@@ -9,12 +9,19 @@ import { ownerLabel, timeLeft } from './sessionText'
 import { useDialog } from '@/shell/ui/use-dialog'
 
 /** Hộp xác nhận kết thúc phiên với lý do ADMIN (spec 015 FR-012); không bắt nhập ghi chú. */
-export function TerminateDialog({ session, me, onClose }: { session: AdminSession; me: string | undefined; onClose: () => void }) {
+export function TerminateDialog({ session, me, onClose, onTerminated }: {
+  session: Pick<AdminSession, 'id' | 'ownerUserId' | 'image' | 'expiresAt'>
+  me: string | undefined
+  onClose: () => void
+  /** Gọi khi kết thúc thành công, trước khi đóng hộp (để hiện thông báo). */
+  onTerminated?: () => void
+}) {
   const { t } = useTranslation('runtime')
   const qc = useQueryClient()
   const m = useMutation({
     mutationFn: () => terminateSession(session.id),
     onSuccess: async () => {
+      onTerminated?.()
       await qc.invalidateQueries({ queryKey: ['runtime'] })
       onClose()
     },

@@ -14,7 +14,6 @@ import {
   listSessions,
   PRIORITIES,
   PROFILES,
-  terminateSession,
   type AdminSession,
   type Phase,
   type Priority,
@@ -25,7 +24,9 @@ import { PhaseBadge } from './PhaseBadge'
 import { RecordingPlayer } from './RecordingPlayer'
 import { REFRESH_MS } from './refresh'
 import { applyFrame, SessionStatusBar, type Warnings } from './SessionStatusBar'
+import { EndedNotice } from './EndedNotice'
 import { Terminal } from './Terminal'
+import { TerminateDialog } from './TerminateDialog'
 import type { ServerFrame } from './terminalProtocol'
 
 const ALL_PHASES: Phase[] = ['PENDING', 'PROVISIONING', 'READY', 'EXPIRING', 'LOST', 'TERMINATED', 'FAILED']
@@ -80,7 +81,8 @@ export function SandboxTab({ me }: { me: string }) {
     },
   })
   const extend = useMutation({ mutationFn: (id: string) => extendSession(id, 15), onSuccess: refresh })
-  const end = useMutation({ mutationFn: (id: string) => terminateSession(id), onSuccess: refresh })
+  const [confirmEnd, setConfirmEnd] = useState(false)
+  const [endedId, setEndedId] = useState<string | null>(null)
 
   const onFrame = useCallback(
     (f: ServerFrame) => {
@@ -171,13 +173,17 @@ export function SandboxTab({ me }: { me: string }) {
                 <SessionStatusBar session={current} warnings={warnings} onExtend={() => extend.mutate(current.id)} extending={extend.isPending} />
               </div>
               {!ended && current.phase !== 'LOST' && (
-                <Button variant="danger" size="md" onClick={() => end.mutate(current.id)} disabled={end.isPending}>
+                <Button variant="danger" size="md" onClick={() => setConfirmEnd(true)}>
                   <Square className="size-4" aria-hidden />
                   {t('actions.terminate')}
                 </Button>
               )}
             </div>
-            {(extend.isError || end.isError) && <ProblemAlert problem={(extend.error ?? end.error) as ApiProblem} ns="runtime" />}
+            {extend.isError && <ProblemAlert problem={extend.error as ApiProblem} ns="runtime" />}
+            {endedId === current.id && <EndedNotice id={current.id} onDismiss={() => setEndedId(null)} />}
+            {confirmEnd && (
+              <TerminateDialog session={current} me={me} onClose={() => setConfirmEnd(false)} onTerminated={() => setEndedId(current.id)} />
+            )}
             {running && <Terminal key={current.id} sessionId={current.id} mode="INTERACTIVE" onFrame={onFrame} />}
             {ended && (
               <div className="space-y-2">

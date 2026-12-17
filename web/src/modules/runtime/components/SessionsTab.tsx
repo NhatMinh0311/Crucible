@@ -9,6 +9,7 @@ import { ACTIVE_PHASES, listSessions, PRIORITIES, type AdminSession, type ListSe
 import { LiveViewDialog } from './LiveViewDialog'
 import { PhaseBadge } from './PhaseBadge'
 import { elapsed, ownerLabel, timeLeft } from './sessionText'
+import { EndedNotice } from './EndedNotice'
 import { TerminateDialog } from './TerminateDialog'
 import { REFRESH_MS } from './refresh'
 
@@ -29,6 +30,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
   const [sort, setSort] = useState<'cpu' | 'createdAt'>('cpu')
   const [page, setPage] = useState(0)
   const [terminate, setTerminate] = useState<AdminSession | null>(null)
+  const [ended, setEnded] = useState<string | null>(null)
   const [view, setView] = useState<{ s: AdminSession; kind: 'live' | 'recording' } | null>(null)
 
   const ownerValid = owner === '' || /^[0-9a-f-]{36}$/i.test(owner)
@@ -89,6 +91,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
         </div>
       )}
       {q.isError && <ProblemAlert problem={q.error as ApiProblem} ns="runtime" />}
+      {ended && <EndedNotice id={ended} onDismiss={() => setEnded(null)} />}
       <div className="overflow-x-auto border border-rule">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -166,7 +169,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
           <Button size="sm" variant="outline" disabled={(page + 1) * PAGE >= total} onClick={() => setPage((p) => p + 1)}>{t('common.next')}</Button>
         </div>
       </div>
-      {terminate && <TerminateDialog session={terminate} me={me} onClose={() => setTerminate(null)} />}
+      {terminate && <TerminateDialog session={terminate} me={me} onClose={() => setTerminate(null)} onTerminated={() => setEnded(terminate.id)} />}
       {view && me && <LiveViewDialog session={view.s} me={me} kind={view.kind} onClose={() => setView(null)} />}
     </div>
   )

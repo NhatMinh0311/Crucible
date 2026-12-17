@@ -8,6 +8,9 @@ import { Button } from '@/shell/ui/button'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import { getRecording } from '../api/runtimeApi'
 
+const RETRIES_404 = 5
+const RETRY_DELAY_MS = 2000
+
 /** Phát lại bản ghi asciicast của phiên đã kết thúc: phát, tạm dừng, tua, đổi tốc độ (spec 015 FR-018). */
 export function RecordingPlayer({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation('runtime')
@@ -18,7 +21,9 @@ export function RecordingPlayer({ sessionId }: { sessionId: string }) {
     queryFn: () => getRecording(sessionId),
     gcTime: 0,
     staleTime: Infinity,
-    retry: false,
+    // Bản ghi được chốt sau khi phiên kết thúc, chậm hơn lúc giao diện thấy pha TERMINATED vài giây: 404 thì thử lại.
+    retry: (count, err) => (err as ApiProblem).status === 404 && count < RETRIES_404,
+    retryDelay: RETRY_DELAY_MS,
     refetchOnWindowFocus: false,
   })
   const url = rec.data?.url
@@ -34,14 +39,25 @@ export function RecordingPlayer({ sessionId }: { sessionId: string }) {
     return () => player.dispose()
   }, [url])
 
-  // Bản ghi có sau khi phiên kết thúc và phần đệm được đẩy lên kho (404 trong vài giây đầu): cho thử lại.
-  if (rec.isError)
+  if (rec.isError) {
+    const problem = rec.error as ApiProblem
     return (
       <div className="space-y-2">
-        <ProblemAlert problem={rec.error as ApiProblem} ns="runtime" />
+        {problem.status === 404 ? (
+          // Hết lượt thử mà vẫn 404: phiên không có đầu ra terminal, hoặc bản ghi đã quá thời hạn giữ.
+          <p role="status" className="border border-rule bg-muted px-3 py-2 text-sm">{t('recording.notAvailable')}</p>
+        ) : (
+          <ProblemAlert problem={problem} ns="runtime" />
+        )}
         <Button size="sm" variant="outline" onClick={() => void rec.refetch()}>{t('common.retry')}</Button>
       </div>
     )
-  if (rec.isPending) return <p className="label-mono text-muted-foreground">{t('common.loading')}</p>
+  }
+  if (rec.isPending)
+    return (
+      <p role="status" className="label-mono text-muted-foreground">
+        {rec.failureCount > 0 ? t('recording.processing') : t('common.loading')}
+      </p>
+    )
   return <div ref={host} data-testid="recording-player" className="border border-rule bg-terminal" />
 }

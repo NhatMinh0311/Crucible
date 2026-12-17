@@ -47,12 +47,20 @@ describe('SCR-40 (spec 015 SC-002)', () => {
   it('FR-012 hộp xác nhận nêu người dùng, image và kết thúc với lý do ADMIN', async () => {
     const s = { id: 'sess-1', ownerUserId: 'me-uuid', image: 'img/lab:1', expiresAt: new Date(Date.now() + 90_000).toISOString() } as AdminSession
     const onClose = vi.fn()
-    wrap(<TerminateDialog session={s} me="me-uuid" onClose={onClose} />)
+    const onTerminated = vi.fn()
+    wrap(<TerminateDialog session={s} me="me-uuid" onClose={onClose} onTerminated={onTerminated} />)
     expect(screen.getByRole('dialog').textContent).toContain('Bạn')
     expect(screen.getByRole('dialog').textContent).toContain('img/lab:1')
     fireEvent.click(screen.getByRole('button', { name: 'Kết thúc phiên' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.terminateSession).toHaveBeenCalledWith('sess-1')
+    expect(onTerminated).toHaveBeenCalled()
+  })
+
+  it('thông báo kết thúc phiên thành công', async () => {
+    const { EndedNotice } = await import('./EndedNotice')
+    wrap(<EndedNotice id="78b6cde5-f3ed-4f7b-ab18-858b6bc2858b" onDismiss={() => {}} />)
+    expect(screen.getByRole('status').textContent).toContain('Đã kết thúc phiên 78b6cde5')
   })
 
   it('FR-016 cảnh báo bật theo khung warning, gỡ theo warning-cleared', () => {

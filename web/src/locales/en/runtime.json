@@ -84,7 +84,8 @@
   "terminate": {
     "title": "Terminate session?",
     "body": "The session environment is removed immediately and the user loses the terminal. The session ends with reason ADMIN.",
-    "confirm": "Terminate session"
+    "confirm": "Terminate session",
+    "done": "Session {{id}} terminated. The recording will be available in a few seconds."
   },
   "view": {
     "liveTitle": "Live view",
@@ -188,5 +189,9 @@
   },
   "units": {
     "gib": "{{value}} GiB"
+  },
+  "recording": {
+    "processing": "Processing recording…",
+    "notAvailable": "No recording for this session yet: the session had no terminal output, the recording is still being processed, or it has passed the retention period."
   }
 }

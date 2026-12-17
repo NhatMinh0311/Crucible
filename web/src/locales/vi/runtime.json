@@ -84,7 +84,8 @@
   "terminate": {
     "title": "Kết thúc phiên?",
     "body": "Môi trường của phiên bị xóa ngay, người dùng mất kết nối terminal. Phiên kết thúc với lý do ADMIN.",
-    "confirm": "Kết thúc phiên"
+    "confirm": "Kết thúc phiên",
+    "done": "Đã kết thúc phiên {{id}}. Bản ghi phiên sẽ có sau vài giây."
   },
   "view": {
     "liveTitle": "Xem trực tiếp",
@@ -188,5 +189,9 @@
   },
   "units": {
     "gib": "{{value}} GiB"
+  },
+  "recording": {
+    "processing": "Bản ghi đang được xử lý…",
+    "notAvailable": "Chưa có bản ghi cho phiên này: phiên không có đầu ra terminal, bản ghi chưa xử lý xong, hoặc đã quá thời hạn giữ."
   }
 }
