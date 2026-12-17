@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.19 |
+| Phiên bản | 1.20 |
 | Ngày ban hành | 17/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -95,15 +95,15 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | Mã | Quy tắc | Liên quan |
 |---|---|---|
 | BR-M1.1 | Mỗi học viên có tối đa một phiên `PRACTICE` và một phiên `EXAM` ở pha chưa kết thúc. Bảo đảm bằng chỉ mục duy nhất có điều kiện trên `sessions(owner_user_id, priority)` | AC-R1.3 |
-| BR-M1.2 | Phiên `PRACTICE` bị từ chối khi tài khoản hạn mức đã dùng hết `weeklyMinutes` của tuần hoặc đạt `maxConcurrentSessions`. Phiên `EXAM` không bị kiểm tra giờ máy. Phiên `LAB_CI` tính vào tài khoản `system:lab-ci` | AC-R2.4 |
-| BR-M1.3 | Giờ máy của một phiên = số phút làm tròn lên từ `readyAt` tới `endedAt` (hoặc `lostAt`), bằng 0 nếu phiên chưa từng sẵn sàng; ghi một lần vào sổ khi phiên kết thúc. Tuần bắt đầu lúc 00:00 thứ Hai giờ Việt Nam | AC-R2.5 |
+| BR-M1.2 | Phiên `PRACTICE` bị từ chối khi tài khoản hạn mức đạt `maxConcurrentSessions` hoặc phần còn lại của trần tuần dưới 10 phút; phần còn lại = trần − số phút đã ghi sổ trong tuần − thời hạn cộng gia hạn của các phiên `PRACTICE` chưa kết thúc (kể cả `PENDING`) của tài khoản. Thời hạn của phiên mới được cắt về phần còn lại (spec 019). Phiên `EXAM` không bị kiểm tra giờ máy. Phiên `LAB_CI` tính vào tài khoản `system:lab-ci` | AC-R2.4, AC-R2.9 |
+| BR-M1.3 | Giờ máy của một phiên = số phút làm tròn lên từ `readyAt` tới `endedAt` (hoặc `lostAt`), bằng 0 nếu phiên chưa từng sẵn sàng; không vượt thời hạn cộng gia hạn đã cấp; ghi một lần vào sổ khi phiên kết thúc. Tuần bắt đầu lúc 00:00 thứ Hai giờ Việt Nam | AC-R2.5, AC-R2.9 |
 | BR-M1.4 | Phiên chờ được cấp theo thứ tự ưu tiên `EXAM` > `PRACTICE` > `LAB_CI`, cùng ưu tiên thì theo thời điểm tạo | AC-R2.1 |
 | BR-M1.5 | Không dừng phiên đang chạy để lấy chỗ | AC-R2.1 |
 | BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` (giá trị chốt khi tạo đặt trước, cột `lead_minutes`) tới `endsAt` (hoặc tới lúc kỳ thi đóng); trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` và cùng mức tài nguyên. Phiên khác chỉ được cấp khi còn đủ chỗ trong suốt khoảng từ lúc cấp tới lúc cấp + `ttlMinutes`, sau khi trừ các đặt trước có khung giữ chỗ chồng lấn khoảng đó; gia hạn không xét lại | AC-R2.2 |
 | BR-M1.7 | Đặt trước mới bị từ chối nếu làm tổng chỗ đặt trước của các đặt trước chồng lấn thời gian vượt `reservation.maxCapacityRatio` × sức chứa của mức tài nguyên; phần còn lại dành cho luyện tập. Đặt trước đã tạo được giữ khi tham số giảm | AC-L2.1 |
 | BR-M1.8 | Phiên ở `PENDING` quá `queue.timeoutMinutes` chuyển `FAILED` với lý do `QUEUE_TIMEOUT` | AC-R2.3 |
 | BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút, học viên nhập lại thì gỡ cảnh báo bằng khung `warning-cleared` (CR-DOC-03 mục 6). Không áp dụng cho `EXAM` | AC-R1.4 |
-| BR-M1.10 | Chỉ phiên `PRACTICE` ở pha `READY`, `EXPIRING` được gia hạn; tổng gia hạn không vượt `maxExtensionMinutes` | AC-R1.5 |
+| BR-M1.10 | Chỉ phiên `PRACTICE` ở pha `READY`, `EXPIRING` được gia hạn; tổng gia hạn không vượt `maxExtensionMinutes` (409, xét trước hạn mức); số phút gia hạn được cắt về phần còn lại của trần tuần (BR-M1.2), còn dưới 5 phút thì 402 `QUOTA_EXHAUSTED` | AC-R1.5, AC-R2.9 |
 | BR-M1.11 | Docker Engine của máy phiên không phản hồi liên tục quá `LAB_LOST_AFTER`: phiên `READY`, `EXPIRING` chuyển `LOST` (giờ máy tính tới lúc mất kết nối, phát `runtime.session.lost`); phiên `PROVISIONING` chuyển `FAILED` (`PROVISION_FAILED`); phiên `PENDING` và phiên tạo mới chờ trong hàng đợi, không phiên nào được cấp cho tới khi kết nối lại. Khi kết nối lại, môi trường của các phiên `LOST` bị xóa, phiên chuyển `TERMINATED` với lý do `NODE_LOST` (spec 014) | AC-R4.1 |
 | BR-M1.12 | Container, mạng mang nhãn `crucible.dev/managed-by=runtime-api` không thuộc phiên chưa kết thúc bị xóa trong vòng 2 phút (đối soát mỗi 60 giây; tài nguyên của phiên `PROVISIONING`, `LOST` được giữ, không đối soát khi đang mất kết nối); phiên `READY`, `EXPIRING` mà container không còn trên máy phiên được chuyển `TERMINATED` với lý do `ADMIN` và phát sự kiện | AC-R4.2 |
 | BR-M1.13 | Vé terminal chỉ cấp cho chủ phiên ở pha `READY`, `EXPIRING`; hết hạn sau 30 giây; dùng một lần; chỉ lưu mã băm SHA-256 | AC-R3.1 |
@@ -456,7 +456,7 @@ không chứa mã phiên hay mã người dùng.
 | AC-R2.1, BR-M1.4, BR-M1.5 | Đơn vị: thứ tự cấp, không dừng phiên đang chạy |
 | AC-R2.2, BR-M1.6, BR-M1.7 | Đơn vị và tích hợp: đặt trước; hai đặt trước đồng thời không cùng vượt giới hạn |
 | AC-L2.13, BR-M1.28 | Tích hợp: tăng chỗ vượt sức chứa hoặc ngân sách bị từ chối và giữ nguyên; giảm dưới số chỗ đang dùng bị từ chối; giảm trước giờ bắt đầu hoàn lại ngân sách |
-| AC-R2.4, AC-R2.5, BR-M1.2, BR-M1.3 | Tích hợp: sổ hạn mức |
+| AC-R2.4, AC-R2.5, AC-R2.9, BR-M1.2, BR-M1.3, BR-M1.10 | Tích hợp: sổ hạn mức; phiên chưa kết thúc giữ chỗ, cắt thời hạn và gia hạn, tạo phiên và gia hạn đồng thời không vượt trần |
 | AC-R2.6–AC-R2.8, BR-M1.18–BR-M1.21 | Tích hợp: chia hạn mức đồng thời cho hai lớp cùng giảng viên không vượt trần; ngân sách đặt trước theo tháng; quyền ghi theo scope |
 | AC-R3.1, BR-M1.13 | Tích hợp: dùng lại vé, vé hết hạn, vé của người khác |
 | AC-R4.1, BR-M1.11 | Tích hợp với trình điều khiển giả lập mất kết nối; môi trường chuẩn: dừng Docker Engine trên `cr-lab` (thí nghiệm CH1) |
@@ -527,3 +527,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.17 | 17/12/2026 | Mục 9: SCR-40 và phòng thử, thành phần Terminal, thanh trạng thái phiên, trình phát bản ghi (spec 015, #24) |
 | 1.18 | 17/12/2026 | Mục 9: trang hạn mức giảng viên, phần hạn mức của SCR-41 (spec 017, #102) |
 | 1.19 | 17/12/2026 | Mục 9: các phần phục vụ trình diễn M1 độc lập (spec 018, #106) |
+| 1.20 | 17/12/2026 | BR-M1.2, BR-M1.3, BR-M1.10: phiên `PRACTICE` chưa kết thúc giữ chỗ trong trần giờ máy; cắt thời hạn và số phút gia hạn về phần còn lại; sổ không vượt thời hạn cộng gia hạn (spec 019, #113) |

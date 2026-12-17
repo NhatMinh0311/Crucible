@@ -157,6 +157,9 @@ jobs:
         run: go test -race -count=1 -timeout 15m ./...
       - name: Cài gVisor cho Docker của runner (tham số runtime như infra/cloud-init/cr-lab.yaml)
         id: gvisor
+        # Bỏ qua khi chạy cục bộ bằng act (biến ACT): bước này sửa cấu hình và khởi động lại Docker của máy chạy. Trên
+        # GitHub Actions không có ACT nên bước vẫn chạy; khi chạy bằng act, bước cách ly phía sau cũng bị bỏ qua theo.
+        if: ${{ !env.ACT }}
         working-directory: .
         run: |
           curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor.gpg
@@ -171,6 +174,7 @@ jobs:
           runsc --version
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
       - name: Kiểm thử trình điều khiển với gVisor (spec 005, SC-003)
+        if: ${{ !env.ACT }}
         env:
           TEST_SESSION_RUNTIME: runsc
         run: go test -race -count=1 -timeout 10m ./internal/driver/...
