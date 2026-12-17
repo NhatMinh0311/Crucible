@@ -175,7 +175,8 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
           <tbody>
             {items.map((s) => {
               const draft = drafts[s.key]
-              const shown = draft ?? String(s.value)
+              // RATIO hiển thị theo ngôn ngữ (0,8 ở tiếng Việt); số nguyên giữ dạng chữ số để sửa không vướng dấu nghìn.
+              const shown = draft ?? (s.unit === 'RATIO' ? fmt.number(s.value) : String(s.value))
               const err = draft !== undefined ? validateValue(s, draft) : null
               const current = draft !== undefined && err === null ? parseValue(draft) : s.value
               const unit = t(`settings.unit.${unitKey(s)}`)
@@ -190,7 +191,7 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
                     <span className="flex items-center gap-2">
                       <input
                         id={inputId}
-                        inputMode="decimal"
+                        inputMode={s.unit === 'RATIO' ? 'decimal' : 'numeric'}
                         className={cn('h-8 w-24 border bg-surface px-2 text-right font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', err ? 'border-danger' : 'border-rule')}
                         value={shown}
                         aria-invalid={err !== null}
@@ -202,7 +203,7 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
                         <span className="label-mono bg-signal-soft px-1.5 text-signal">{t('settings.changedFromDefault')}</span>
                       )}
                     </span>
-                    {err && <p id={`${inputId}-error`} className="mt-1 text-xs text-danger">{t(`settings.errors.${err}`, { min: s.minimum, max: s.maximum })}</p>}
+                    {err && <p id={`${inputId}-error`} className="mt-1 text-xs text-danger">{t(`settings.errors.${err}`, { min: fmt.number(s.minimum), max: fmt.number(s.maximum) })}</p>}
                     {errors[s.key] && <ProblemAlert className="mt-1" problem={errors[s.key]} ns={group.module} />}
                   </td>
                   <td className="px-3 py-2 text-right font-mono">{fmt.number(s.defaultValue)}</td>
@@ -316,7 +317,9 @@ function HistoryDialog({ module, setting, onClose }: { module: SettingsModule; s
             </thead>
             <tbody>
               {items.length === 0 && (
-                <tr><td colSpan={4} className="py-4 text-center text-muted-foreground">{q.isPending ? t('settings.loading') : t('settings.noHistory')}</td></tr>
+                !q.isError && (
+                  <tr><td colSpan={4} className="py-4 text-center text-muted-foreground">{q.isPending ? t('settings.loading') : t('settings.noHistory')}</td></tr>
+                )
               )}
               {items.map((c) => (
                 <tr key={`${c.changedAt}-${c.newValue}`} className="border-t border-rule/60">
