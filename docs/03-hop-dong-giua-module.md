@@ -273,9 +273,10 @@ bộ nhớ của bài lab. Số đo dựa trên lời giải mẫu nên chỉ l�
 
 Áp dụng cho `environment.setup`, script lỗi cài sẵn (`faults[].inject`) và lời giải mẫu chạy với `purpose = RESTORE`.
 
-`setup` chạy ở mỗi phiên và tính vào thời gian dựng (với phiên thi, thời gian dựng được bù theo AC-L2.13 của CR-DOC-01).
-Việc giống nhau cho mọi học viên, như cài công cụ, đặt trong image của bài lab (`images/`, kéo sẵn lên máy phiên khi xuất
-bản và khi đặt trước); `setup` chỉ làm phần phụ thuộc biến thể (tệp cấu hình theo seed, người dùng, lỗi cài sẵn).
+`setup` chạy ở mỗi phiên và tính vào thời gian dựng (với phiên thi, thời gian dựng ở lần vào thi đầu được bù theo
+AC-L2.14 của CR-DOC-01). Việc giống nhau cho mọi học viên, như cài công cụ, đặt trong image nền có sẵn công cụ (thêm qua
+pull request vào `images/`, nằm trong `SESSION_IMAGE_PREFIXES`, kéo sẵn lên máy phiên khi xuất bản và khi đặt trước);
+`setup` chỉ làm phần phụ thuộc biến thể (tệp cấu hình theo seed, người dùng, lỗi cài sẵn).
 
 | Mục | Quy định |
 |---|---|
@@ -381,4 +382,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.11 | 17/12/2026 | Mục 6: khung `warning-cleared` gỡ cảnh báo `IDLE`, `CPU_ABUSE` (spec 013, trưởng nhóm chốt 17/12/2026) |
 | 1.12 | 17/12/2026 | Mục 3.2: quyền của vai trò `ADMIN` trên SCR-40 (`runtime-api` 1.5.0: `listSessions`, `listReservations`, `getLabStatus`; `createSession`, `createViewTicket`, `getRecording` nhận `ADMIN`) (spec 015) |
 | 1.13 | 17/12/2026 | Mục 3.2: `ADMIN` chạy lệnh exec (`CHECK`, `RESTORE`) trên phiên thử của mình, đọc nhật ký sự kiện của phiên (`runtime-api` 1.6.0: `execInSession`, `listSessionEvents`) (spec 018) |
-| 1.14 | 17/12/2026 | Mục 4.7: cài công cụ đặt trong image, `setup` chỉ làm phần theo biến thể; thời gian dựng phiên thi được bù (CR-DOC-01 AC-L2.13) |
+| 1.14 | 17/12/2026 | Mục 4.7: cài công cụ đặt trong image nền, `setup` chỉ làm phần theo biến thể; thời gian dựng phiên thi được bù (CR-DOC-01 AC-L2.14) |
