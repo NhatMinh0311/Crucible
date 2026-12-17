@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.9 |
+| Phiên bản | 1.10 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
@@ -61,6 +61,7 @@ Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
 | Chứng chỉ | CA nội bộ của Caddy (`tls internal`); chứng chỉ CA được nhập vào trình duyệt của người dùng |
 | Truy cập từ xa | Tailscale trên `cr-server`; thành viên trong tailnet truy cập giao diện, Grafana, Dozzle qua tên MagicDNS |
 | `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP; `sshd` nhận tới 200 kết nối đang bắt tay (`MaxStartups 200:30:400`) vì mỗi exec, terminal của `runtime-api` mở một kết nối SSH mới (thử nghiệm S3). Máy đã dựng trước thay đổi này: ghi `/etc/ssh/sshd_config.d/50-crucible.conf` như cloud-init rồi `systemctl reload ssh` |
+| Đĩa ảo | Khai báo `discard=unmap`; trong hai máy ảo `fstrim.timer` chạy hằng ngày (drop-in `/etc/systemd/system/fstrim.timer.d/crucible.conf` của cloud-init) để trả khối đã xóa, nhất là lớp ghi của container phiên trên `/var/lib/containerd`, về cho tệp qcow2 trên máy chủ. Lần chạy đầu 17/12/2026 trả khoảng 4,5 GiB (`cr-lab-1.qcow2` từ 5,66 GiB còn 1,32 GiB). Máy đã dựng trước thay đổi này: ghi drop-in như cloud-init rồi `systemctl daemon-reload && systemctl restart fstrim.timer` |
 | Mạng của phiên | Mạng Docker trên `cr-lab`; `default-address-pools` dải `172.30.0.0/16`, mỗi mạng một khối `/28` (CR-MOD-M1 mục 3.2) |
 
 ### 3.4. Dựng môi trường chuẩn
@@ -443,3 +444,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.7 | 16/12/2026 | Mục 7.2: `crucible_capacity_bytes`, trạng thái `free` của `crucible_capacity_slots`, nhãn `purpose` của `crucible_exec_duration_seconds`, chỉ số yêu cầu API của `runtime-api` (spec 011) |
 | 1.8 | 17/12/2026 | Giám sát và sao lưu (spec 011, #17): ngân sách bộ nhớ của `cr-server`, mục 3.5 định tuyến `/grafana`, `/dozzle`; mục 7.1 thành phần; mục 8.1 dịch vụ `backup`, mục 8.2 khôi phục |
 | 1.9 | 17/12/2026 | Mục 8.2: biên bản diễn tập khôi phục trên môi trường chuẩn |
+| 1.10 | 17/12/2026 | Mục 3: đĩa ảo `discard=unmap`, `fstrim` hằng ngày trong hai máy ảo |

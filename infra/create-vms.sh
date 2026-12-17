@@ -99,7 +99,7 @@ create_vm() {
   log "Tạo máy ảo $name ($vcpus vCPU, $mem MiB)"
   virt-install --name "$name" --vcpus "$vcpus" --memory "$mem" \
     --osinfo linux2022 --import \
-    --disk "pool=$POOL,size=$1,backing_store=$BASE_PATH,backing_format=qcow2,bus=virtio" \
+    --disk "pool=$POOL,size=$1,backing_store=$BASE_PATH,backing_format=qcow2,bus=virtio,discard=unmap" \
     "${@:2}" \
     --network "network=crucible-net,mac=$mac,model=virtio" \
     --cloud-init "user-data=$WORK/$name.yaml" \
@@ -107,7 +107,7 @@ create_vm() {
 }
 create_vm cr-server "$SERVER_VCPUS" "$SERVER_MEMORY_MIB" 52:54:00:77:00:10 60
 create_vm cr-lab "$LAB_VCPUS" "$LAB_MEMORY_MIB" 52:54:00:77:00:11 30 \
-  --disk "pool=$POOL,size=60,format=qcow2,bus=virtio"
+  --disk "pool=$POOL,size=60,format=qcow2,bus=virtio,discard=unmap"
 
 # 7. Chờ cloud-init chạy xong trên cả hai máy
 for ip in 10.77.0.10 10.77.0.11; do
