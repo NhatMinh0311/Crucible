@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.13 |
+| Phiên bản | 1.14 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -286,6 +286,11 @@ bộ nhớ của bài lab. Số đo dựa trên lời giải mẫu nên chỉ l�
 | Số tiến trình | Môi trường giới hạn 512 tác vụ trên máy phiên. Dưới gVisor, phần cố định của sandbox khoảng 36 tác vụ và mỗi luồng đang chạy trong môi trường khoảng 2 tác vụ, nên môi trường chứa được khoảng 236 tiến trình đơn luồng chạy cùng lúc; tiến trình đã kết thúc không chiếm suất. Chạm giới hạn có thể làm dừng cả môi trường, phiên kết thúc với `ENVIRONMENT_FAILED` (thử nghiệm S4). Script tạo tiến trình trong vòng lặp phải chờ chúng kết thúc |
 | Mạng | Với `NET_ADMIN` (ADR-0016): `ip addr`, `ip route` dùng được; `iptables`, `nft` không dùng được. `ping` không dùng được. `netstat -ltnp`, `lsof -i`, `fuser` hiện PID của socket; `ss -ltnp` hiện PID nhưng in thêm cảnh báo `Cannot open netlink socket` |
 
+`setup` chạy ở mỗi phiên và tính vào thời gian dựng (với phiên thi, thời gian dựng ở lần vào thi đầu được bù theo
+AC-L2.14 của CR-DOC-01). Việc giống nhau cho mọi học viên, như cài công cụ, đặt trong image nền có sẵn công cụ (thêm qua
+pull request vào `images/`, nằm trong `SESSION_IMAGE_PREFIXES`, kéo sẵn lên máy phiên khi xuất bản và khi đặt trước);
+`setup` chỉ làm phần phụ thuộc biến thể (tệp cấu hình theo seed, người dùng, lỗi cài sẵn).
+
 ## 5. Sự kiện
 
 ### 5.1. Định dạng
@@ -377,3 +382,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.11 | 17/12/2026 | Mục 6: khung `warning-cleared` gỡ cảnh báo `IDLE`, `CPU_ABUSE` (spec 013, trưởng nhóm chốt 17/12/2026) |
 | 1.12 | 17/12/2026 | Mục 3.2: quyền của vai trò `ADMIN` trên SCR-40 (`runtime-api` 1.5.0: `listSessions`, `listReservations`, `getLabStatus`; `createSession`, `createViewTicket`, `getRecording` nhận `ADMIN`) (spec 015) |
 | 1.13 | 17/12/2026 | Mục 3.2: `ADMIN` chạy lệnh exec (`CHECK`, `RESTORE`) trên phiên thử của mình, đọc nhật ký sự kiện của phiên (`runtime-api` 1.6.0: `execInSession`, `listSessionEvents`) (spec 018) |
+| 1.14 | 17/12/2026 | Mục 4.7: cài công cụ đặt trong image nền, `setup` chỉ làm phần theo biến thể; thời gian dựng phiên thi được bù (CR-DOC-01 AC-L2.14) |

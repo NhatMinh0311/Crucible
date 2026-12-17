@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-10 |
-| Phiên bản | 1.0 |
-| Ngày ban hành | 26/10/2026 |
+| Phiên bản | 1.1 |
+| Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 (chức năng, tiêu chí chấp nhận), CR-DOC-02 (vòng đời đối tượng, luồng kỹ thuật) |
 
 ## 1. Phạm vi
@@ -186,7 +186,7 @@ Luồng chính:
 | 1a | Qua hạn chót được vào thi | Từ chối, thông báo `EXAM_ENTRY_CLOSED` (AC-L2.7) |
 | 2a | Chế độ `RECORDED_ONLY` | "Kiểm tra" chỉ báo đã ghi nhận |
 | 2b | Chế độ `DISABLED` | Không có nút "Kiểm tra" |
-| 3a | Máy chạy phiên gặp sự cố | Giao diện báo sự cố hạ tầng, đồng hồ tạm dừng; sinh viên bấm "Tiếp tục"; môi trường mới được khôi phục tới các bước đã đạt theo lần chấm ngầm gần nhất; hệ thống bù đúng thời gian gián đoạn, tổng tối đa 15 phút (AC-L2.4) |
+| 3a | Máy chạy phiên gặp sự cố | Giao diện báo sự cố hạ tầng, đồng hồ tạm dừng; sinh viên bấm "Tiếp tục"; môi trường mới được khôi phục tới các bước đã đạt theo lần chấm ngầm gần nhất; hệ thống bù đúng thời gian gián đoạn; tổng bù giờ tự động, gồm cả bù thời gian dựng phiên ở lần vào thi đầu, tối đa 15 phút (AC-L2.4, AC-L2.14) |
 | 3b | Môi trường bị dừng vì vượt giới hạn bộ nhớ hoặc lỗi môi trường (`OUT_OF_MEMORY`, `ENVIRONMENT_FAILED`) | Giao diện báo môi trường đã dừng, đồng hồ vẫn chạy; sinh viên bấm "Tiếp tục"; môi trường mới được khôi phục tới các bước đã đạt theo lần chấm ngầm gần nhất; không bù giờ tự động (AC-L2.11) |
 | 3c | Giảng viên cộng giờ cho sinh viên | Đồng hồ cập nhật theo thời gian mới; sinh viên nhận thông báo kèm số phút được cộng (AC-L2.12) |
 | 4a | Hết giờ khi sinh viên chưa nộp | Hệ thống nộp tự động và chấm cuối (AC-L2.3) |
@@ -194,7 +194,7 @@ Luồng chính:
 | Mục | Nội dung |
 |---|---|
 | Hậu điều kiện | Lượt làm bài có điểm cuối, chưa hiển thị cho sinh viên tới khi công bố |
-| Tiêu chí liên quan | AC-L2.2–AC-L2.9, AC-L2.11, AC-L2.12, AC-C2.5, AC-C2.9 |
+| Tiêu chí liên quan | AC-L2.2–AC-L2.9, AC-L2.11, AC-L2.12, AC-L2.14, AC-C2.5, AC-C2.9 |
 
 ### 3.4. UC07, UC08, UC09 — Soạn, chạy thử và xuất bản bài lab
 
@@ -525,3 +525,4 @@ Liên kết giữa các module (mũi tên đi qua ranh giới namespace) chỉ l
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
+| 1.1 | 17/12/2026 | UC05 luồng 3a: trần bù giờ tự động tính chung bù gián đoạn và bù thời gian dựng phiên (CR-DOC-01 AC-L2.14) |

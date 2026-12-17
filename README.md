@@ -108,6 +108,16 @@ tương thích.
   - Cần bổ sung: runtime `runsc` thứ hai có `--net-raw`, `runtime-api` chọn runtime này chỉ cho bài khai báo
     `NET_ADMIN`; thử nghiệm xác định `iptables-legacy`, bảng `nat` và `ping` hoạt động; đánh giá lại CR-DOC-05 với
     mặt tấn công của raw socket; image nền dùng `iptables-legacy` làm mặc định.
+- [ ] **Bước chuẩn bị chạy một lần cho mỗi bài lab.** Hiện `setup` chạy lại ở mỗi phiên, nên bài cài công cụ trong
+  `setup` làm mỗi phiên dựng chậm (phiên thi được bù thời gian dựng ở lần vào thi đầu, CR-DOC-01 AC-L2.14).
+  - Đặc tả bài lab thêm `prepare` (phần chung); khi xuất bản, M1 chạy `prepare` trên image gốc dưới gVisor, có mạng
+    `mirror`, rồi lưu thành image dẫn xuất trên máy phiên theo bản bài lab và mã băm của `prepare`; phiên dùng image dẫn
+    xuất và chỉ chạy `setup` theo biến thể. Với một máy phiên, image dẫn xuất nằm sẵn trên máy, không cần registry.
+  - Cần thử nghiệm trước: với `--overlay2=root:self` hiện dùng, lớp ghi của sandbox là tệp `.gvisor.filestore.<id>` theo
+    định dạng riêng của gVisor (S1), nên `docker commit` dự kiến không lấy được thay đổi; hướng thử là runtime `runsc` riêng với
+    `--overlay2=none` cho bước chuẩn bị, hoặc `runsc tar rootfs-upper`.
+  - Cần bổ sung: hợp đồng chuẩn bị bất đồng bộ và sự kiện kết quả, M2 chờ chuẩn bị xong mới cho dùng bài, dọn image cũ,
+    tên image dẫn xuất nằm trong `SESSION_IMAGE_PREFIXES`.
 - [ ] **Danh mục image nền do quản trị viên quản lý.** Hiện image nền cố định: image mới được thêm qua pull request vào
   `images/`, bài lab ghi image theo tag trong tiền tố `SESSION_IMAGE_PREFIXES`.
   - M1 giữ danh mục image (tên, phiên bản, digest, mô tả, trạng thái); quản trị viên đăng ký và ngừng dùng image qua
