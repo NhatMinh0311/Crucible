@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.14 |
+| Phiên bản | 1.15 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -107,7 +107,7 @@ Lỗi trả về theo RFC 9457 (`application/problem+json`) với trường `cod
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Mọi module | Khóa lặp lại an toàn dùng cho nội dung khác |
 | `NOT_IMPLEMENTED` | 501 | M1 | Operation chưa được hiện thực |
 | `SESSION_LIMIT` | 409 | M1 | Học viên đã có phiên cùng loại đang hoạt động |
-| `QUOTA_EXHAUSTED` | 402 | M1 | Tài khoản hạn mức hết giờ máy hoặc hết số phiên đồng thời |
+| `QUOTA_EXHAUSTED` | 402 | M1 | Tài khoản hạn mức hết giờ máy (gồm số phút giữ cho phiên chưa kết thúc) hoặc hết số phiên đồng thời |
 | `QUOTA_CEILING_EXCEEDED` | 422 | M1 | Tổng hạn mức chia cho các lớp vượt trần của giảng viên |
 | `RESERVATION_BUDGET_EXHAUSTED` | 402 | M1 | Đặt trước làm vượt ngân sách chỗ × giờ trong tháng của giảng viên |
 | `EXTENSION_LIMIT` | 409 | M1 | Gia hạn vượt mức tối đa hoặc phiên thi |
@@ -383,3 +383,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.12 | 17/12/2026 | Mục 3.2: quyền của vai trò `ADMIN` trên SCR-40 (`runtime-api` 1.5.0: `listSessions`, `listReservations`, `getLabStatus`; `createSession`, `createViewTicket`, `getRecording` nhận `ADMIN`) (spec 015) |
 | 1.13 | 17/12/2026 | Mục 3.2: `ADMIN` chạy lệnh exec (`CHECK`, `RESTORE`) trên phiên thử của mình, đọc nhật ký sự kiện của phiên (`runtime-api` 1.6.0: `execInSession`, `listSessionEvents`) (spec 018) |
 | 1.14 | 17/12/2026 | Mục 4.7: cài công cụ đặt trong image nền, `setup` chỉ làm phần theo biến thể; thời gian dựng phiên thi được bù (CR-DOC-01 AC-L2.14) |
+| 1.15 | 17/12/2026 | Mục 3.4 mã `QUOTA_EXHAUSTED`; `runtime-api` 1.7.0: hạn mức giờ máy tính cả số phút tối đa của phiên `PRACTICE` chưa kết thúc; thời hạn và số phút gia hạn được cắt về phần còn lại của trần, `extendSession` trả 402 `QUOTA_EXHAUSTED`, `Session.ttlMinutes` (#113) |
