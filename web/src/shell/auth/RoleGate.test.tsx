@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../i18n/i18n'
-import { routes } from '../router'
+import { AppRouter, routes } from '../router'
 
 let roles: string[] = []
 vi.mock('react-oidc-context', () => ({
@@ -68,5 +68,17 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
     roles = ['ADMIN']
     open('/')
     expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' })).toBeTruthy()
+  })
+
+  it('router tạo khi gắn nên đọc địa chỉ đã đổi sau callback đăng nhập (quay về trang đang xem)', async () => {
+    roles = ['ADMIN']
+    window.history.replaceState({}, '', '/admin/settings')
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AppRouter />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Tham số hệ thống' })).toBeTruthy()
+    window.history.replaceState({}, '', '/')
   })
 })
