@@ -26,7 +26,7 @@
 
 ## 3. Dữ liệu và API
 
-- Migration `0007_resource_violations`: `id` uuid, `session_id`, `owner_user_id`, `priority`, `detected_at`, `cpu_ratio`,
+- Migration `0008_resource_violations`: `id` uuid, `session_id`, `owner_user_id`, `priority`, `detected_at`, `cpu_ratio`,
   `action`; chỉ mục (`detected_at` giảm dần), (`owner_user_id`, `detected_at` giảm dần).
 - `listResourceViolations`: chỉ `ADMIN`; lọc `ownerUserId`, `since`; `limit` mặc định theo hợp đồng.
 - Chỉ số: `crucible_session_cpu_ratio{priority}` (histogram, mỗi khoảng 15 giây), `crucible_resource_violations_total{priority,action}`.
