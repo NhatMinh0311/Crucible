@@ -1,6 +1,7 @@
 {
   "nav": {
-    "cluster": "Capacity and sessions"
+    "cluster": "Capacity and sessions",
+    "quotas": "Instructor quotas"
   },
   "errors": {
     "NOT_IMPLEMENTED": "This feature is not available in the current environment.",
@@ -195,5 +196,33 @@
   "recording": {
     "processing": "Processing recording…",
     "notAvailable": "No recording for this session yet: the session had no terminal output, the recording is still being processed, or it has passed the retention period."
+  },
+  "quotas": {
+    "title": "Instructor quotas",
+    "subtitle": "Machine-time, concurrent session and reservation budget ceilings per instructor; instructors split them across classes on the class page.",
+    "keycloak": "Accounts and roles (Keycloak)",
+    "add": "Add instructor",
+    "account": "Quota account",
+    "weekly": "Machine time this week",
+    "allocated": "Allocated to classes (minutes)",
+    "concurrent": "Concurrent sessions",
+    "slotHours": "Slot-hours this month",
+    "minutes": "min",
+    "edit": "Edit ceiling",
+    "showClasses": "Show allocated classes",
+    "nearLimit": "Near limit",
+    "noClasses": "Nothing allocated to classes yet.",
+    "class": "Class",
+    "note": "Usage at 90% or more is highlighted. M1 does not store user names: look up user IDs in Keycloak.",
+    "editTitle": "Edit ceiling: {{ref}}",
+    "addTitle": "Add instructor ceiling",
+    "userId": "User ID (Keycloak)",
+    "userIdHint": "UUID of the instructor account in Keycloak; the quota account is instructor:<id>.",
+    "weeklyCeiling": "Machine time per week (minutes)",
+    "concurrentCeiling": "Concurrent sessions",
+    "slotHoursBudget": "Reservation slot-hours per month",
+    "range": "From 0 to {{max}}.",
+    "allocatedHint": "{{minutes}} minutes are allocated to classes; the machine-time ceiling cannot be lower.",
+    "save": "Save"
   }
 }
