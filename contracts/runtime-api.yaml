@@ -40,7 +40,8 @@ paths:
       description: |
         Chỉ vai trò `ADMIN` (SCR-40). Không có `phase` thì trả các pha chưa kết thúc (`PENDING`, `PROVISIONING`,
         `READY`, `EXPIRING`). `sort`: `createdAt` mới nhất trước; `cpu` theo `cpuRatio` cao nhất trước, phiên chưa có
-        mẫu xếp sau; `queuePosition` theo vị trí hàng đợi, phiên không chờ xếp sau. Khi trùng khóa sắp, phiên tạo sau
+        mẫu xếp sau; `queuePosition` theo vị trí hàng đợi, phiên không chờ xếp sau. `cpu`, `queuePosition` chỉ dùng với
+        các pha chưa kết thúc và `LOST`; kèm `TERMINATED` hoặc `FAILED` thì 400. Khi trùng khóa sắp, phiên tạo sau
         đứng trước, rồi theo `id`. Mỗi trang là ảnh chụp tại lúc gọi: `cpuRatio`, vị trí hàng đợi thay đổi giữa hai lần
         gọi nên thứ tự giữa các trang có thể xê dịch.
       parameters:
@@ -455,7 +456,7 @@ paths:
       summary: Liệt kê đặt trước theo khoảng thời gian
       description: |
         Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Trả các đặt trước chưa hủy có khung giờ giao với
-        [`from`, `to`), sắp theo giờ bắt đầu. `to` phải sau `from` và cách `from` không quá 92 ngày, khác thì 400.
+        [`from`, `to`), sắp theo giờ bắt đầu; khung giờ của kỳ thi đóng sớm tính tới lúc đóng (BR-M1.6). `to` phải sau `from` và cách `from` không quá 92 ngày, khác thì 400.
       parameters:
         - name: from
           in: query
