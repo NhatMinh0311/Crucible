@@ -305,7 +305,7 @@ func TestSessionLifecycle(t *testing.T) {
 		if code, _ := e.do(caller{sub: uuid.NewString()}, http.MethodPost, "/v1/sessions/"+id+"/terminal-tickets", nil); code != http.StatusNotFound {
 			t.Errorf("người khác không lấy được vé: %d", code)
 		}
-		if code, body := e.do(service, http.MethodGet, "/v1/settings", nil); code != http.StatusNotImplemented {
+		if code, body := e.do(service, http.MethodGet, "/v1/resource-violations", nil); code != http.StatusNotImplemented {
 			t.Errorf("operation ngoài phạm vi trả 501: %d %v", code, body)
 		}
 	})

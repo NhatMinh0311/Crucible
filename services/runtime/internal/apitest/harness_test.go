@@ -24,6 +24,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
@@ -57,6 +58,8 @@ type harness struct {
 	recorder *recording.Recorder
 	objects  *recording.Memory
 	signer   *recording.Signer
+	// settings: tham số hệ thống đọc CSDL (spec 012).
+	settings *settings.Store
 }
 
 func testAuth(next http.Handler) http.Handler {
@@ -75,9 +78,10 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 	}
 	drv := fake.New(memory)
 	clk := &clock{}
+	set := &settings.Store{Pool: st.Pool, Now: clk.now}
 	svc := session.New(st, drv, slog.Default(), session.Options{
 		ProvisionTimeout: time.Minute, EventsSource: "/test", ImagePrefixes: []string{"img/"},
-		AllowedCapabilities: []string{"NET_ADMIN"}, Costs: capacity.Costs{Overhead: 64 << 20}, Now: clk.now,
+		AllowedCapabilities: []string{"NET_ADMIN"}, Costs: capacity.Costs{Overhead: 64 << 20}, Now: clk.now, Settings: set,
 	})
 	quotas := &quota.Service{Store: st, Sessions: svc, Now: clk.now}
 	reservations := &reservation.Service{Store: st, Sessions: svc, Driver: drv, ImagePrefixes: []string{"img/"},
@@ -86,7 +90,7 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 	recorder := &recording.Recorder{Objects: objects, Store: st, Events: events.Writer{Source: "/test"}, Log: slog.Default()}
 	signer := &recording.Signer{Key: []byte("khoa-ky-duong-dan-ban-ghi-thu-nghiem-32")}
 	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: svc, Quotas: quotas, Reservations: reservations,
-		Recordings: recorder, Signer: signer},
+		Recordings: recorder, Signer: signer, Settings: set},
 		httpapi.Options{Authenticate: testAuth})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +114,7 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 	})
 	signer.BaseURL = srv.URL
 	return &harness{t: t, srv: srv, store: st, drv: drv, svc: svc, clock: clk, reservations: reservations,
-		recorder: recorder, objects: objects, signer: signer}
+		recorder: recorder, objects: objects, signer: signer, settings: set}
 }
 
 func (h *harness) do(c caller, method, path string, body any, headers ...string) (int, map[string]any) {

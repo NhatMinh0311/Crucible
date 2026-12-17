@@ -24,6 +24,7 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/trace"
@@ -81,11 +82,13 @@ func run(log *slog.Logger) error {
 	}
 	defer drv.Close()
 
+	// Tham số hệ thống đọc CSDL qua bộ nhớ đệm 30 giây (BR-M1.27, spec 012).
+	params := &settings.Store{Pool: st.Pool, Log: log}
 	sessions := session.New(st, drv, log, session.Options{
 		SetupTimeout: cfg.SetupTimeout, ProvisionTimeout: cfg.ProvisionTimeout,
 		AllowedCapabilities: cfg.AllowedCapabilities, ImagePrefixes: cfg.ImagePrefixes, EventsSource: cfg.EventsSource,
 		Costs:             capacity.Costs{Overhead: cfg.SandboxOverhead, Mirror: cfg.MirrorContainer != ""},
-		LabReservedMemory: cfg.LabReservedMemory,
+		LabReservedMemory: cfg.LabReservedMemory, Settings: params,
 	})
 	// Ghi phiên (spec 009): bật khi có S3_ENDPOINT.
 	var recorder *recording.Recorder
@@ -108,7 +111,7 @@ func run(log *slog.Logger) error {
 	reservations := &reservation.Service{Store: st, Sessions: sessions, Driver: drv, ImagePrefixes: cfg.ImagePrefixes,
 		AllowedCapabilities: cfg.AllowedCapabilities, Log: log}
 	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, Quotas: quotas, Reservations: reservations,
-		TerminalURL: cfg.TerminalPublicURL, Recordings: recorder, Signer: signer}, httpapi.Options{
+		TerminalURL: cfg.TerminalPublicURL, Recordings: recorder, Signer: signer, Settings: params}, httpapi.Options{
 		Authenticate: auth.Middleware(auth.NewVerifier(ctx, cfg.OIDCIssuer, cfg.OIDCJWKSURL, cfg.OIDCAudience)),
 		Terminal:     term,
 		Log:          log,
