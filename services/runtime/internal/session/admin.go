@@ -257,3 +257,6 @@ func (s *Service) LabStatus(ctx context.Context) (api.LabStatus, error) {
 }
 
 func ceilDiv(a, b int64) int64 { return (a + b - 1) / b }
+
+// Pool trả kết nối CSDL dùng chung cho các truy vấn chỉ đọc của API quản trị (spec 018).
+func (s *Service) Pool() store.Querier { return s.store.Pool }
