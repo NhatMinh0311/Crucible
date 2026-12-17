@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.6.0
+  version: 1.7.0
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -116,6 +116,11 @@ paths:
         `ADMIN` khi `ownerUserId` trùng `sub` của người gọi (phiên thử trên SCR-40; khác thì 403 `FORBIDDEN`). Với phiên
         thử của `ADMIN`, `labels` gửi lên bị thay bằng `{"sandbox": "admin"}` và `recordInput` luôn là `false`, để sự
         kiện của phiên thử không bị gắn vào lượt làm bài của M2, M3.
+
+        Với phiên `PRACTICE`, số phút đã cam kết của tài khoản hạn mức gồm số phút đã ghi sổ trong tuần và số phút tối đa
+        của các phiên `PRACTICE` chưa kết thúc (`expiresAt − readyAt` khi đã sẵn sàng, `ttlMinutes` khi chưa). Thời hạn
+        của phiên mới được cắt về phần còn lại của trần tuần (`ttlMinutes` trong kết quả là giá trị đã cắt); phần còn lại
+        dưới 10 phút thì từ chối 402 `QUOTA_EXHAUSTED`.
       security:
         - oidc: [runtime.sessions.write]
       parameters:
@@ -187,7 +192,9 @@ paths:
       description: >-
         Chủ phiên (nút gia hạn trên terminal), người dùng có vai trò `ADMIN`, hoặc tài khoản dịch vụ có scope
         `runtime.sessions.write`; người khác nhận 404. Chỉ áp dụng cho phiên `PRACTICE`. Tổng thời gian gia hạn không vượt
-        `maxExtensionMinutes`.
+        `maxExtensionMinutes`. Số phút gia hạn được cắt về phần còn lại của trần tuần của tài khoản hạn mức (cách tính như
+        `createSession`); phần còn lại dưới 5 phút thì 402 `QUOTA_EXHAUSTED`. `expiresAt` trong kết quả là giá trị sau
+        khi cắt.
       requestBody:
         required: true
         content:
@@ -209,6 +216,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Session'
         '404':
+          $ref: '#/components/responses/Problem'
+        '402':
           $ref: '#/components/responses/Problem'
         '409':
           $ref: '#/components/responses/Problem'
@@ -1186,7 +1195,8 @@ components:
           $ref: '#/components/schemas/Profile'
         ttlMinutes:
           description: >-
-            Thời hạn phiên. Phiên `PRACTICE`, `LAB_CI` dùng giá trị của đặc tả bài lab (tối đa 180). Phiên `EXAM` được M2
+            Thời hạn phiên. Phiên `PRACTICE`, `LAB_CI` dùng giá trị của đặc tả bài lab (tối đa 180); phiên `PRACTICE` có
+            thể được cấp thời hạn ngắn hơn theo hạn mức (xem `createSession`). Phiên `EXAM` được M2
             đặt bằng số phút tới `sessionUntil` của lượt thi; lượt thi kết thúc khi M3 nộp bài, thời hạn phiên chỉ là giới
             hạn an toàn.
           type: integer
@@ -1283,6 +1293,12 @@ components:
         expiresAt:
           type: string
           format: date-time
+        ttlMinutes:
+          description: >-
+            Thời hạn đã chốt của phiên (phút), không gồm gia hạn. Với phiên `PRACTICE` có thể ngắn hơn giá trị yêu cầu vì
+            được cắt theo hạn mức.
+          type: integer
+          minimum: 10
         endedAt:
           type: string
           format: date-time
