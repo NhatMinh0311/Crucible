@@ -75,17 +75,6 @@ func (s *Server) readable(ctx context.Context, id uuid.UUID, scopes ...string) (
 	return nil, p, problem.ErrNotFound
 }
 
-func requireScope(ctx context.Context, scope string) (auth.Principal, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return p, err
-	}
-	if !p.HasScope(scope) {
-		return p, problem.ErrForbidden
-	}
-	return p, nil
-}
-
 // CreateSession tạo phiên: scope runtime.sessions.write, hoặc vai trò ADMIN tạo phiên thử cho chính mình (spec 015 FR-004).
 func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
 	p, err := principal(ctx)
@@ -156,8 +145,23 @@ func (s *Server) TerminateSession(ctx context.Context, req api.TerminateSessionR
 
 // ExecInSession chạy lệnh trong phiên (scope runtime.exec).
 func (s *Server) ExecInSession(ctx context.Context, req api.ExecInSessionRequestObject) (api.ExecInSessionResponseObject, error) {
-	if _, err := requireScope(ctx, auth.ScopeExec); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !p.HasScope(auth.ScopeExec) {
+		if !p.HasRole(auth.RoleAdmin) {
+			return nil, problem.ErrForbidden
+		}
+		// ADMIN chạy lệnh chỉ trên phiên thử của chính mình (chủ phiên, nhãn sandbox: admin, spec 018 FR-001); phiên khác,
+		// kể cả phiên thật mà quản trị viên là chủ (exec không qua phần ghi dòng lệnh), như không tồn tại.
+		sess, err := s.Sessions.Get(ctx, req.SessionId)
+		if err != nil {
+			return nil, err
+		}
+		if !isOwner(p, sess) || sess.Labels["sandbox"] != "admin" {
+			return nil, problem.ErrNotFound
+		}
 	}
 	res, err := s.Sessions.Exec(ctx, req.SessionId, *req.Body)
 	if err != nil {
