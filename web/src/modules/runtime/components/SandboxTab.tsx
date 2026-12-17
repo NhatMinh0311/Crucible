@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Film, Play, Square, TerminalSquare } from 'lucide-react'
+import { Film, Play, ScrollText, Square, TerminalSquare } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormat } from '@/shell/i18n/format'
@@ -25,7 +25,10 @@ import { PhaseBadge } from './PhaseBadge'
 import { RecordingPlayer } from './RecordingPlayer'
 import { REFRESH_MS } from './refresh'
 import { applyFrame, SessionStatusBar, type Warnings } from './SessionStatusBar'
+import { AdvancedEnvironment, advancedEnvironment, advancedErrors, DEFAULT_ADVANCED, type Advanced } from './AdvancedEnvironment'
 import { EndedNotice } from './EndedNotice'
+import { EventsDialog } from './EventsDialog'
+import { ExecPanel } from './ExecPanel'
 import { Terminal } from './Terminal'
 import { TerminateDialog } from './TerminateDialog'
 import type { ServerFrame } from './terminalProtocol'
@@ -61,6 +64,9 @@ export function SandboxTab({ me }: { me: string }) {
   const extOk = priority !== 'PRACTICE' || (ext >= 0 && ext <= 60)
   const countOk = priority !== 'LAB_CI' || (count >= 1 && count <= MAX_BATCH)
   const [reservationRef, setReservationRef] = useState('')
+  const [advanced, setAdvanced] = useState<Advanced>(DEFAULT_ADVANCED)
+  const advancedOk = advancedErrors(advanced).length === 0
+  const [eventsOf, setEventsOf] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<Warnings>({})
 
@@ -82,7 +88,7 @@ export function SandboxTab({ me }: { me: string }) {
           await createSession({
             ownerUserId: me, priority, quotaAccountRef: `demo:${me}`, recordInput: false,
             ...(priority === 'EXAM' && reservationRef ? { reservationRef } : {}),
-            environment: { image, profile, ttlMinutes: ttl, idleMinutes: priority === 'PRACTICE' ? idle : 15, maxExtensionMinutes: priority === 'PRACTICE' ? ext : 0, network: 'none', cpuIntensive: false },
+            environment: { image, profile, ttlMinutes: ttl, idleMinutes: priority === 'PRACTICE' ? idle : 15, maxExtensionMinutes: priority === 'PRACTICE' ? ext : 0, ...advancedEnvironment(advanced) },
           }),
         )
       }
@@ -157,9 +163,10 @@ export function SandboxTab({ me }: { me: string }) {
                 <input className={field} value={reservationRef} onChange={(e) => setReservationRef(e.target.value)} /></label>
             )}
           </div>
+          <AdvancedEnvironment value={advanced} onChange={setAdvanced} />
           <p className="text-xs text-muted-foreground">{t('sandbox.hint', { quota: `demo:${me.slice(0, 8)}…` })}</p>
           {create.isError && <ProblemAlert problem={create.error as ApiProblem} ns="runtime" />}
-          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk || !idleOk || !extOk}>
+          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk || !idleOk || !extOk || !advancedOk}>
             <Play className="size-4" aria-hidden />
             {t('sandbox.submit')}
           </Button>
@@ -200,6 +207,10 @@ export function SandboxTab({ me }: { me: string }) {
               <div className="min-w-0 flex-1">
                 <SessionStatusBar session={current} warnings={warnings} onExtend={() => extend.mutate(current.id)} extending={extend.isPending} />
               </div>
+              <Button variant="outline" size="md" onClick={() => setEventsOf(current.id)}>
+                <ScrollText className="size-4" aria-hidden />
+                {t('actions.events')}
+              </Button>
               {!ended && current.phase !== 'LOST' && (
                 <Button variant="danger" size="md" onClick={() => setConfirmEnd(true)}>
                   <Square className="size-4" aria-hidden />
@@ -213,6 +224,8 @@ export function SandboxTab({ me }: { me: string }) {
               <TerminateDialog session={current} me={me} onClose={() => setConfirmEnd(false)} onTerminated={() => setEndedId(current.id)} />
             )}
             {running && <Terminal key={current.id} sessionId={current.id} mode="INTERACTIVE" onFrame={onFrame} />}
+            {running && <ExecPanel key={`exec-${current.id}`} sessionId={current.id} />}
+            {eventsOf && <EventsDialog sessionId={eventsOf} onClose={() => setEventsOf(null)} />}
             {ended && (
               <div className="space-y-2">
                 <SectionLabel>

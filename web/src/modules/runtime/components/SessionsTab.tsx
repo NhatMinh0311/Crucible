@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { Eye, Film, Square } from 'lucide-react'
+import { Eye, Film, ScrollText, Square } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import { ACTIVE_PHASES, listSessions, PRIORITIES, type AdminSession, type ListSessionsQuery, type Phase, type Priority } from '../api/runtimeApi'
+import { EventsDialog } from './EventsDialog'
 import { LiveViewDialog } from './LiveViewDialog'
 import { PhaseBadge } from './PhaseBadge'
 import { elapsed, ownerLabel, timeLeft } from './sessionText'
@@ -32,6 +33,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
   const [terminate, setTerminate] = useState<AdminSession | null>(null)
   const [ended, setEnded] = useState<string | null>(null)
   const [view, setView] = useState<{ s: AdminSession; kind: 'live' | 'recording' } | null>(null)
+  const [eventsOf, setEventsOf] = useState<string | null>(null)
 
   const ownerValid = owner === '' || /^[0-9a-f-]{36}$/i.test(owner)
   const query: ListSessionsQuery =
@@ -137,6 +139,10 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
                     {variant === 'queue' ? elapsed(s.createdAt) : running ? timeLeft(s.expiresAt) : '—'}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
+                    <Button size="sm" variant="ghost" onClick={() => setEventsOf(s.id)} title={t('actions.events')}>
+                      <ScrollText className="size-4" aria-hidden />
+                      <span className="sr-only">{t('actions.events')}</span>
+                    </Button>
                     {running && me && (
                       <Button size="sm" variant="ghost" onClick={() => setView({ s, kind: 'live' })} title={t('actions.watch')}>
                         <Eye className="size-4" aria-hidden />
@@ -170,6 +176,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
         </div>
       </div>
       {terminate && <TerminateDialog session={terminate} me={me} onClose={() => setTerminate(null)} onTerminated={() => setEnded(terminate.id)} />}
+      {eventsOf && <EventsDialog sessionId={eventsOf} onClose={() => setEventsOf(null)} />}
       {view && me && <LiveViewDialog session={view.s} me={me} kind={view.kind} onClose={() => setView(null)} />}
     </div>
   )

@@ -6,10 +6,12 @@ import { useFormat } from '@/shell/i18n/format'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
 import { Card } from '@/shell/ui/card'
+import { cn } from '@/shell/ui/cn'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import {
   cancelReservation,
   createReservation,
+  getCapacity,
   findCapacityWindows,
   listReservations,
   PROFILES,
@@ -201,6 +203,13 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
       }),
     onSuccess: onDone,
   })
+  // Xem trước sức chứa của khung trước khi tạo (spec 018 FR-012).
+  const cap = useQuery({
+    queryKey: ['runtime', 'capacity', profile, startsAt?.toISOString(), endsAt?.toISOString()],
+    enabled: !!startsAt && !!endsAt && startsAt < endsAt,
+    queryFn: () => getCapacity({ profile, from: startsAt!.toISOString(), to: endsAt!.toISOString() }),
+    retry: false,
+  })
   const shortage = (m.error as Problem | null)?.capacity
   const windows = useQuery({
     queryKey: ['runtime', 'windows', profile, slots, startsAt?.toISOString(), minutes],
@@ -231,6 +240,12 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
             <input type="datetime-local" className={`${field} w-full`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         </div>
       </div>
+      {cap.data && (
+        <p data-testid="capacity-preview" className={cn('border px-3 py-2 text-sm', slots > cap.data.availableSlots ? 'border-signal bg-signal-soft' : 'border-rule bg-accent')}>
+          {t('reservations.capacityPreview', { available: cap.data.availableSlots, reserved: cap.data.reservedSlots, total: cap.data.totalSlots })}
+          {slots > cap.data.availableSlots && <> {t('reservations.capacityShort', { slots })}</>}
+        </p>
+      )}
       {m.isError && <ProblemAlert problem={m.error as ApiProblem} ns="runtime" />}
       {shortage && (
         <div className="space-y-1 text-sm">

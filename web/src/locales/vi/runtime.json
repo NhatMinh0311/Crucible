@@ -80,7 +80,8 @@
   "actions": {
     "watch": "Xem trực tiếp",
     "recording": "Xem lại bản ghi",
-    "terminate": "Kết thúc phiên"
+    "terminate": "Kết thúc phiên",
+    "events": "Nhật ký sự kiện"
   },
   "terminate": {
     "title": "Kết thúc phiên?",
@@ -157,7 +158,9 @@
     "shortage": "Không đủ chỗ: cần {{required}}, còn {{available}}. Chọn một khung giờ gợi ý:",
     "note": "Số chỗ đặt trước tính theo chi phí phiên có mạng mirror nên có thể khác số chỗ ở thẻ sức chứa.",
     "edit": "Sửa",
-    "invalid": "Cần đủ mã, tài khoản, image, ít nhất 1 chỗ và khung giờ dài ít nhất 15 phút."
+    "invalid": "Cần đủ mã, tài khoản, image, ít nhất 1 chỗ và khung giờ dài ít nhất 15 phút.",
+    "capacityPreview": "Khung này còn đặt được {{available}} chỗ (đã đặt trước {{reserved}} / tổng {{total}}).",
+    "capacityShort": "Yêu cầu {{slots}} chỗ vượt phần còn lại."
   },
   "violations": {
     "detectedAt": "Phát hiện lúc",
@@ -233,5 +236,51 @@
     "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô.",
     "demoAccount": "Tài khoản phòng thử",
     "addNeedsList": "Thêm giảng viên khi danh sách đã tải xong, để kiểm tra giảng viên đã có trần chưa."
+  },
+  "advanced": {
+    "title": "Nâng cao (trình diễn)",
+    "note": "Các tùy chọn của môi trường bài lab, để trình diễn M1 khi chưa có trang soạn bài của M2. Máy chủ chỉ cấp capability được phép.",
+    "network": "Mạng",
+    "networkNone": "Không có mạng",
+    "networkMirror": "Máy chủ gói (mirror)",
+    "netAdmin": "Cấp NET_ADMIN (bài tường lửa, chỉ dưới gVisor)",
+    "cpuIntensive": "Bài lab dùng CPU cao (không giám sát CPU bất thường)",
+    "files": "Tệp khởi tạo (tối đa {{max}})",
+    "filePath": "Đường dẫn tệp {{n}}",
+    "fileMode": "Quyền tệp {{n}}",
+    "fileContent": "Nội dung tệp {{n}}",
+    "removeFile": "Bỏ tệp {{n}}",
+    "addFile": "Thêm tệp",
+    "setup": "Script setup (chạy bằng /bin/sh -e sau khi ghi tệp; lỗi thì phiên FAILED)",
+    "pathPlaceholder": "/root/a.txt",
+    "setupPlaceholder": "apt-get install -y nginx\n# hoặc exit 1 để thử phiên FAILED"
+  },
+  "exec": {
+    "title": "Lệnh kiểm tra (trình diễn)",
+    "note": "Cùng API M2 dùng để chấm từng bước. CHECK chạy bằng bộ công cụ /.crucible-bin, PATH tối giản; RESTORE chạy như root trong phiên.",
+    "purpose": "Mục đích",
+    "timeout": "Thời hạn (giây, tối đa {{max}})",
+    "run": "Chạy",
+    "script": "Script",
+    "exitCode": "Mã thoát",
+    "duration": "Thời gian: {{ms}} ms",
+    "timedOut": "Hết thời hạn",
+    "invalidCommand": "Lệnh không hợp lệ (126/127)",
+    "purposes": {
+      "CHECK": "CHECK (kiểm tra)",
+      "RESTORE": "RESTORE (khôi phục)"
+    }
+  },
+  "events": {
+    "title": "Nhật ký sự kiện",
+    "note": "Sự kiện runtime.* M1 đã gửi cho M2, M3 (giữ 7 ngày sau khi gửi). Gồm dòng lệnh đã nhập và địa chỉ IP; lần đọc được ghi nhật ký.",
+    "usage": "Sổ giờ máy: {{minutes}} phút, tài khoản {{account}}, tuần bắt đầu {{week}}.",
+    "type": "Loại",
+    "createdAt": "Ghi lúc",
+    "sent": "Đã gửi",
+    "sentYes": "Đã gửi",
+    "sentNo": "Chưa gửi",
+    "data": "Dữ liệu",
+    "empty": "Không có sự kiện."
   }
 }
