@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.9 |
+| Phiên bản | 1.10 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -160,8 +160,8 @@ mình. Giao diện SCR-42 gọi API của ba module và hiển thị chung một
 
 | Operation | Nội dung |
 |---|---|
-| `GET /v1/settings` | Danh sách tham số của module: khóa, giá trị, mặc định, khoảng hợp lệ, đơn vị, mô tả, lần sửa gần nhất |
-| `PUT /v1/settings/{key}` | Sửa giá trị; ngoài khoảng hợp lệ trả 422 `SETTING_OUT_OF_RANGE` |
+| `GET /v1/settings` | Danh sách tham số của module: khóa, giá trị, mặc định, khoảng hợp lệ, đơn vị, mô tả, lần sửa gần nhất (chỉ có khi tham số đã được sửa) |
+| `PUT /v1/settings/{key}` | Sửa giá trị; ngoài khoảng hợp lệ, hoặc không nguyên với tham số có đơn vị phút, ngày, số lượng, chỗ × giờ, trả 422 `SETTING_OUT_OF_RANGE`; khóa không có trong module trả 404; giá trị bằng giá trị hiện hành thì không ghi lịch sử; hai lần sửa đồng thời thì lần sau ghi đè, lịch sử ghi đủ cả hai |
 | `GET /v1/settings/{key}/history` | Lịch sử sửa: giá trị cũ, giá trị mới, người sửa, thời điểm |
 
 Mỗi bản dịch vụ đọc tham số qua bộ nhớ đệm làm mới không quá 60 giây. Giá trị cần cố định cho một đối tượng được chép
@@ -369,3 +369,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.7 | 16/12/2026 | Mục 3.2: quyền của chủ phiên và vai trò `ADMIN` (`runtime-api` 1.2.2); `runtime.quota.write` nhận tài khoản lớp do M1 tự tạo; mục 7 mã thoát 125. Mục 7: bộ công cụ kiểm tra gắn tại `/.crucible-bin` (`runtime-api` 1.2.1), không còn gắn `/opt/crucible/bin`; script đi qua stdin; so giá trị kỳ vọng bằng lệnh có sẵn của shell |
 | 1.8 | 16/12/2026 | Mục 3.2: lý do kết thúc `ADMIN` chỉ dành cho vai trò `ADMIN` (`runtime-api` 1.2.3) |
 | 1.9 | 16/12/2026 | `runtime-api` 1.3.0: `downloadRecording` (tải bản ghi phiên theo đường dẫn có chữ ký do `getRecording` cấp); hai khóa tham số `recording.*` |
+| 1.10 | 17/12/2026 | Mục 3.6: khóa tham số không có trả 404, `updatedAt` chỉ có khi đã sửa, giá trị không nguyên trả 422, sửa trùng giá trị không ghi lịch sử, sửa đồng thời thì lần sau ghi đè (`runtime-api` 1.4.0, `content-api` 1.1.0) |
