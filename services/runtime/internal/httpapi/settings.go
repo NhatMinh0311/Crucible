@@ -36,6 +36,10 @@ func decimal(f float32) float64 {
 }
 
 func toAPISetting(st settings.Setting) api.Setting {
+	if st.UpdatedAt != nil {
+		at := st.UpdatedAt.UTC()
+		st.UpdatedAt = &at
+	}
 	return api.Setting{Key: api.SettingKey(st.Key), Value: float32(st.Value), DefaultValue: float32(st.Default),
 		Minimum: float32(st.Min), Maximum: float32(st.Max), Unit: api.SettingUnit(st.Unit), Description: st.Description,
 		UpdatedAt: st.UpdatedAt, UpdatedBy: st.UpdatedBy}
@@ -124,7 +128,7 @@ func (s *Server) ListSettingChanges(ctx context.Context, req api.ListSettingChan
 	out := make([]api.SettingChange, 0, len(changes))
 	for _, c := range changes {
 		out = append(out, api.SettingChange{Key: api.SettingKey(c.Key), OldValue: float32(c.OldValue),
-			NewValue: float32(c.NewValue), ChangedAt: c.ChangedAt, ChangedBy: c.ChangedBy})
+			NewValue: float32(c.NewValue), ChangedAt: c.ChangedAt.UTC(), ChangedBy: c.ChangedBy})
 	}
 	return api.ListSettingChanges200JSONResponse{Items: out}, nil
 }

@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"fmt"
+	"strings"
 	"net/http"
 	"testing"
 	"time"
@@ -73,7 +74,8 @@ func TestSettings(t *testing.T) {
 			t.Fatalf("lịch sử: %d %v", code, b)
 		}
 		newest := items[0].(map[string]any)
-		if newest["oldValue"] != 20.0 || newest["newValue"] != 30.0 || newest["changedBy"] != admin.sub {
+		if newest["oldValue"] != 20.0 || newest["newValue"] != 30.0 || newest["changedBy"] != admin.sub ||
+			!strings.HasSuffix(fmt.Sprint(newest["changedAt"]), "Z") {
 			t.Errorf("lần sửa mới nhất: %v", newest)
 		}
 		if old := items[1].(map[string]any); old["oldValue"] != 15.0 || old["newValue"] != 20.0 {
