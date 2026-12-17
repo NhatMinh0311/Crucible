@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '@/shell/i18n/i18n'
 
@@ -41,5 +41,23 @@ describe('Phòng thử (spec 015 FR-016)', () => {
     expect(api.listSessions).toHaveBeenCalledTimes(2)
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
     expect(api.listSessions).toHaveBeenCalledTimes(2)
+  })
+
+  it('ô số phiên (Chạy thử) xóa được rồi gõ số mới; ngoài 1–10 thì khóa nút tạo; tạo đúng số phiên', async () => {
+    api.listSessions.mockResolvedValue({ items: [], total: 0 })
+    api.createSession.mockResolvedValue({ id: 'x', phase: 'PENDING' })
+    render(<QueryClientProvider client={new QueryClient()}><SandboxTab me="me" /></QueryClientProvider>)
+    fireEvent.change(screen.getByLabelText('Độ ưu tiên'), { target: { value: 'LAB_CI' } })
+    const count = screen.getByLabelText('Số phiên') as HTMLInputElement
+    const submit = screen.getByRole('button', { name: 'Tạo phiên' }) as HTMLButtonElement
+    fireEvent.change(count, { target: { value: '' } })
+    expect(count.value).toBe('')
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(count, { target: { value: '11' } })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(count, { target: { value: '4' } })
+    expect(submit.disabled).toBe(false)
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.createSession).toHaveBeenCalledTimes(4))
   })
 })
