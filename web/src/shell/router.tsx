@@ -3,6 +3,7 @@ import { contentRoutes } from '@/modules/content/routes'
 import { learningRoutes } from '@/modules/learning/routes'
 import { runtimeRoutes } from '@/modules/runtime/routes'
 import { RoleGate } from './auth/RoleGate'
+import { settingsRoutes } from './settings/routes'
 import { AppShell } from './layout/AppShell'
 import { ErrorPage } from './pages/ErrorPage'
 import { Home } from './pages/Home'
@@ -22,6 +23,7 @@ export const routes: RouteObject[] = [
           ...learningRoutes,
           ...contentRoutes,
           ...runtimeRoutes,
+          ...settingsRoutes,
           { path: '*', element: <ErrorPage kind="notFound" /> },
         ],
       },

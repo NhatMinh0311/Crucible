@@ -11,7 +11,8 @@
     "signOut": "Đăng xuất",
     "skipToContent": "Bỏ qua tới nội dung",
     "closeMenu": "Đóng menu",
-    "section": "Điều hướng"
+    "section": "Điều hướng",
+    "settings": "Tham số hệ thống"
   },
   "roles": {
     "STUDENT": "Sinh viên",
@@ -70,5 +71,115 @@
     "light": "Sáng",
     "dark": "Tối",
     "system": "Theo hệ thống"
+  },
+  "settings": {
+    "title": "Tham số hệ thống",
+    "subtitle": "Giá trị áp dụng cho toàn bản cài đặt. Thay đổi được ghi lịch sử.",
+    "loading": "Đang tải…",
+    "retry": "Thử lại",
+    "groups": {
+      "exam": "Kỳ thi",
+      "sessions": "Phiên và đặt trước",
+      "cpuAbuse": "Dùng CPU bất thường",
+      "quota": "Hạn mức mặc định",
+      "recording": "Bản ghi phiên",
+      "authoring": "Soạn bài, chấm"
+    },
+    "modules": {
+      "runtime": "M1 Phiên thực hành",
+      "content": "M2 Bài lab và chấm",
+      "learning": "M3 Lớp học và thi"
+    },
+    "effect": {
+      "exam": "Tham số kỳ thi chốt vào kỳ thi khi lên lịch; kỳ thi đã lên lịch giữ giá trị đã chốt. Thời hạn phúc khảo là giá trị mặc định khi lên lịch, giảng viên đổi được cho từng kỳ thi.",
+      "sessions": "Thời gian chờ cấp áp dụng cả phiên đang chờ ở lượt xếp hàng kế tiếp. Tỉ lệ sức chứa áp dụng cho đặt trước mới; thời gian giữ chỗ chốt vào đặt trước khi tạo.",
+      "cpuAbuse": "Áp dụng cho lần xét kế tiếp trong vòng 60 giây sau khi lưu.",
+      "quota": "Áp dụng khi tạo tài khoản hạn mức mới của giảng viên; tài khoản đã có giữ nguyên.",
+      "recording": "Áp dụng ở lần xóa bản ghi định kỳ kế tiếp, cho cả bản ghi đã có. Giảm giá trị sẽ xóa ngay bản ghi đã quá hạn mới, không hoàn tác được.",
+      "authoring": "Số lần trả lời mặc định áp dụng khi xuất bản phiên bản bài lab không khai báo maxTries; tham số khác áp dụng trong vòng 60 giây sau khi lưu."
+    },
+    "columns": {
+      "name": "Tham số",
+      "value": "Giá trị",
+      "default": "Mặc định",
+      "range": "Khoảng",
+      "lastChange": "Sửa gần nhất",
+      "old": "Cũ",
+      "new": "Mới",
+      "changedAt": "Thời điểm",
+      "changedBy": "Người sửa"
+    },
+    "unit": {
+      "MINUTES": "phút",
+      "DAYS": "ngày",
+      "RATIO": "tỉ lệ",
+      "COUNT": "lần",
+      "SLOT_HOURS": "chỗ × giờ"
+    },
+    "errors": {
+      "required": "Nhập một số.",
+      "integer": "Giá trị phải là số nguyên.",
+      "range": "Giá trị phải trong khoảng {{min}}–{{max}}."
+    },
+    "changedFromDefault": "Khác mặc định",
+    "undo": "Bỏ thay đổi",
+    "history": "Lịch sử sửa",
+    "historyTitle": "Lịch sử sửa: {{name}}",
+    "noHistory": "Chưa có lần sửa nào.",
+    "unavailable": "{{module}} chưa cung cấp tham số. Nhóm này chỉ đọc cho tới khi module có API tham số.",
+    "fixInvalid": "Sửa các ô đang báo lỗi trước khi lưu.",
+    "discard": "Hủy",
+    "save_one": "Lưu thay đổi ({{count}})",
+    "save_other": "Lưu thay đổi ({{count}})",
+    "confirmTitle": "Xác nhận lưu thay đổi",
+    "confirm": "Lưu",
+    "cancel": "Quay lại",
+    "close": "Đóng",
+    "prev": "Trang trước",
+    "next": "Trang sau",
+    "keys": {
+      "queue": {
+        "timeoutMinutes": "Thời gian chờ cấp tối đa của phiên"
+      },
+      "reservation": {
+        "maxCapacityRatio": "Tỉ lệ sức chứa tối đa dành cho đặt trước",
+        "leadMinutes": "Thời gian giữ chỗ trước giờ thi"
+      },
+      "quota": {
+        "defaultWeeklyMinutes": "Trần giờ máy mỗi tuần của giảng viên mới",
+        "defaultMaxConcurrentSessions": "Trần phiên đồng thời của giảng viên mới",
+        "defaultReservationSlotHours": "Ngân sách chỗ × giờ đặt trước mỗi tháng của giảng viên mới"
+      },
+      "cpuAbuse": {
+        "ratio": "Ngưỡng dùng CPU bất thường so với giới hạn CPU",
+        "windowMinutes": "Cửa sổ tính trung bình để phát hiện",
+        "graceMinutes": "Thời gian từ cảnh báo tới khi kết thúc phiên luyện tập"
+      },
+      "recording": {
+        "examRetentionDays": "Thời hạn giữ bản ghi phiên thi",
+        "retentionDays": "Thời hạn giữ bản ghi phiên luyện tập, bài tập"
+      },
+      "grading": {
+        "backgroundIntervalMinutes": "Chu kỳ chấm ngầm lượt thi"
+      },
+      "publish": {
+        "memoryWarningRatio": "Ngưỡng cảnh báo bộ nhớ khi kiểm thử xuất bản"
+      },
+      "answer": {
+        "defaultMaxTries": "Số lần trả lời mặc định của bước tự luận"
+      },
+      "choice": {
+        "defaultMaxTries": "Số lần chọn mặc định của bước trắc nghiệm"
+      },
+      "exam": {
+        "maxDurationMinutes": "Thời lượng tối đa của kỳ thi",
+        "autoCompensationMaxMinutes": "Trần bù giờ tự động",
+        "extraTimeMaxMinutes": "Trần cộng giờ của giảng viên",
+        "waitingRoomMinutes": "Thời gian mở phòng chờ trước giờ thi"
+      },
+      "regrade": {
+        "defaultWindowDays": "Thời hạn phúc khảo mặc định sau khi công bố"
+      }
+    }
   }
 }

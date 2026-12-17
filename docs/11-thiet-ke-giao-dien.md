@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-11 |
-| Phiên bản | 1.2 |
+| Phiên bản | 1.3 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01, CR-DOC-10 (use case), CR-DOC-03 mục 6 (giao thức terminal), AGENTS.md mục 4 |
 
@@ -251,7 +251,7 @@ Màn hình hiển thị thêm ngân sách chỗ × giờ đặt trước còn l�
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ Tham số hệ thống                                                                          │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ [Kỳ thi] [Phiên và đặt trước] [Dùng CPU bất thường] [Hạn mức mặc định] [Soạn bài, chấm]   │
+│ [Kỳ thi] [Phiên và đặt trước] [Dùng CPU bất thường] [Hạn mức mặc định] [Bản ghi phiên] [Soạn bài, chấm] │
 │                                                                                          │
 │ Tham số                         Giá trị    Mặc định  Khoảng     Sửa gần nhất              │
 │ Trần cộng giờ của giảng viên    [ 45 ] ph  30        0–120      admin1, 18/10 09:12  [⟲]  │
@@ -265,7 +265,8 @@ Màn hình hiển thị thêm ngân sách chỗ × giờ đặt trước còn l�
 Mỗi nhóm hiển thị câu ghi phạm vi hiệu lực theo CR-DOC-01 mục 5.6. Ô giá trị kiểm tra khoảng hợp lệ ngay khi nhập; giá
 trị khác mặc định được đánh dấu. "Lưu thay đổi" mở hộp xác nhận liệt kê từng tham số với giá trị cũ và mới. Nút ⟲ mở lịch
 sử sửa của tham số. Khi API của một module không phản hồi, nhóm tham số của module đó báo lỗi và chỉ đọc; các nhóm khác
-vẫn dùng được.
+vẫn dùng được. Module chưa cung cấp API tham số (trả 501 hoặc chưa có trong hợp đồng) thì nhóm của module đó vẫn hiện,
+báo chưa sẵn sàng và chỉ đọc. Nhóm "Bản ghi phiên" gồm `recording.*` của M1 (spec 016).
 
 ## 8. Trạng thái và thông báo
 
@@ -318,3 +319,4 @@ mỗi lần đăng nhập và gửi theo ngôn ngữ đó (mặc định tiếng
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 17/12/2026 | SCR-12: ẩn dải cảnh báo khi nhận khung `warning-cleared` (CR-DOC-03 mục 6) |
 | 1.2 | 17/12/2026 | SCR-40: thêm phòng thử của quản trị viên (spec 015) |
+| 1.3 | 17/12/2026 | Mục 7.6: nhóm "Bản ghi phiên", nhóm của module chưa có API tham số (spec 016, #5) |
