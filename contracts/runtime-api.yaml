@@ -40,7 +40,9 @@ paths:
       description: |
         Chỉ vai trò `ADMIN` (SCR-40). Không có `phase` thì trả các pha chưa kết thúc (`PENDING`, `PROVISIONING`,
         `READY`, `EXPIRING`). `sort`: `createdAt` mới nhất trước; `cpu` theo `cpuRatio` cao nhất trước, phiên chưa có
-        mẫu xếp sau; `queuePosition` theo vị trí hàng đợi, phiên không chờ xếp sau.
+        mẫu xếp sau; `queuePosition` theo vị trí hàng đợi, phiên không chờ xếp sau. Khi trùng khóa sắp, phiên tạo sau
+        đứng trước, rồi theo `id`. Mỗi trang là ảnh chụp tại lúc gọi: `cpuRatio`, vị trí hàng đợi thay đổi giữa hai lần
+        gọi nên thứ tự giữa các trang có thể xê dịch.
       parameters:
         - name: phase
           in: query
@@ -48,7 +50,8 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 9
+            maxItems: 7
+            uniqueItems: true
             items:
               $ref: '#/components/schemas/Phase'
         - name: priority
@@ -411,7 +414,8 @@ paths:
       operationId: getRecording
       summary: Lấy đường dẫn tải bản ghi phiên
       description: >-
-        Tài khoản dịch vụ có scope `runtime.recordings.read` hoặc vai trò `ADMIN`. Bản ghi chỉ có sau khi phiên kết thúc; phiên đang chạy, phiên
+        Tài khoản dịch vụ có scope `runtime.recordings.read` hoặc vai trò `ADMIN` (lần đọc của `ADMIN` được ghi vào nhật
+        ký của `runtime-api` kèm `sub`). Bản ghi chỉ có sau khi phiên kết thúc; phiên đang chạy, phiên
         không có đầu ra terminal hoặc bản ghi đã quá thời hạn giữ trả 404. `url` trỏ tới `downloadRecording` kèm chữ ký, hết
         hạn sau 5 phút; bên gọi chuyển nguyên `url` cho trình duyệt.
       security:
@@ -448,8 +452,8 @@ paths:
       operationId: listReservations
       summary: Liệt kê đặt trước theo khoảng thời gian
       description: |
-        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Trả các đặt trước có khung giờ giao với [`from`, `to`),
-        sắp theo giờ bắt đầu. `to` phải sau `from` và cách `from` không quá 92 ngày, khác thì 400.
+        Scope `runtime.reservations.write` hoặc vai trò `ADMIN`. Trả các đặt trước chưa hủy có khung giờ giao với
+        [`from`, `to`), sắp theo giờ bắt đầu. `to` phải sau `from` và cách `from` không quá 92 ngày, khác thì 400.
       parameters:
         - name: from
           in: query
@@ -1269,8 +1273,9 @@ components:
               $ref: '#/components/schemas/Ref'
             cpuRatio:
               description: >-
-                CPU dùng trung bình trên chuỗi mẫu đang giữ so với giới hạn CPU của mức tài nguyên (BR-M1.22). Chỉ có
-                khi phiên đang chạy và đã có ít nhất hai mẫu.
+                CPU dùng giữa hai lần lấy mẫu gần nhất (mỗi 15 giây) so với giới hạn CPU của mức tài nguyên; có với mọi
+                độ ưu tiên, kể cả phiên không bị giám sát dùng CPU bất thường (`LAB_CI`, bài lab `cpuIntensive`). Chỉ có
+                khi phiên `READY`, `EXPIRING` và đã có hai lần lấy mẫu.
               type: number
             memoryBytes:
               description: Bộ nhớ làm việc của lần lấy mẫu gần nhất; chỉ có khi phiên đang chạy.
@@ -1283,7 +1288,10 @@ components:
         runningSessions, profiles]
       properties:
         connected:
-          description: Lần theo dõi gần nhất đọc được Docker Engine của máy phiên và máy phiên không bị coi là mất kết nối (BR-M1.11).
+          description: >-
+            Lần theo dõi gần nhất đọc được Docker Engine của máy phiên và máy phiên không bị coi là mất kết nối
+            (BR-M1.11). `false` mà không có `lostSince`: đọc lỗi chưa quá `LAB_LOST_AFTER`, hoặc chưa đọc được lần nào từ
+            lúc khởi động.
           type: boolean
         lastSeenAt:
           description: Lần đọc Docker Engine thành công gần nhất; không có khi chưa đọc được lần nào từ lúc khởi động.
@@ -1319,26 +1327,36 @@ components:
             $ref: '#/components/schemas/ProfileCapacity'
 
     ProfileCapacity:
+      description: >-
+        Sức chứa quy theo một mức tài nguyên, cùng cách tính với chỉ số `crucible_capacity_slots` (CR-DOC-04 mục 7.2).
+        Một chỗ ở đây là chi phí của phiên `network: none`; `getCapacity` tính chỗ đặt trước theo chi phí phiên `mirror`
+        nên số chỗ của hai API có thể khác nhau.
       type: object
       required: [profile, slotMemoryBytes, totalSlots, usedSlots, reservedSlots, freeSlots]
       properties:
         profile:
           $ref: '#/components/schemas/Profile'
         slotMemoryBytes:
-          description: Bộ nhớ một phiên của mức này chiếm khi tính sức chứa (giới hạn cộng chi phí gVisor).
+          description: >-
+            Chi phí bộ nhớ của một phiên mức này với `network: none` (giới hạn bộ nhớ cộng chi phí gVisor).
           type: integer
           format: int64
         totalSlots:
-          description: Số phiên của riêng mức này vừa bộ nhớ dành cho phiên.
+          description: ⌊`availableMemoryBytes` / `slotMemoryBytes`⌋.
           type: integer
         usedSlots:
-          description: Số chỗ quy đổi theo mức này mà các phiên đang chạy (mọi mức) chiếm.
+          description: ⌈bộ nhớ đã cấp cho các phiên chưa kết thúc (mọi mức) / `slotMemoryBytes`⌉.
           type: integer
         reservedSlots:
-          description: Số chỗ của mức này đặt trước đang giữ mà chưa có phiên dùng, trong khung giờ đang diễn ra.
+          description: >-
+            ⌈bộ nhớ mà các đặt trước (mọi mức) đang giữ nhưng chưa có phiên dùng / `slotMemoryBytes`⌉. Đặt trước giữ
+            chỗ từ `startsAt` trừ thời gian giữ chỗ đã chốt (`reservation.leadMinutes`) tới `endsAt`.
           type: integer
         freeSlots:
-          description: Số phiên mức này cấp được ngay cho yêu cầu không gắn đặt trước.
+          description: >-
+            ⌊max(0, `availableMemoryBytes` − bộ nhớ đã cấp − bộ nhớ đặt trước đang giữ) / `slotMemoryBytes`⌋. Không tính
+            phiên đang chờ và đặt trước sắp bắt đầu trong thời lượng của phiên, nên là cận trên của số phiên mức này
+            cấp được ngay.
           type: integer
 
     ResourceUsage:
