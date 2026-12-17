@@ -230,6 +230,7 @@
     "overLimit": "Over limit",
     "duplicate": "This instructor already has a ceiling; open the existing ceiling to edit it instead.",
     "editExisting": "Edit existing ceiling",
-    "defaultsUnavailable": "Default values (system settings) could not be loaded; fill in the fields manually."
+    "defaultsUnavailable": "Default values (system settings) could not be loaded; fill in the fields manually.",
+    "demoAccount": "Sandbox account"
   }
 }

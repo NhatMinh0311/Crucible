@@ -57,7 +57,8 @@ export function QuotasPage() {
             <ExternalLink className="size-4" aria-hidden />
             {t('quotas.keycloak')}
           </a>
-          <Button onClick={() => setEditing('new')}>
+          {/* Chỉ thêm khi đã có danh sách để kiểm trùng mã (tránh ghi đè trần đã có). */}
+          <Button onClick={() => setEditing('new')} disabled={!q.isSuccess}>
             <Plus className="size-4" aria-hidden />
             {t('quotas.add')}
           </Button>
@@ -95,6 +96,7 @@ export function QuotasPage() {
                     <span className="font-mono">{a.quotaAccountRef}</span>
                     {accountKind(a.quotaAccountRef) === 'class' && <span className="label-mono ml-2 text-muted-foreground">{t('quotas.pendingClass')}</span>}
                     {accountKind(a.quotaAccountRef) === 'system' && <span className="label-mono ml-2 text-muted-foreground">{t('quotas.systemAccount')}</span>}
+                    {a.quotaAccountRef.startsWith('demo:') && <span className="label-mono ml-2 text-muted-foreground">{t('quotas.demoAccount')}</span>}
                   </td>
                   <td className="px-3 py-2"><Usage used={a.usedMinutesThisWeek} limit={a.weeklyMinutes} unit={t('quotas.minutes')} /></td>
                   <td className="px-3 py-2 font-mono">{fmt.number(a.allocatedWeeklyMinutes ?? 0)}</td>
@@ -123,7 +125,9 @@ export function QuotasPage() {
       </div>
       <p className="text-xs text-muted-foreground">{t('quotas.note')}</p>
       {editing && (
-        <EditDialog account={editing === 'new' ? null : editing} existing={items} onClose={() => setEditing(null)} onEditExisting={(a) => setEditing(a)} />
+        // key: chuyển từ "thêm" sang "sửa trần hiện có" tạo hộp thoại mới, không giữ số đã gõ (review PR #103).
+        <EditDialog key={editing === 'new' ? 'new' : editing.quotaAccountRef} account={editing === 'new' ? null : editing} existing={items}
+          onClose={() => setEditing(null)} onEditExisting={(a) => setEditing(a)} />
       )}
     </div>
   )

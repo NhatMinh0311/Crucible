@@ -230,6 +230,7 @@
     "overLimit": "Vượt trần",
     "duplicate": "Giảng viên này đã có trần; mở trần hiện có để sửa thay vì tạo mới.",
     "editExisting": "Sửa trần hiện có",
-    "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô."
+    "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô.",
+    "demoAccount": "Tài khoản phòng thử"
   }
 }

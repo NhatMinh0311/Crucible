@@ -33,7 +33,14 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-const renderPage = () => render(<QueryClientProvider client={new QueryClient()}><QuotasPage /></QueryClientProvider>)
+/** Nút "Thêm giảng viên" chỉ bật khi danh sách đã tải xong. */
+async function openAdd() {
+  const b = (await screen.findByRole('button', { name: 'Thêm giảng viên' })) as HTMLButtonElement
+  await waitFor(() => expect(b.disabled).toBe(false))
+  fireEvent.click(b)
+}
+
+const renderPage = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><QuotasPage /></QueryClientProvider>)
 
 describe('hạn mức giảng viên (spec 017 SC-001)', () => {
   it('FR-002 đã dùng / trần, đánh dấu từ 90%; FR-003 mở dòng xem lớp đã chia', async () => {
@@ -63,7 +70,7 @@ describe('hạn mức giảng viên (spec 017 SC-001)', () => {
 
   it('FR-005 thêm giảng viên: mã instructor:<uuid>, giá trị mặc định từ tham số, mã không phải UUID bị chặn', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm giảng viên' }))
+    await openAdd()
     const dialog = screen.getByRole('dialog')
     await waitFor(() => expect((within(dialog).getByLabelText('Giờ máy mỗi tuần (phút)') as HTMLInputElement).value).toBe('6000'))
     const save = within(dialog).getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
@@ -88,7 +95,7 @@ describe('hạn mức giảng viên (spec 017 SC-001)', () => {
 
   it('thêm giảng viên đã có trần: không cho lưu đè, chuyển sang sửa trần hiện có', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm giảng viên' }))
+    await openAdd()
     // Chờ giá trị mặc định để nút Lưu chỉ bị khóa vì trùng, không vì ô trống.
     await waitFor(() => expect((within(screen.getByRole('dialog')).getByLabelText('Giờ máy mỗi tuần (phút)') as HTMLInputElement).value).toBe('6000'))
     fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Mã người dùng (Keycloak)'), { target: { value: '11111111-1111-1111-1111-111111111111' } })
@@ -103,7 +110,7 @@ describe('hạn mức giảng viên (spec 017 SC-001)', () => {
     let resolve: (v: unknown) => void = () => {}
     settings.listSettings.mockReturnValue(new Promise((r) => { resolve = r }))
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm giảng viên' }))
+    await openAdd()
     fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Mã người dùng (Keycloak)'), { target: { value: '33333333-3333-3333-3333-333333333333' } })
     resolve([{ key: 'quota.defaultWeeklyMinutes', value: 7000 }, { key: 'quota.defaultMaxConcurrentSessions', value: 50 }, { key: 'quota.defaultReservationSlotHours', value: 200 }])
     await waitFor(() => expect((within(screen.getByRole('dialog')).getByLabelText('Giờ máy mỗi tuần (phút)') as HTMLInputElement).value).toBe('7000'))
@@ -121,5 +128,23 @@ describe('hạn mức giảng viên (spec 017 SC-001)', () => {
     expect(b.textContent).not.toContain('Gần hết')
     const { container: c } = render(<Usage used={120} limit={100} />)
     expect(c.textContent).toContain('Vượt trần')
+  })
+
+  it('gõ số trước rồi mới nhập mã trùng: chuyển sang sửa trần hiện có hiện đúng giá trị thật, không giữ số đã gõ', async () => {
+    renderPage()
+    await openAdd()
+    const dialog = () => screen.getByRole('dialog')
+    await waitFor(() => expect((within(dialog()).getByLabelText('Giờ máy mỗi tuần (phút)') as HTMLInputElement).value).toBe('6000'))
+    fireEvent.change(within(dialog()).getByLabelText('Giờ máy mỗi tuần (phút)'), { target: { value: '100' } })
+    fireEvent.change(within(dialog()).getByLabelText('Mã người dùng (Keycloak)'), { target: { value: '11111111-1111-1111-1111-111111111111' } })
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Sửa trần hiện có' }))
+    expect((within(dialog()).getByLabelText('Giờ máy mỗi tuần (phút)') as HTMLInputElement).value).toBe(String(gv.weeklyMinutes))
+  })
+
+  it('danh sách tải lỗi: không cho thêm giảng viên (không kiểm được trùng mã)', async () => {
+    api.listQuotaAccounts.mockRejectedValue({ status: 503 })
+    renderPage()
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Thêm giảng viên' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
