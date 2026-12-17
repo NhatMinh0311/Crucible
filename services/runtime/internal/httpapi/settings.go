@@ -111,6 +111,9 @@ func (s *Server) ListSettingChanges(ctx context.Context, req api.ListSettingChan
 	if req.Params.Size != nil {
 		size = *req.Params.Size
 	}
+	if page > 100000 { // tránh tràn page*size; lịch sử một khóa không có tới hàng triệu dòng
+		page = 100000
+	}
 	changes, err := st.History(ctx, string(req.Key), page, size)
 	if errors.Is(err, settings.ErrUnknownKey) {
 		return nil, problem.ErrNotFound

@@ -30,17 +30,22 @@ type Change struct {
 	ChangedBy uuid.UUID
 }
 
-// Store là nguồn tham số đọc bảng settings qua bộ nhớ đệm làm mới khi cũ hơn TTL (BR-M1.27: 30 giây). CSDL lỗi thì giữ
-// giá trị đã đọc gần nhất (chưa đọc được lần nào thì dùng mặc định) và thử lại ở lần Get sau TTL.
+// Store là nguồn tham số đọc bảng settings qua bộ nhớ đệm (BR-M1.27). Get không bao giờ chờ CSDL: trả ngay giá trị đang
+// giữ và, khi giá trị cũ hơn TTL (30 giây), làm mới ở nền. Get được gọi cả trong transaction đang giữ kết nối (vòng xếp
+// hàng, kiểm hạn mức), nên chờ CSDL ở đây có thể kẹt khi pool cạn. CSDL lỗi thì giữ giá trị đã đọc gần nhất; Update ghi
+// thẳng giá trị mới vào bộ nhớ đệm nên bản dịch vụ nhận sửa dùng giá trị mới ngay, kể cả khi lần đọc sau lỗi (review
+// PR #91).
 type Store struct {
 	Pool *pgxpool.Pool
 	Log  *slog.Logger
 	TTL  time.Duration
 	Now  func() time.Time
 
-	mu     sync.Mutex
-	cached Values
-	loaded time.Time
+	mu         sync.Mutex
+	set        map[string]float64 // giá trị đã sửa đọc được gần nhất
+	loaded     time.Time          // lần đọc gần nhất (kể cả lỗi); 0: chưa đọc
+	refreshing bool
+	wg         sync.WaitGroup
 }
 
 func (s *Store) now() time.Time {
@@ -57,36 +62,60 @@ func (s *Store) ttl() time.Duration {
 	return 30 * time.Second
 }
 
-// Get trả tham số hiện hành.
-func (s *Store) Get(ctx context.Context) Values {
+// Load đọc CSDL ngay; gọi lúc khởi động để thao tác đầu tiên đã dùng giá trị đã sửa.
+func (s *Store) Load(ctx context.Context) error {
+	set, err := s.load(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.loaded.IsZero() && s.now().Sub(s.loaded) < s.ttl() {
-		return s.cached
-	}
-	if s.loaded.IsZero() {
-		s.cached = valuesFrom(nil)
-	}
-	lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	set, err := s.load(lctx)
-	// Lỗi cũng tính là một lần đọc: không gọi CSDL ở mọi Get khi CSDL đang lỗi.
 	s.loaded = s.now()
 	if err != nil {
-		if s.Log != nil {
-			s.Log.WarnContext(ctx, "đọc tham số hệ thống, dùng giá trị đã đọc gần nhất", "err", err)
-		}
-		return s.cached
+		return err
 	}
-	s.cached = valuesFrom(set)
-	return s.cached
+	s.set = set
+	return nil
 }
 
-// invalidate buộc lần Get sau đọc lại CSDL (sau khi sửa: giá trị mới có hiệu lực ngay ở bản dịch vụ nhận sửa).
-func (s *Store) invalidate() {
+// Get trả tham số hiện hành.
+func (s *Store) Get(context.Context) Values {
 	s.mu.Lock()
-	s.loaded = time.Time{}
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if (s.loaded.IsZero() || s.now().Sub(s.loaded) >= s.ttl()) && !s.refreshing {
+		s.refreshing = true
+		s.wg.Go(s.refresh)
+	}
+	return valuesFrom(s.set)
+}
+
+func (s *Store) refresh() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	set, err := s.load(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refreshing = false
+	s.loaded = s.now() // lỗi cũng tính là một lần đọc: không gọi CSDL liên tục khi CSDL đang lỗi
+	if err != nil {
+		if s.Log != nil {
+			s.Log.Warn("đọc tham số hệ thống, dùng giá trị đã đọc gần nhất", "err", err)
+		}
+		return
+	}
+	s.set = set
+}
+
+// Wait chờ lượt làm mới ở nền đang chạy (kiểm thử, dừng dịch vụ).
+func (s *Store) Wait() { s.wg.Wait() }
+
+// apply ghi giá trị vừa sửa vào bộ nhớ đệm.
+func (s *Store) apply(key string, v float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]float64, len(s.set)+1)
+	for k, x := range s.set {
+		next[k] = x
+	}
+	next[key] = v
+	s.set = next
 }
 
 func (s *Store) load(ctx context.Context) (map[string]float64, error) {
@@ -193,7 +222,7 @@ func (s *Store) Update(ctx context.Context, key string, value float64, by uuid.U
 	if err != nil {
 		return Setting{}, err
 	}
-	s.invalidate()
+	s.apply(key, out.Value)
 	return out, nil
 }
 

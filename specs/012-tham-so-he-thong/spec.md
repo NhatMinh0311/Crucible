@@ -32,7 +32,7 @@ tiên hiện thực khuôn dạng chung của CR-DOC-03 mục 3.6; M2, M3 làm t
 | FR-002 | `updateSetting` kiểm khoảng [`minimum`, `maximum`] và tính nguyên với đơn vị phút, ngày, số lượng, chỗ × giờ; không hợp lệ trả 422 `SETTING_OUT_OF_RANGE`; khóa không có trả 404 (AC-P1.2); giá trị bằng giá trị hiện hành thì trả 200, không ghi lịch sử; sửa đồng thời thì lần sau ghi đè; ghi `settings` và `settings_history` trong một transaction (AC-P1.3, BR-M1.27) |
 | FR-003 | `listSettingChanges` trả lịch sử của một khóa, mới nhất trước, phân trang `page`, `size` (AC-P1.3) |
 | FR-004 | Người không có vai trò `ADMIN` nhận 403 `FORBIDDEN` ở cả ba operation (AC-P1.1) |
-| FR-005 | Nguồn tham số đọc CSDL qua bộ nhớ đệm làm mới mỗi 30 giây; bản dịch vụ nhận sửa thì cập nhật bộ nhớ đệm ngay; CSDL lỗi thì giữ giá trị đã đọc gần nhất (AC-P1.4, BR-M1.27) |
+| FR-005 | Nguồn tham số đọc CSDL lúc khởi động rồi qua bộ nhớ đệm làm mới ở nền khi cũ hơn 30 giây; đọc tham số không bao giờ chờ CSDL (được gọi cả trong transaction đang giữ kết nối); bản dịch vụ nhận sửa ghi giá trị mới vào bộ nhớ đệm ngay; CSDL lỗi thì giữ giá trị đã đọc gần nhất (AC-P1.4, BR-M1.27) |
 | FR-006 | Hiệu lực theo CR-DOC-01 mục 5.6: `quota.default*` khi tạo tài khoản hạn mức mới; `reservation.maxCapacityRatio` với đặt trước mới; `recording.*` ở lần xóa định kỳ kế tiếp; tham số còn lại với thao tác mới |
 
 ## 4. Tiêu chí thành công
@@ -52,3 +52,8 @@ tiên hiện thực khuôn dạng chung của CR-DOC-03 mục 3.6; M2, M3 làm t
    rõ phải là số nguyên.
 3. Sửa đồng thời: lần sau ghi đè; lịch sử ghi đủ cả hai lần (`old_value` của lần sau là giá trị lần trước vừa ghi).
 4. Sửa với giá trị bằng giá trị hiện hành: trả 200 với tham số hiện hành, không ghi lịch sử.
+
+## 6. Ghi nhận
+
+- `reservation.leadMinutes` được đọc mỗi lần tính khung giữ chỗ, cả với đặt trước đã tạo (khung giữ chỗ không lưu theo
+  từng đặt trước). Hành vi này có từ trước #20; sửa tham số làm khung giữ chỗ của các đặt trước chưa bắt đầu đổi theo.

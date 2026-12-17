@@ -69,7 +69,9 @@ func TestStore(t *testing.T) {
 		}
 		t.Cleanup(st.Close)
 		now := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
-		return &settings.Store{Pool: st.Pool, Now: func() time.Time { return now }}, st, &now
+		s := &settings.Store{Pool: st.Pool, Now: func() time.Time { return now }}
+		t.Cleanup(s.Wait) // chạy trước st.Close
+		return s, st, &now
 	}
 	admin := uuid.New()
 
@@ -148,9 +150,13 @@ func TestStore(t *testing.T) {
 		}
 	})
 
-	t.Run("BR-M1.27 bộ nhớ đệm: bản khác đọc lại sau 30 giây; CSDL lỗi giữ giá trị cũ", func(t *testing.T) {
+	t.Run("BR-M1.27 bộ nhớ đệm: bản khác đọc lại ở nền sau 30 giây; CSDL lỗi giữ giá trị cũ", func(t *testing.T) {
 		s, st, now := open(t)
 		other := &settings.Store{Pool: st.Pool, Now: func() time.Time { return *now }}
+		t.Cleanup(other.Wait)
+		if err := other.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
 		if got := other.Get(ctx).ReservationLead; got != 15*time.Minute {
 			t.Fatal(got)
 		}
@@ -158,17 +164,43 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		*now = now.Add(29 * time.Second)
+		other.Get(ctx)
+		other.Wait()
 		if got := other.Get(ctx).ReservationLead; got != 15*time.Minute {
 			t.Errorf("trước 30 giây đã đọc lại: %v", got)
 		}
 		*now = now.Add(2 * time.Second)
+		if got := other.Get(ctx).ReservationLead; got != 15*time.Minute {
+			t.Errorf("Get không chờ CSDL, lần gọi đầu khi đã cũ vẫn trả giá trị đang giữ: %v", got)
+		}
+		other.Wait()
 		if got := other.Get(ctx).ReservationLead; got != 30*time.Minute {
-			t.Errorf("sau 30 giây chưa đọc lại: %v", got)
+			t.Errorf("làm mới ở nền chưa đọc giá trị mới: %v", got)
 		}
 		st.Pool.Close()
 		*now = now.Add(time.Minute)
+		other.Get(ctx)
+		other.Wait()
 		if got := other.Get(ctx).ReservationLead; got != 30*time.Minute {
 			t.Errorf("CSDL lỗi mà mất giá trị đã đọc: %v", got)
+		}
+	})
+
+	t.Run("BR-M1.27 review PR #91: CSDL lỗi ngay sau khi sửa, bản nhận sửa vẫn dùng giá trị mới", func(t *testing.T) {
+		s, st, now := open(t)
+		if err := s.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Update(ctx, "queue.timeoutMinutes", 30, admin); err != nil {
+			t.Fatal(err)
+		}
+		st.Pool.Close()
+		for range 2 {
+			*now = now.Add(31 * time.Second)
+			if got := s.Get(ctx).QueueTimeout; got != 30*time.Minute {
+				t.Fatalf("quay về %v sau khi CSDL lỗi, mong đợi 30m", got)
+			}
+			s.Wait()
 		}
 	})
 

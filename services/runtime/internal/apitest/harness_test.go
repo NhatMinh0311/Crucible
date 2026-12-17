@@ -110,6 +110,7 @@ func newHarness(t *testing.T, pg string, memory int64) *harness {
 		cancel()
 		<-done
 		svc.Wait()
+		set.Wait()
 		st.Close()
 	})
 	signer.BaseURL = srv.URL
