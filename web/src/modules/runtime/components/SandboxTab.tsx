@@ -146,7 +146,7 @@ export function SandboxTab({ me }: { me: string }) {
                 <button
                   type="button"
                   className={`flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-sm hover:bg-accent ${s.id === selected ? 'bg-accent' : ''}`}
-                  onClick={() => { setSelected(s.id); setWarnings({}) }}
+                  onClick={() => { setSelected(s.id); setWarnings({}); setEndedId(null); setConfirmEnd(false) }}
                 >
                   <span className="min-w-0">
                     <span className="block font-mono">{s.id.slice(0, 8)} · {t(`priority.${s.priority}`)} · {s.profile}</span>
@@ -181,7 +181,7 @@ export function SandboxTab({ me }: { me: string }) {
             </div>
             {extend.isError && <ProblemAlert problem={extend.error as ApiProblem} ns="runtime" />}
             {endedId === current.id && <EndedNotice id={current.id} onDismiss={() => setEndedId(null)} />}
-            {confirmEnd && (
+            {confirmEnd && !ended && current.phase !== 'LOST' && (
               <TerminateDialog session={current} me={me} onClose={() => setConfirmEnd(false)} onTerminated={() => setEndedId(current.id)} />
             )}
             {running && <Terminal key={current.id} sessionId={current.id} mode="INTERACTIVE" onFrame={onFrame} />}

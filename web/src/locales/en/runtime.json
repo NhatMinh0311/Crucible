@@ -85,7 +85,7 @@
     "title": "Terminate session?",
     "body": "The session environment is removed immediately and the user loses the terminal. The session ends with reason ADMIN.",
     "confirm": "Terminate session",
-    "done": "Session {{id}} terminated. The recording will be available in a few seconds."
+    "done": "Session {{id}} terminated. If the session used the terminal, its recording will be available in a few seconds."
   },
   "view": {
     "liveTitle": "Live view",

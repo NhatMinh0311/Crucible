@@ -85,7 +85,7 @@
     "title": "Kết thúc phiên?",
     "body": "Môi trường của phiên bị xóa ngay, người dùng mất kết nối terminal. Phiên kết thúc với lý do ADMIN.",
     "confirm": "Kết thúc phiên",
-    "done": "Đã kết thúc phiên {{id}}. Bản ghi phiên sẽ có sau vài giây."
+    "done": "Đã kết thúc phiên {{id}}. Nếu phiên đã dùng terminal, bản ghi sẽ có sau vài giây."
   },
   "view": {
     "liveTitle": "Xem trực tiếp",
