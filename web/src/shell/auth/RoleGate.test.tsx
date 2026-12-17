@@ -15,6 +15,8 @@ vi.mock('react-oidc-context', () => ({
 }))
 
 const i18n = initI18n('vi')
+// Route tải lười (xterm.js) có thể mất hơn 1 giây khi cả bộ kiểm thử chạy song song.
+const LAZY = { timeout: 5000 }
 const open = (path: string) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -36,7 +38,7 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
     roles = ['STUDENT']
     open('/admin/cluster')
     // Route tải lười: khung và thông báo hiện sau khi tải xong mô-đun của route.
-    expect(await screen.findByText('Tài khoản không có quyền truy cập trang này.')).toBeTruthy()
+    expect(await screen.findByText('Tài khoản không có quyền truy cập trang này.', undefined, LAZY)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Về trang chủ' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Lớp học' })).toBeTruthy()
   })
@@ -45,7 +47,7 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
     roles = ['ADMIN']
     open('/admin/cluster')
     expect(screen.queryByText('Tài khoản không có quyền truy cập trang này.')).toBeNull()
-    expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' }, LAZY)).toBeTruthy()
   })
 
   it('sinh viên không vào thư viện bài lab; giảng viên vào được', () => {
@@ -67,7 +69,7 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
   it('quản trị viên vào trang chủ thì chuyển tới SCR-40', async () => {
     roles = ['ADMIN']
     open('/')
-    expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Sức chứa và phiên' }, LAZY)).toBeTruthy()
   })
 
   it('router tạo khi gắn nên đọc địa chỉ đã đổi sau callback đăng nhập (quay về trang đang xem)', async () => {
@@ -78,7 +80,7 @@ describe('chặn route theo vai trò khai báo trên route (W8)', () => {
         <AppRouter />
       </QueryClientProvider>,
     )
-    expect(await screen.findByRole('heading', { name: 'Tham số hệ thống' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Tham số hệ thống' }, LAZY)).toBeTruthy()
     window.history.replaceState({}, '', '/')
   })
 })

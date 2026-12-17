@@ -65,6 +65,7 @@ export function QuotasPage() {
         </div>
       </div>
       {q.isError && <ProblemAlert problem={q.error as ApiProblem} ns="runtime" />}
+      {!q.isSuccess && <p className="text-xs text-muted-foreground">{t('quotas.addNeedsList')}</p>}
       <div className="overflow-x-auto border border-rule">
         <table className="w-full text-sm">
           <thead className="bg-muted">

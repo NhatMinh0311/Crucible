@@ -17,12 +17,13 @@ const gv = {
 }
 
 const classAuto = { ...gv, quotaAccountRef: 'class:tu-tao', allocatedWeeklyMinutes: undefined, usedMinutesThisWeek: 0, activeSessions: 0 }
+const demo = { ...gv, quotaAccountRef: 'demo:33333333-3333-3333-3333-333333333333', allocatedWeeklyMinutes: undefined, usedMinutesThisWeek: 0, activeSessions: 0 }
 const labCi = { ...gv, quotaAccountRef: 'system:lab-ci', allocatedWeeklyMinutes: undefined, usedMinutesThisWeek: 0, activeSessions: 0 }
 
 beforeEach(async () => {
   await i18n.changeLanguage('vi')
   api.listQuotaAccounts.mockImplementation(async (q: { rootOnly?: boolean; parentRef?: string }) =>
-    q.rootOnly ? { items: [gv, classAuto, labCi] } : { items: [{ ...gv, quotaAccountRef: 'class:it3070', parentRef: gv.quotaAccountRef, weeklyMinutes: 4000, usedMinutesThisWeek: 100 }] })
+    q.rootOnly ? { items: [gv, classAuto, labCi, demo] } : { items: [{ ...gv, quotaAccountRef: 'class:it3070', parentRef: gv.quotaAccountRef, weeklyMinutes: 4000, usedMinutesThisWeek: 100 }] })
   settings.listSettings.mockResolvedValue([
     { key: 'quota.defaultWeeklyMinutes', value: 6000 }, { key: 'quota.defaultMaxConcurrentSessions', value: 60 },
     { key: 'quota.defaultReservationSlotHours', value: 300 },
@@ -146,5 +147,17 @@ describe('hạn mức giảng viên (spec 017 SC-001)', () => {
     renderPage()
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Thêm giảng viên' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('tài khoản demo: có nhãn phòng thử và sửa được; nút Thêm khóa khi danh sách đang tải', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    api.listQuotaAccounts.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    renderPage()
+    expect((screen.getByRole('button', { name: 'Thêm giảng viên' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/khi danh sách đã tải xong/)).toBeTruthy()
+    resolve({ items: [gv, demo] })
+    const row = await screen.findByTestId(`quota-${demo.quotaAccountRef}`)
+    expect(row.textContent).toContain('Tài khoản phòng thử')
+    expect(within(row).getByRole('button', { name: /Sửa trần của demo:/ })).toBeTruthy()
   })
 })

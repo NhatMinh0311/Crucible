@@ -231,6 +231,7 @@
     "duplicate": "This instructor already has a ceiling; open the existing ceiling to edit it instead.",
     "editExisting": "Edit existing ceiling",
     "defaultsUnavailable": "Default values (system settings) could not be loaded; fill in the fields manually.",
-    "demoAccount": "Sandbox account"
+    "demoAccount": "Sandbox account",
+    "addNeedsList": "Adding an instructor is available once the list has loaded, so existing ceilings can be checked."
   }
 }

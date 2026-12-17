@@ -231,6 +231,7 @@
     "duplicate": "Giảng viên này đã có trần; mở trần hiện có để sửa thay vì tạo mới.",
     "editExisting": "Sửa trần hiện có",
     "defaultsUnavailable": "Không đọc được giá trị mặc định (tham số hệ thống); nhập tay các ô.",
-    "demoAccount": "Tài khoản phòng thử"
+    "demoAccount": "Tài khoản phòng thử",
+    "addNeedsList": "Thêm giảng viên khi danh sách đã tải xong, để kiểm tra giảng viên đã có trần chưa."
   }
 }
