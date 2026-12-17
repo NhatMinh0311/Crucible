@@ -88,7 +88,8 @@ services:
       - seaweedfs-data:/data
     mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
+      # Kiểm cả cổng S3: cổng S3 lỗi (ví dụ không đọc được s3.json) làm cả tiến trình dừng mà master vẫn trả lời.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status && nc -z 127.0.0.1 8333"]
       interval: 5s
       timeout: 3s
       retries: 20

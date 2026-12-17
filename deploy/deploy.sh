@@ -11,6 +11,7 @@ TAG="${1:?Cách dùng: deploy.sh <tag>}"
 LOG=deploy.log
 APP_UID=10001        # người dùng của image runtime-api
 KEYCLOAK_UID=1000    # người dùng của image Keycloak
+SEAWEEDFS_UID=1000   # người dùng seaweed mà entrypoint của image SeaweedFS hạ quyền xuống
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'Lỗi: %s\n' "$*" >&2; exit 1; }
@@ -58,7 +59,8 @@ render() { # $1=mẫu $2=đích $3=chủ sở hữu
   rm -f "$tmp"
 }
 render keycloak/realm-crucible.json secrets/realm-crucible.json "$KEYCLOAK_UID"
-render seaweedfs/s3.json secrets/s3.json 0
+# Chủ sở hữu root với quyền 600 làm cổng S3 không đọc được cấu hình, SeaweedFS khởi động lại liên tục.
+render seaweedfs/s3.json secrets/s3.json "$SEAWEEDFS_UID"
 
 # Tài khoản Dozzle (mật khẩu băm bcrypt) và thư mục chỉ số sao lưu (người dùng postgres, uid 70, của image backup ghi;
 # node-exporter đọc).
