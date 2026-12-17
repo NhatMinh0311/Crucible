@@ -1,8 +1,11 @@
 {
   "auth": {
     "redirecting": "Redirecting to the sign-in page…",
-    "error": "Could not sign in: {{message}}",
-    "forbidden": "Your account does not have access to this page."
+    "forbidden": "Your account does not have access to this page.",
+    "expired": "Your session has expired. Redirecting to sign in…",
+    "errorTitle": "Sign-in failed",
+    "errorBody": "Sign in again to continue. If the problem persists, report it to an administrator with the details below.",
+    "signInAgain": "Sign in again"
   },
   "nav": {
     "main": "Main navigation",
