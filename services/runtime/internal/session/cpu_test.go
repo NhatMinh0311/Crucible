@@ -46,11 +46,16 @@ func (f *frames) count(id uuid.UUID, typ, code string) int {
 	return n
 }
 
-// cpuRun mô phỏng phiên dùng CPU ở tỉ lệ ratio của giới hạn (small: 1 CPU) trong d, lấy mẫu mỗi 15 giây.
+// cpuRun mô phỏng phiên small (1 CPU) dùng CPU ở tỉ lệ ratio của giới hạn trong d, lấy mẫu mỗi 15 giây.
 func cpuRun(h *harness, handle string, ratio float64, d time.Duration) {
+	cpuRunN(h, handle, 1, ratio, d)
+}
+
+// cpuRunN như cpuRun với phiên có cpus CPU.
+func cpuRunN(h *harness, handle string, cpus int, ratio float64, d time.Duration) {
 	for step := time.Duration(0); step < d; step += 15 * time.Second {
 		h.clock.advance(15 * time.Second)
-		h.drv.AddCPU(handle, uint64(ratio*15e9))
+		h.drv.AddCPU(handle, uint64(ratio*15e9*float64(cpus)))
 		h.svc.SampleResources(context.Background())
 	}
 }
@@ -148,6 +153,29 @@ func TestCPUAbuse(t *testing.T) {
 		}
 	})
 
+	t.Run("BR-M1.22 tỉ lệ tính theo số CPU của mức tài nguyên (medium: 2 CPU)", func(t *testing.T) {
+		h, f, id, handle := start(t, req{profile: api.Medium})
+		cpuRunN(h, handle, 2, 0.6, 15*time.Minute) // 1,2 CPU trên 2: 60%, dưới ngưỡng
+		if f.count(id, "warning", "CPU_ABUSE") != 0 {
+			t.Error("phiên medium dùng 60% giới hạn bị cảnh báo")
+		}
+		cpuRunN(h, handle, 2, 0.95, 10*time.Minute)
+		if f.count(id, "warning", "CPU_ABUSE") != 1 {
+			t.Error("phiên medium dùng 95% giới hạn không bị cảnh báo")
+		}
+	})
+
+	t.Run("BR-M1.23 tới terminateAt chỉ xét trung bình cpuAbuse.graceMinutes, không phải cả cửa sổ", func(t *testing.T) {
+		h, f, id, handle := start(t, req{})
+		cpuRun(h, handle, 1.0, 10*time.Minute)
+		// Thời gian chờ 5 phút ở 0,85: trung bình 5 phút (0,85) dưới ngưỡng 0,9, trung bình 10 phút (1,0 và 0,85: 0,925)
+		// vẫn vượt; tính nhầm theo cả cửa sổ thì phiên bị kết thúc.
+		cpuRun(h, handle, 0.85, 5*time.Minute)
+		if f.count(id, "warning-cleared", "CPU_ABUSE") != 1 || h.phase(id) != store.PhaseReady {
+			t.Errorf("trung bình thời gian chờ dưới ngưỡng mà không gỡ cảnh báo: pha %s", h.phase(id))
+		}
+	})
+
 	t.Run("AC-R5.4 bài lab cpuIntensive và phiên LAB_CI không bị giám sát", func(t *testing.T) {
 		for _, r := range []req{{cpuHeavy: true}, {priority: api.LABCI}} {
 			h, _, id, handle := start(t, r)
@@ -165,7 +193,12 @@ func TestCPUAbuse(t *testing.T) {
 		if f.count(id, "warning", "IDLE") != 1 {
 			t.Fatal("chưa cảnh báo IDLE")
 		}
-		h.clock.advance(10 * time.Second)
+		h.clock.advance(5 * time.Second)
+		h.svc.Tick(context.Background())
+		if f.count(id, "warning-cleared", "IDLE") != 0 {
+			t.Fatal("gỡ cảnh báo IDLE khi học viên chưa thao tác")
+		}
+		h.clock.advance(5 * time.Second)
 		h.svc.Touch(id)
 		h.svc.Tick(context.Background())
 		if f.count(id, "warning-cleared", "IDLE") != 1 {

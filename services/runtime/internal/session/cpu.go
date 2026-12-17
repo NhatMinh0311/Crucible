@@ -105,7 +105,9 @@ func (s *Service) observeCPU(ctx context.Context, sess *store.Session, ns uint64
 		}
 		avg, ok := c.average(now, vals.CPUAbuseGrace, cpus)
 		if ok && avg >= threshold {
-			s.abuseTerminate(ctx, sess, c.warnID)
+			if !s.abuseTerminate(ctx, sess, c.warnID) {
+				return // kết thúc lỗi (CSDL lỗi tạm thời): giữ cảnh báo để lượt lấy mẫu sau thử lại
+			}
 		} else {
 			s.notifier.Notify(sess.ID, map[string]any{"type": "warning-cleared", "code": "CPU_ABUSE"})
 			metrics.ResourceViolations.WithLabelValues(sess.Priority, "WARNED").Inc()
@@ -161,16 +163,23 @@ func (s *Service) recordViolation(ctx context.Context, sess *store.Session, now 
 	return id, err
 }
 
-// abuseTerminate kết thúc phiên luyện tập RESOURCE_ABUSE và ghi cách xử lý cuối cùng (BR-M1.23, BR-M1.25).
-func (s *Service) abuseTerminate(ctx context.Context, sess *store.Session, warnID uuid.UUID) {
-	if _, err := s.Terminate(ctx, sess.ID, api.EndReasonRESOURCEABUSE); err != nil {
+// abuseTerminate kết thúc phiên luyện tập RESOURCE_ABUSE và ghi cách xử lý cuối cùng (BR-M1.23, BR-M1.25); trả false
+// khi kết thúc lỗi để lượt sau thử lại. Phiên đã kết thúc vì lý do khác trong lúc lấy mẫu (danh sách phiên đọc từ đầu
+// lượt) thì lần phát hiện giữ WARNED (review PR #93).
+func (s *Service) abuseTerminate(ctx context.Context, sess *store.Session, warnID uuid.UUID) bool {
+	ended, err := s.Terminate(ctx, sess.ID, api.EndReasonRESOURCEABUSE)
+	if err != nil {
 		s.log.Warn("kết thúc phiên dùng CPU bất thường", "session", sess.ID, "err", err)
-		return
+		return false
+	}
+	if ended.EndReason == nil || *ended.EndReason != string(api.EndReasonRESOURCEABUSE) {
+		return true
 	}
 	if err := store.SetViolationAction(ctx, s.store.Pool, warnID, "TERMINATED"); err != nil {
 		s.log.Warn("ghi cách xử lý lần phát hiện", "session", sess.ID, "err", err)
 	}
 	metrics.ResourceViolations.WithLabelValues(sess.Priority, "TERMINATED").Inc()
+	return true
 }
 
 func labelsOf(sess *store.Session) map[string]string {
