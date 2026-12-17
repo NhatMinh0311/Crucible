@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.14 |
+| Phiên bản | 1.15 |
 | Ngày ban hành | 16/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -102,7 +102,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.6 | Chỗ đặt trước được giữ từ `startsAt` − `reservation.leadMinutes` (giá trị chốt khi tạo đặt trước, cột `lead_minutes`) tới `endsAt` (hoặc tới lúc kỳ thi đóng); trong khoảng này, phần chỗ đặt trước chưa dùng chỉ cấp cho phiên `EXAM` có cùng `reservationRef` và cùng mức tài nguyên. Phiên khác chỉ được cấp khi còn đủ chỗ trong suốt khoảng từ lúc cấp tới lúc cấp + `ttlMinutes`, sau khi trừ các đặt trước có khung giữ chỗ chồng lấn khoảng đó; gia hạn không xét lại | AC-R2.2 |
 | BR-M1.7 | Đặt trước mới bị từ chối nếu làm tổng chỗ đặt trước của các đặt trước chồng lấn thời gian vượt `reservation.maxCapacityRatio` × sức chứa của mức tài nguyên; phần còn lại dành cho luyện tập. Đặt trước đã tạo được giữ khi tham số giảm | AC-L2.1 |
 | BR-M1.8 | Phiên ở `PENDING` quá `queue.timeoutMinutes` chuyển `FAILED` với lý do `QUEUE_TIMEOUT` | AC-R2.3 |
-| BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút. Không áp dụng cho `EXAM` | AC-R1.4 |
+| BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút, học viên nhập lại thì gỡ cảnh báo bằng khung `warning-cleared` (CR-DOC-03 mục 6). Không áp dụng cho `EXAM` | AC-R1.4 |
 | BR-M1.10 | Chỉ phiên `PRACTICE` ở pha `READY`, `EXPIRING` được gia hạn; tổng gia hạn không vượt `maxExtensionMinutes` | AC-R1.5 |
 | BR-M1.11 | Docker Engine của máy phiên không phản hồi liên tục quá `LAB_LOST_AFTER`: mọi phiên chưa kết thúc chuyển `LOST`, không nhận phiên mới cho tới khi kết nối lại. Khi kết nối lại, container của các phiên `LOST` bị xóa | AC-R4.1 |
 | BR-M1.12 | Container, mạng mang nhãn `crucible.dev/managed-by=runtime-api` không thuộc phiên chưa kết thúc bị xóa trong vòng 2 phút; phiên `READY`, `EXPIRING` mà container không còn trên máy phiên được chuyển `TERMINATED` với lý do `ADMIN` và phát sự kiện | AC-R4.2 |
@@ -116,7 +116,7 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.20 | Chỗ × giờ của đặt trước = `slots` × thời lượng tính theo giờ, làm tròn lên theo nửa giờ; tính vào tháng dương lịch (giờ Việt Nam) chứa `startsAt` của tài khoản gốc. Tổng trong tháng không vượt `monthly_reservation_slot_hours`. Hủy trước `startsAt` hoàn lại; kết thúc sớm do kỳ thi đóng không hoàn lại | AC-R2.7 |
 | BR-M1.21 | Scope `runtime.quota.write` chỉ ghi tài khoản có `parent_ref` và không đang có tài khoản con; tài khoản không có cha chỉ vai trò `ADMIN` ghi, trừ tài khoản lớp `class:` do `runtime-api` tự tạo khi phiên hoặc đặt trước dùng tài khoản chưa có và chưa có đặt trước còn mở (M3 nhận nó làm tài khoản con của lớp). Tài khoản cha phải là tài khoản gốc (hai cấp). Tài khoản cha chưa tồn tại, và tài khoản của phiên hoặc đặt trước chưa tồn tại, được tạo thành tài khoản gốc với giá trị `quota.default*` hiện hành | AC-R2.8 |
 | BR-M1.22 | Phiên `PRACTICE`, `EXAM` có CPU dùng trung bình trong `cpuAbuse.windowMinutes` từ `cpuAbuse.ratio` lần giới hạn CPU trở lên bị coi là dùng CPU bất thường. Không áp dụng cho phiên `LAB_CI` và phiên có `environment.cpuIntensive` | AC-R5.1, AC-R5.4 |
-| BR-M1.23 | Phiên `PRACTICE` dùng CPU bất thường nhận khung `warning` mã `CPU_ABUSE` với `terminateAt` = thời điểm phát hiện + `cpuAbuse.graceMinutes` và sự kiện `resource-alert` (`WARNED`). Tới `terminateAt`, nếu CPU trung bình trong `cpuAbuse.graceMinutes` vừa qua vẫn từ ngưỡng trở lên, phiên chuyển `TERMINATED` với lý do `RESOURCE_ABUSE`; nếu không, cảnh báo được gỡ và lần phát hiện ghi `WARNED` | AC-R5.1 |
+| BR-M1.23 | Phiên `PRACTICE` dùng CPU bất thường nhận khung `warning` mã `CPU_ABUSE` với `terminateAt` = thời điểm phát hiện + `cpuAbuse.graceMinutes` và sự kiện `resource-alert` (`WARNED`). Tới `terminateAt`, nếu CPU trung bình trong `cpuAbuse.graceMinutes` vừa qua vẫn từ ngưỡng trở lên, phiên chuyển `TERMINATED` với lý do `RESOURCE_ABUSE`; nếu không, cảnh báo được gỡ bằng khung `warning-cleared`, lần phát hiện ghi `WARNED` và phiên chỉ được xét lại khi có đủ dữ liệu một cửa sổ `cpuAbuse.windowMinutes` tính từ lúc gỡ (spec 013) | AC-R5.1 |
 | BR-M1.24 | Phiên `EXAM` dùng CPU bất thường không bị kết thúc; phát `runtime.session.resource-alert` (`REPORTED`), tối đa một lần mỗi 10 phút cho một phiên | AC-R5.2, AC-L2.10 |
 | BR-M1.25 | Mỗi lần phát hiện được ghi vào `resource_violations` với cách xử lý cuối cùng; không có biện pháp tự động theo số lần vi phạm | AC-R5.3 |
 | BR-M1.26 | `environment.capabilities` chỉ chứa giá trị có trong `SESSION_ALLOWED_CAPABILITIES`, nếu không từ chối tạo phiên với 422 `ENVIRONMENT_NOT_ALLOWED`. Capability được thêm vào `CapAdd` của container phiên; phiên không khai báo không có capability bổ sung (ADR-0016) | AC-C1.9 |
@@ -228,8 +228,11 @@ khác được ghi mã thoát vào lịch sử phiên. Khi phiên kết thúc, g
 phí của sandbox có bị tính vào hay không) được xác định ở thử nghiệm S5.
 
 Cùng lần lấy mẫu, `runtime-api` đọc tổng thời gian CPU của container và tính tỉ lệ CPU dùng so với giới hạn CPU của mức
-tài nguyên cho từng khoảng 15 giây. Trung bình trượt 10 phút và 5 phút của tỉ lệ này là đầu vào của BR-M1.22, BR-M1.23.
-Phiên mới sẵn sàng chưa đủ 10 phút dữ liệu thì chưa được xét.
+tài nguyên cho từng khoảng 15 giây. Trung bình trượt `cpuAbuse.windowMinutes` và `cpuAbuse.graceMinutes` của tỉ lệ này là đầu vào của BR-M1.22,
+BR-M1.23. Phiên mới sẵn sàng chưa đủ một cửa sổ dữ liệu thì chưa được xét. Số đo đọc cùng lời gọi `ContainerStats` với
+bộ nhớ (tổng thời gian CPU của container; gVisor báo được qua `docker stats`, kiểm trên `cr-lab`). Chuỗi mẫu và cảnh báo
+đang chờ nằm trong bộ nhớ của `runtime-api`: sau khi khởi động lại, phiên được xét lại khi đủ một cửa sổ mới và cảnh
+báo đang chờ không tiếp tục (spec 013).
 
 ## 6. Terminal
 
@@ -516,3 +519,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.12 | 16/12/2026 | Ghi phiên (spec 009, #14): mục 6 ghi phiên, tải bản ghi, thời hạn giữ; mục 7 bảng `recordings`; mục 10 tác vụ tải phần, xóa bản ghi quá hạn; mục 12 `S3_*`, `RECORDING_URL_KEY`, `PUBLIC_BASE_URL`; thư viện `minio-go` |
 | 1.13 | 16/12/2026 | Mục 10.1 chỉ số Prometheus (spec 011, #17); mục 12 `METRICS_PORT` |
 | 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): mục 7 cột `reservations.lead_minutes` chốt `reservation.leadMinutes` khi tạo, BR-M1.32 dùng giá trị đã chốt; BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |
+| 1.15 | 17/12/2026 | Hiện thực giám sát dùng CPU bất thường (spec 013, #22): BR-M1.9, BR-M1.23 gỡ cảnh báo bằng `warning-cleared`, xét lại sau một cửa sổ mới; mục 5.5 số đo CPU, trạng thái trong bộ nhớ |

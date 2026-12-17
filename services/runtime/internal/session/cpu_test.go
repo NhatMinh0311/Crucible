@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
@@ -133,7 +135,11 @@ func TestCPUAbuse(t *testing.T) {
 
 	t.Run("AC-R5.2 BR-M1.24 phiên thi chỉ báo REPORTED, tối đa một lần mỗi 10 phút", func(t *testing.T) {
 		h, f, id, handle := start(t, req{priority: api.EXAM, quota: "exam:x"})
+		reported := testutil.ToFloat64(metrics.ResourceViolations.WithLabelValues("EXAM", "REPORTED"))
 		cpuRun(h, handle, 0.95, 25*time.Minute)
+		if got := testutil.ToFloat64(metrics.ResourceViolations.WithLabelValues("EXAM", "REPORTED")) - reported; got != 2 {
+			t.Errorf("crucible_resource_violations_total{EXAM,REPORTED} tăng %v, mong đợi 2", got)
+		}
 		if v := violations(t, h, id); len(v) != 2 || v[0] != "REPORTED" || v[1] != "REPORTED" {
 			t.Errorf("lần phát hiện %v, mong đợi 2 lần REPORTED (phút 10, 20)", v)
 		}
