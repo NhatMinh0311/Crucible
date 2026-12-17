@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-03 |
-| Phiên bản | 1.10 |
+| Phiên bản | 1.11 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, `contracts/`, ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0011, ADR-0016 |
 
@@ -329,7 +329,7 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | Vé | Lấy từ `createTerminalTicket` (tương tác) hoặc `createViewTicket` (xem); dùng một lần, hết hạn sau 30 giây |
 | Khung nhị phân | Dữ liệu terminal thô, hai chiều với kết nối tương tác; chỉ chiều máy chủ → trình duyệt với kết nối xem |
 | Khung văn bản từ trình duyệt | JSON: `{"type":"resize","cols":120,"rows":32}` |
-| Khung văn bản từ máy chủ | JSON: `{"type":"status","phase":"READY","expiresAt":"..."}`, `{"type":"expiring","expiresAt":"..."}`, `{"type":"warning","code":"IDLE","terminateAt":"..."}`, `{"type":"warning","code":"CPU_ABUSE","terminateAt":"..."}`, `{"type":"closing","reason":"EXPIRED"}` |
+| Khung văn bản từ máy chủ | JSON: `{"type":"status","phase":"READY","expiresAt":"..."}`, `{"type":"expiring","expiresAt":"..."}`, `{"type":"warning","code":"IDLE","terminateAt":"..."}`, `{"type":"warning","code":"CPU_ABUSE","terminateAt":"..."}`, `{"type":"warning-cleared","code":"IDLE"}`, `{"type":"warning-cleared","code":"CPU_ABUSE"}`, `{"type":"closing","reason":"EXPIRED"}`. Khung `warning-cleared` gỡ cảnh báo cùng mã: học viên thao tác lại sau cảnh báo `IDLE`; mức dùng CPU giảm trong thời gian chờ sau cảnh báo `CPU_ABUSE` |
 | Giữ kết nối | Máy chủ gửi ping mỗi 20 giây; không có pong sau 60 giây thì đóng kết nối |
 | Một kết nối tương tác | Mỗi phiên có tối đa một kết nối tương tác; kết nối mới đóng kết nối cũ với mã 4009 |
 
@@ -370,3 +370,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.8 | 16/12/2026 | Mục 3.2: lý do kết thúc `ADMIN` chỉ dành cho vai trò `ADMIN` (`runtime-api` 1.2.3) |
 | 1.9 | 16/12/2026 | `runtime-api` 1.3.0: `downloadRecording` (tải bản ghi phiên theo đường dẫn có chữ ký do `getRecording` cấp); hai khóa tham số `recording.*` |
 | 1.10 | 17/12/2026 | Mục 3.6: khóa tham số không có trả 404, `updatedAt` chỉ có khi đã sửa, giá trị không nguyên trả 422, sửa trùng giá trị không ghi lịch sử, sửa đồng thời thì lần sau ghi đè (`runtime-api` 1.4.0, `content-api` 1.1.0) |
+| 1.11 | 17/12/2026 | Mục 6: khung `warning-cleared` gỡ cảnh báo `IDLE`, `CPU_ABUSE` (spec 013, trưởng nhóm chốt 17/12/2026) |

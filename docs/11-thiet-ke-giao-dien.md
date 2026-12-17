@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-11 |
-| Phiên bản | 1.0 |
-| Ngày ban hành | 26/10/2026 |
+| Phiên bản | 1.1 |
+| Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01, CR-DOC-10 (use case), CR-DOC-03 mục 6 (giao thức terminal), AGENTS.md mục 4 |
 
 ## 1. Phạm vi
@@ -150,7 +150,7 @@ Phác thảo dưới đây xác định vị trí và nội dung; hình ảnh c�
 - Phiên ở trạng thái chuẩn bị, hàng đợi hoặc khôi phục: cột terminal hiển thị trạng thái theo UX1 thay cho terminal.
 - Khung `warning` từ máy chủ hiển thị thành dải cảnh báo trên terminal kèm đồng hồ tới `terminateAt`: "Không có thao tác
   — phiên sẽ kết thúc lúc …" (`IDLE`) hoặc "Môi trường đang dùng CPU liên tục ở mức cao, ảnh hưởng người khác. Hãy dừng
-  tiến trình nặng (Ctrl+C, `kill`); nếu tiếp diễn, phiên sẽ kết thúc lúc …" (`CPU_ABUSE`).
+  tiến trình nặng (Ctrl+C, `kill`); nếu tiếp diễn, phiên sẽ kết thúc lúc …" (`CPU_ABUSE`). Khung `warning-cleared` cùng mã thì ẩn dải cảnh báo.
 
 ### 7.2. SCR-13 Phòng chờ thi
 
@@ -316,3 +316,4 @@ mỗi lần đăng nhập và gửi theo ngôn ngữ đó (mặc định tiếng
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
+| 1.1 | 17/12/2026 | SCR-12: ẩn dải cảnh báo khi nhận khung `warning-cleared` (CR-DOC-03 mục 6) |
