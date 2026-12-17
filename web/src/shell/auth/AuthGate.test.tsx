@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../i18n/i18n'
-import { safeReturnTo, sessionEnded } from './session'
+import { safeReturnTo, sessionEnded, temporary } from './session'
 
 const auth = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
@@ -46,7 +46,7 @@ describe('AuthGate', () => {
     render(<AuthGate><p>nội dung</p></AuthGate>)
     expect(screen.getByText('nội dung')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toContain('Không gia hạn được phiên đăng nhập')
-    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS + 100) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS[0]! + 100) })
     expect(auth.signinSilent).toHaveBeenCalledTimes(1)
     expect(auth.signinRedirect).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập lại' }))
@@ -83,7 +83,41 @@ describe('AuthGate', () => {
     expect(sessionEnded(renewError(new TypeError('x')))).toBe(false)
     expect(safeReturnTo({ returnTo: '/admin/settings' })).toBe('/admin/settings')
     expect(safeReturnTo({ returnTo: '//evil.example/x' })).toBe('/')
+    expect(safeReturnTo({ returnTo: '/\\evil.example' })).toBe('/')
+    expect(safeReturnTo({ returnTo: '/admin/cluster?tab=x' }, 'https://crucible.local')).toBe('/admin/cluster?tab=x')
+    expect(temporary(renewError(new TypeError('x')))).toBe(true)
+    expect(temporary(renewError({ error: 'temporarily_unavailable' }))).toBe(true)
+    expect(temporary(renewError({ error: 'invalid_client' }))).toBe(false)
     expect(safeReturnTo({ returnTo: 'https://evil.example' })).toBe('/')
     expect(safeReturnTo(undefined)).toBe('/')
+  })
+
+  it('lần thử lại cũng lỗi mạng (source signinSilent): vẫn giữ trang, thử tiếp với thời gian chờ tăng, có giới hạn', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    auth.state = { isAuthenticated: true, isLoading: false, error: renewError(new TypeError('Failed to fetch')) }
+    const { rerender } = render(<AuthGate><p>nội dung</p></AuthGate>)
+    let n = 0
+    for (const delay of RENEW_RETRY_MS) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay + 100) })
+      expect(auth.signinSilent).toHaveBeenCalledTimes(++n)
+      auth.state = { ...auth.state, error: Object.assign(new Error('retry ' + n), { source: 'signinSilent', innerError: new TypeError('x') }) }
+      rerender(<AuthGate><p>nội dung</p></AuthGate>)
+      expect(screen.getByText('nội dung')).toBeTruthy()
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(auth.signinSilent).toHaveBeenCalledTimes(RENEW_RETRY_MS.length)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('lần thử lại trả invalid_grant (source signinSilent): đăng nhập lại', async () => {
+    auth.state = { isAuthenticated: true, isLoading: false, error: Object.assign(new Error('x'), { source: 'signinSilent', innerError: { error: 'invalid_grant' } }) }
+    render(<AuthGate><p>nội dung</p></AuthGate>)
+    await waitFor(() => expect(auth.signinRedirect).toHaveBeenCalledTimes(1))
+  })
+
+  it('lỗi OAuth khác khi gia hạn (invalid_client): khung lỗi, không thử lại', async () => {
+    auth.state = { isAuthenticated: true, isLoading: false, error: renewError({ error: 'invalid_client' }) }
+    render(<AuthGate><p>nội dung</p></AuthGate>)
+    expect(screen.getByRole('alert')).toBeTruthy()
   })
 })

@@ -3,18 +3,42 @@
 /** Mã lỗi OAuth cho biết phiên đăng nhập ở Keycloak đã hết (gia hạn bị từ chối), cần đăng nhập lại. */
 const SESSION_ENDED = new Set(['invalid_grant', 'login_required', 'interaction_required'])
 
-/** Lỗi của react-oidc-context có `innerError` là ErrorResponse của oidc-client-ts mang mã lỗi OAuth. */
-export function sessionEnded(error: unknown): boolean {
+/** Mã lỗi OAuth tạm thời của máy chủ đăng nhập: thử lại như mất mạng. */
+const TEMPORARY = new Set(['server_error', 'temporarily_unavailable'])
+
+/** Mã lỗi OAuth trong `innerError` (ErrorResponse của oidc-client-ts); không có khi lỗi mạng. */
+function oauthCode(error: unknown): string | undefined {
   const inner = (error as { innerError?: unknown } | undefined)?.innerError
   const code = inner && typeof inner === 'object' && 'error' in inner ? (inner as { error: unknown }).error : undefined
-  return typeof code === 'string' && SESSION_ENDED.has(code)
+  return typeof code === 'string' ? code : undefined
+}
+
+/** Lỗi gia hạn: lần tự gia hạn (renewSilent) hoặc lần thử lại của giao diện (signinSilent). */
+export const renewError = (error: { source?: string } | undefined) => error?.source === 'renewSilent' || error?.source === 'signinSilent'
+
+/** Phiên ở Keycloak đã hết: cần đăng nhập lại. */
+export function sessionEnded(error: unknown): boolean {
+  const code = oauthCode(error)
+  return code !== undefined && SESSION_ENDED.has(code)
+}
+
+/** Lỗi tạm thời (mất mạng, máy chủ đăng nhập tạm lỗi): giữ trang và thử lại. Lỗi OAuth khác không thuộc loại này. */
+export function temporary(error: unknown): boolean {
+  const code = oauthCode(error)
+  return code === undefined || TEMPORARY.has(code)
 }
 
 /** Đường dẫn hiện tại để quay về sau khi đăng nhập. */
 export const currentPath = () => window.location.pathname + window.location.search
 
-/** Chỉ quay về đường dẫn tương đối cùng trang (chặn chuyển hướng mở tới tên miền khác qua `//`). */
-export function safeReturnTo(state: unknown): string {
+/** Chỉ quay về đường dẫn cùng nguồn (chặn `//khac`, `/\\khac`, URL tuyệt đối). */
+export function safeReturnTo(state: unknown, origin: string = window.location.origin): string {
   const p = (state as { returnTo?: unknown } | undefined)?.returnTo
-  return typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') ? p : '/'
+  if (typeof p !== 'string' || !p.startsWith('/') || p.includes('\\')) return '/'
+  try {
+    const u = new URL(p, origin)
+    return u.origin === origin ? u.pathname + u.search : '/'
+  } catch {
+    return '/'
+  }
 }

@@ -6,10 +6,10 @@ import { isLanguage } from '../i18n/i18n'
 import { storeLanguage } from '../i18n/language'
 import { Button } from '../ui/button'
 import { Card, CardTitle } from '../ui/card'
-import { currentPath, sessionEnded } from './session'
+import { currentPath, renewError, sessionEnded, temporary } from './session'
 
-/** Thời gian chờ trước khi thử gia hạn lại khi lần gia hạn lỗi vì mạng hoặc Keycloak tạm không phản hồi. */
-export const RENEW_RETRY_MS = 15_000
+/** Thời gian chờ trước mỗi lần thử gia hạn lại khi lỗi tạm thời (mạng, Keycloak tạm lỗi); hết lượt thì chờ người dùng. */
+export const RENEW_RETRY_MS = [15_000, 30_000, 60_000]
 
 /**
  * Chuyển tới trang đăng nhập Keycloak khi chưa đăng nhập; trang đăng nhập hiển thị theo ngôn ngữ đang chọn (W1).
@@ -20,6 +20,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth()
   const { t, i18n } = useTranslation()
   const autoRelogged = useRef(false)
+  const retries = useRef(0)
 
   const signIn = () => auth.signinRedirect({ ui_locales: i18n.language, state: { returnTo: currentPath() } })
   // Nút đăng nhập lại: luôn chạy, kể cả sau một lần chuyển hướng lỗi (review PR #100).
@@ -31,7 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [auth, i18n])
 
-  const renewFailed = auth.error?.source === 'renewSilent'
+  const renewFailed = renewError(auth.error)
   const expired = renewFailed && sessionEnded(auth.error)
   useEffect(() => {
     // Tự đăng nhập lại đúng một lần cho mỗi lần tải trang (StrictMode gắn effect hai lần).
@@ -41,11 +42,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expired])
 
-  const transient = renewFailed && !expired
+  const transient = renewFailed && !expired && temporary(auth.error)
   useEffect(() => {
-    if (!transient) return
-    // Gia hạn thành công (USER_LOADED) thì lỗi tự được xóa và dải cảnh báo biến mất.
-    const timer = setTimeout(() => void auth.signinSilent().catch(() => undefined), RENEW_RETRY_MS)
+    if (!auth.error) retries.current = 0 // gia hạn thành công (USER_LOADED xóa lỗi): đếm lại từ đầu
+  }, [auth.error])
+  useEffect(() => {
+    if (!transient || retries.current >= RENEW_RETRY_MS.length) return
+    // Lỗi của lần thử lại mang source signinSilent, vẫn được xử lý ở đây (review PR #100).
+    const timer = setTimeout(() => {
+      retries.current++
+      void auth.signinSilent().catch(() => undefined)
+    }, RENEW_RETRY_MS[retries.current])
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transient, auth.error])
@@ -63,10 +70,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // Lỗi mạng: giữ nguyên trang (terminal, bản nháp) và báo ở dải trên cùng.
     return (
       <>
-        <div role="status" className="flex items-center gap-3 border-b border-signal bg-signal-soft px-4 py-2 text-sm">
-          <RefreshCw className="size-4 text-signal" aria-hidden />
-          <span className="flex-1">{t('auth.renewFailed')}</span>
-          <Button size="sm" variant="outline" onClick={relogin}>{t('auth.signInAgain')}</Button>
+        <div role="status" className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center border-b border-signal bg-surface text-sm">
+          <div className="flex h-full items-center justify-center bg-signal text-signal-foreground">
+            <RefreshCw className="size-4" aria-hidden />
+          </div>
+          <span className="px-3 py-2">{t('auth.renewFailed')}</span>
+          <Button size="sm" variant="outline" className="mr-2" onClick={relogin}>{t('auth.signInAgain')}</Button>
         </div>
         {children}
       </>

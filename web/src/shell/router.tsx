@@ -1,4 +1,5 @@
-import { createBrowserRouter, type RouteObject } from 'react-router'
+import { useState } from 'react'
+import { createBrowserRouter, type RouteObject, RouterProvider } from 'react-router'
 import { contentRoutes } from '@/modules/content/routes'
 import { learningRoutes } from '@/modules/learning/routes'
 import { runtimeRoutes } from '@/modules/runtime/routes'
@@ -31,4 +32,11 @@ export const routes: RouteObject[] = [
   },
 ]
 
-export const router = createBrowserRouter(routes)
+/**
+ * Router tạo khi gắn component, tức sau khi AuthGate đã xử lý callback đăng nhập và `onSigninCallback` đã đổi địa chỉ về
+ * trang cần quay lại. Tạo lúc nạp module thì router giữ địa chỉ callback `/?code=…` (review PR #100).
+ */
+export function AppRouter() {
+  const [router] = useState(() => createBrowserRouter(routes))
+  return <RouterProvider router={router} />
+}
