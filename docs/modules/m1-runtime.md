@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.18 |
+| Phiên bản | 1.19 |
 | Ngày ban hành | 17/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -409,6 +409,7 @@ môi trường chạy nền sau khi phiên được cấp (`runtime.session.read
 | Trình phát bản ghi | `ADMIN`, giảng viên | asciinema-player phát bản ghi asciicast qua đường dẫn của `getRecording` (`RecordingPlayer.tsx`) |
 | Quản trị phiên và sức chứa (SCR-40, spec 015) | `ADMIN` | Thẻ tóm tắt: trạng thái kết nối máy phiên, bộ nhớ, sức chứa theo mức tài nguyên. Các tab: phiên (lọc, sắp theo CPU, xem trực tiếp, kết thúc qua hộp xác nhận), hàng đợi, đặt trước theo tuần (tạo, đổi số chỗ, hủy, khung giờ gợi ý), lần phát hiện dùng CPU bất thường, phòng thử (quản trị viên tự tạo phiên, dùng terminal, xem lại bản ghi để trình diễn M1 độc lập với M2, M3). Tự làm mới 10 giây. Trần hạn mức của giảng viên ở trang hạn mức giảng viên (dòng dưới) |
 | Hạn mức giảng viên (phần hạn mức của SCR-41, spec 017) | `ADMIN` | `/admin/quotas`: trần giờ máy mỗi tuần, phiên đồng thời, chỗ × giờ đặt trước mỗi tháng của từng tài khoản gốc (`instructor:<mã người dùng>`), mức đã dùng, phần đã chia cho lớp (chỉ xem); sửa trần, thêm trần cho giảng viên với giá trị mặc định `quota.default*`; tài khoản, vai trò quản lý trên Keycloak |
+| Phục vụ trình diễn (spec 018, #106) | `ADMIN` | Chỉ để trình diễn và kiểm chứng M1 khi chưa có giao diện của M2, M3; học viên, giảng viên dùng cùng chức năng qua giao diện của M2, M3. Phòng thử: phần "Nâng cao" (mạng `mirror`, `NET_ADMIN`, tệp khởi tạo, `setup`, `cpuIntensive`), khung lệnh kiểm tra (`execInSession` trên phiên thử của chính mình, nhãn `sandbox: admin`). Tab Phiên và Phòng thử: nhật ký sự kiện `runtime.*` và sổ giờ máy (`listSessionEvents`). Form đặt trước: xem trước sức chứa (`getCapacity`) |
 
 ## 10. Tác vụ định kỳ
 
@@ -525,3 +526,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.16 | 17/12/2026 | Hiện thực mất máy phiên và đối soát định kỳ (spec 014, #23): BR-M1.11 phiên đang dựng `FAILED`, phiên chờ giữ trong hàng đợi, `LOST` thành `TERMINATED` `NODE_LOST` khi kết nối lại; BR-M1.12 giữ tài nguyên của phiên đang dựng |
 | 1.17 | 17/12/2026 | Mục 9: SCR-40 và phòng thử, thành phần Terminal, thanh trạng thái phiên, trình phát bản ghi (spec 015, #24) |
 | 1.18 | 17/12/2026 | Mục 9: trang hạn mức giảng viên, phần hạn mức của SCR-41 (spec 017, #102) |
+| 1.19 | 17/12/2026 | Mục 9: các phần phục vụ trình diễn M1 độc lập (spec 018, #106) |
