@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.15 |
-| Ngày ban hành | 16/12/2026 |
+| Phiên bản | 1.16 |
+| Ngày ban hành | 17/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
 
@@ -104,8 +104,8 @@ trạng thái thực tế. `runtime-api` đối soát hai bên khi khởi độn
 | BR-M1.8 | Phiên ở `PENDING` quá `queue.timeoutMinutes` chuyển `FAILED` với lý do `QUEUE_TIMEOUT` | AC-R2.3 |
 | BR-M1.9 | Phiên `PRACTICE` không có dữ liệu nhập trong `idleMinutes` bị kết thúc với lý do `IDLE`; cảnh báo gửi qua terminal trước 2 phút, học viên nhập lại thì gỡ cảnh báo bằng khung `warning-cleared` (CR-DOC-03 mục 6). Không áp dụng cho `EXAM` | AC-R1.4 |
 | BR-M1.10 | Chỉ phiên `PRACTICE` ở pha `READY`, `EXPIRING` được gia hạn; tổng gia hạn không vượt `maxExtensionMinutes` | AC-R1.5 |
-| BR-M1.11 | Docker Engine của máy phiên không phản hồi liên tục quá `LAB_LOST_AFTER`: mọi phiên chưa kết thúc chuyển `LOST`, không nhận phiên mới cho tới khi kết nối lại. Khi kết nối lại, container của các phiên `LOST` bị xóa | AC-R4.1 |
-| BR-M1.12 | Container, mạng mang nhãn `crucible.dev/managed-by=runtime-api` không thuộc phiên chưa kết thúc bị xóa trong vòng 2 phút; phiên `READY`, `EXPIRING` mà container không còn trên máy phiên được chuyển `TERMINATED` với lý do `ADMIN` và phát sự kiện | AC-R4.2 |
+| BR-M1.11 | Docker Engine của máy phiên không phản hồi liên tục quá `LAB_LOST_AFTER`: phiên `READY`, `EXPIRING` chuyển `LOST` (giờ máy tính tới lúc mất kết nối, phát `runtime.session.lost`); phiên `PROVISIONING` chuyển `FAILED` (`PROVISION_FAILED`); phiên `PENDING` và phiên tạo mới chờ trong hàng đợi, không phiên nào được cấp cho tới khi kết nối lại. Khi kết nối lại, môi trường của các phiên `LOST` bị xóa, phiên chuyển `TERMINATED` với lý do `NODE_LOST` (spec 014) | AC-R4.1 |
+| BR-M1.12 | Container, mạng mang nhãn `crucible.dev/managed-by=runtime-api` không thuộc phiên chưa kết thúc bị xóa trong vòng 2 phút (đối soát mỗi 60 giây; tài nguyên của phiên `PROVISIONING`, `LOST` được giữ, không đối soát khi đang mất kết nối); phiên `READY`, `EXPIRING` mà container không còn trên máy phiên được chuyển `TERMINATED` với lý do `ADMIN` và phát sự kiện | AC-R4.2 |
 | BR-M1.13 | Vé terminal chỉ cấp cho chủ phiên ở pha `READY`, `EXPIRING`; hết hạn sau 30 giây; dùng một lần; chỉ lưu mã băm SHA-256 | AC-R3.1 |
 | BR-M1.14 | Mỗi phiên có tối đa một kết nối tương tác; kết nối mới đóng kết nối cũ với mã 4009 | CR-DOC-03 mục 6 |
 | BR-M1.15 | Khi `SESSION_RUNTIME=runsc`, `runtime-api` chỉ tạo container phiên với runtime `runsc` và không khởi động nếu Docker của máy phiên không có runtime này | ADR-0003 |
@@ -520,3 +520,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.13 | 16/12/2026 | Mục 10.1 chỉ số Prometheus (spec 011, #17); mục 12 `METRICS_PORT` |
 | 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): mục 7 cột `reservations.lead_minutes` chốt `reservation.leadMinutes` khi tạo, BR-M1.32 dùng giá trị đã chốt; BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |
 | 1.15 | 17/12/2026 | Hiện thực giám sát dùng CPU bất thường (spec 013, #22): BR-M1.9, BR-M1.23 gỡ cảnh báo bằng `warning-cleared`, xét lại sau một cửa sổ mới; mục 5.5 số đo CPU, trạng thái trong bộ nhớ |
+| 1.16 | 17/12/2026 | Hiện thực mất máy phiên và đối soát định kỳ (spec 014, #23): BR-M1.11 phiên đang dựng `FAILED`, phiên chờ giữ trong hàng đợi, `LOST` thành `TERMINATED` `NODE_LOST` khi kết nối lại; BR-M1.12 giữ tài nguyên của phiên đang dựng |

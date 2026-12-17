@@ -88,3 +88,18 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, target: learning }
             exp_annotations: { summary: "CSDL learning chưa có lần sao lưu thành công nào" }
+  - interval: 1m
+    input_series:
+      - series: 'crucible_orphan_resources{kind="container"}'
+        values: 0 2x10
+      - series: 'crucible_orphan_resources{kind="network"}'
+        values: 0 1 0x9
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OrphanResources
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: OrphanResources
+        exp_alerts:
+          - exp_labels: { severity: warning, kind: container }
+            exp_annotations: { summary: "Đối soát liên tục thấy 2 tài nguyên mồ côi loại container (xóa lỗi lặp lại)" }
