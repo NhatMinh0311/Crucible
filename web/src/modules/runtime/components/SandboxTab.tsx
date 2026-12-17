@@ -52,6 +52,13 @@ export function SandboxTab({ me }: { me: string }) {
   const ttl = /^\d+$/.test(ttlText) ? Number(ttlText) : NaN
   const count = /^\d+$/.test(countText) ? Number(countText) : NaN
   const ttlOk = ttl >= 10 && ttl <= 480
+  // idleMinutes, maxExtensionMinutes của phiên thử (khoảng theo RenderedEnvironment); phiên thật lấy từ đặc tả bài lab.
+  const [idleText, setIdleText] = useState('15')
+  const [extText, setExtText] = useState('30')
+  const idle = /^\d+$/.test(idleText) ? Number(idleText) : NaN
+  const ext = /^\d+$/.test(extText) ? Number(extText) : NaN
+  const idleOk = priority !== 'PRACTICE' || (idle >= 5 && idle <= 60)
+  const extOk = priority !== 'PRACTICE' || (ext >= 0 && ext <= 60)
   const countOk = priority !== 'LAB_CI' || (count >= 1 && count <= MAX_BATCH)
   const [reservationRef, setReservationRef] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -75,7 +82,7 @@ export function SandboxTab({ me }: { me: string }) {
           await createSession({
             ownerUserId: me, priority, quotaAccountRef: `demo:${me}`, recordInput: false,
             ...(priority === 'EXAM' && reservationRef ? { reservationRef } : {}),
-            environment: { image, profile, ttlMinutes: ttl, idleMinutes: 15, maxExtensionMinutes: 30, network: 'none', cpuIntensive: false },
+            environment: { image, profile, ttlMinutes: ttl, idleMinutes: priority === 'PRACTICE' ? idle : 15, maxExtensionMinutes: priority === 'PRACTICE' ? ext : 0, network: 'none', cpuIntensive: false },
           }),
         )
       }
@@ -129,6 +136,17 @@ export function SandboxTab({ me }: { me: string }) {
             <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.ttl')}</span>
               <input type="number" min={10} max={480} className={cn(field, !ttlOk && 'border-danger')} value={ttlText} aria-invalid={!ttlOk}
                 onChange={(e) => setTtlText(e.target.value)} /></label>
+            {/* Chỉ phiên PRACTICE bị kết thúc khi không hoạt động (BR-M1.9) và được gia hạn. */}
+            {priority === 'PRACTICE' && (
+              <>
+            <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.idle')}</span>
+              <input type="number" min={5} max={60} className={cn(field, !idleOk && 'border-danger')} value={idleText} aria-invalid={!idleOk}
+                onChange={(e) => setIdleText(e.target.value)} /></label>
+            <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.extension')}</span>
+              <input type="number" min={0} max={60} className={cn(field, !extOk && 'border-danger')} value={extText} aria-invalid={!extOk}
+                onChange={(e) => setExtText(e.target.value)} /></label>
+              </>
+            )}
             {priority === 'LAB_CI' && (
               <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.count')}</span>
                 <input type="number" min={1} max={MAX_BATCH} className={cn(field, !countOk && 'border-danger')} value={countText}
@@ -141,7 +159,7 @@ export function SandboxTab({ me }: { me: string }) {
           </div>
           <p className="text-xs text-muted-foreground">{t('sandbox.hint', { quota: `demo:${me.slice(0, 8)}…` })}</p>
           {create.isError && <ProblemAlert problem={create.error as ApiProblem} ns="runtime" />}
-          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk}>
+          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk || !idleOk || !extOk}>
             <Play className="size-4" aria-hidden />
             {t('sandbox.submit')}
           </Button>
