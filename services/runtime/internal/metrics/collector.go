@@ -8,11 +8,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Priorities, Profiles là tập giá trị nhãn được phát cả khi bằng 0, để luật cảnh báo không mất chuỗi khi chưa có phiên.
-var (
-	Priorities = []string{"EXAM", "PRACTICE", "LAB_CI"}
-	Profiles   = []string{"small", "medium", "large"}
-)
+// Priorities là tập giá trị nhãn được phát cả khi bằng 0, để luật cảnh báo không mất chuỗi khi chưa có phiên.
+var Priorities = []string{"EXAM", "PRACTICE", "LAB_CI"}
 
 // SessionCount là số phiên chưa kết thúc theo pha, ưu tiên, mức tài nguyên.
 type SessionCount struct {
@@ -25,7 +22,7 @@ type Snapshot struct {
 	Sessions []SessionCount
 	// Capacity: bộ nhớ dành cho phiên (total), đã cấp cho phiên đang chạy (used), giữ cho đặt trước chưa dùng (reserved).
 	CapacityTotal, CapacityUsed, CapacityReserved int64
-	// SlotCost là chi phí một phiên network none theo mức tài nguyên, để quy bộ nhớ ra số chỗ.
+	// SlotCost là chi phí một phiên network none của từng mức tài nguyên có trong bảng chi phí, để quy bộ nhớ ra số chỗ.
 	SlotCost map[string]int64
 	LabUp    bool
 	// OutboxLag là tuổi của sự kiện chưa gửi lâu nhất trong outbox, giây.
@@ -90,8 +87,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(bytesDesc, prometheus.GaugeValue, float64(v), state)
 	}
 	free := max(0, s.CapacityTotal-s.CapacityUsed-s.CapacityReserved)
-	for _, p := range Profiles {
-		cost := s.SlotCost[p]
+	for p, cost := range s.SlotCost {
 		if cost <= 0 {
 			continue
 		}

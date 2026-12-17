@@ -25,7 +25,9 @@ func admittedAt(sess *store.Session, fallback time.Time) time.Time {
 // READ để ba truy vấn cùng một ảnh chụp, không giữ khóa sức chứa nên không chặn vòng xếp hàng.
 func (s *Service) Snapshot(ctx context.Context) (metrics.Snapshot, error) {
 	out := metrics.Snapshot{LabUp: s.labUp.Load(), SlotCost: map[string]int64{}}
-	for _, p := range metrics.Profiles {
+	// Theo bảng chi phí (mức tài nguyên của CR-DOC-04 mục 10): mức không có trong bảng sẽ chỉ còn chi phí sandbox và cho số
+	// chỗ sai.
+	for p := range s.costs.Profiles {
 		out.SlotCost[p] = s.costs.Session(p, "none")
 	}
 	var st capacity.State

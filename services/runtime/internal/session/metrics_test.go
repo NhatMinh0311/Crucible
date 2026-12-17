@@ -86,6 +86,7 @@ func TestMetrics(t *testing.T) {
 			{"crucible_capacity_bytes", map[string]string{"state": "reserved"}, 0},
 			{"crucible_capacity_slots", map[string]string{"profile": "small", "state": "total"}, 2},
 			{"crucible_capacity_slots", map[string]string{"profile": "small", "state": "free"}, 0},
+			{"crucible_capacity_slots", map[string]string{"profile": "medium", "state": "total"}, 1},
 			{"crucible_lab_up", map[string]string{}, 1},
 			{"crucible_metrics_snapshot_error", map[string]string{}, 0},
 		}
@@ -93,6 +94,10 @@ func TestMetrics(t *testing.T) {
 			if got, ok := gauge(t, reg, w.name, w.labels); !ok || got != w.value {
 				t.Errorf("%s%v = %v (có: %v), mong đợi %v", w.name, w.labels, got, ok, w.value)
 			}
+		}
+		// Chỉ các mức tài nguyên có trong bảng chi phí (review sau triển khai: "large" không tồn tại từng cho 44 chỗ).
+		if _, ok := gauge(t, reg, "crucible_capacity_slots", map[string]string{"profile": "large", "state": "free"}); ok {
+			t.Error("phát crucible_capacity_slots cho mức tài nguyên không có")
 		}
 		if lag, ok := gauge(t, reg, "crucible_outbox_lag_seconds", map[string]string{"service": "runtime-api"}); !ok || lag < 0 {
 			t.Errorf("crucible_outbox_lag_seconds = %v (có: %v)", lag, ok)
