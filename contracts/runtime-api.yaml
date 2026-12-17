@@ -117,10 +117,12 @@ paths:
         thử của `ADMIN`, `labels` gửi lên bị thay bằng `{"sandbox": "admin"}` và `recordInput` luôn là `false`, để sự
         kiện của phiên thử không bị gắn vào lượt làm bài của M2, M3.
 
-        Với phiên `PRACTICE`, số phút đã cam kết của tài khoản hạn mức gồm số phút đã ghi sổ trong tuần và số phút tối đa
-        của các phiên `PRACTICE` chưa kết thúc (`expiresAt − readyAt` khi đã sẵn sàng, `ttlMinutes` khi chưa). Thời hạn
-        của phiên mới được cắt về phần còn lại của trần tuần (`ttlMinutes` trong kết quả là giá trị đã cắt); phần còn lại
-        dưới 10 phút thì từ chối 402 `QUOTA_EXHAUSTED`.
+        Với phiên `PRACTICE`, số phút đã cam kết của tài khoản hạn mức gồm số phút đã ghi sổ (mọi ưu tiên) trong tuần
+        chứa thời điểm gọi, tính theo giờ Việt Nam, và số phút tối đa của các phiên `PRACTICE` ở pha `PENDING`,
+        `PROVISIONING`, `READY`, `EXPIRING` (thời hạn cộng gia hạn). Trần là `weeklyMinutes`; với tài khoản gốc là phần
+        chưa chia cho tài khoản con. Thời hạn của phiên mới được cắt về phần còn lại của trần (`ttlMinutes` trong kết quả
+        là giá trị đã cắt); phần còn lại dưới 10 phút thì từ chối 402 `QUOTA_EXHAUSTED`. Phiên ghi sổ số phút thực tế,
+        không vượt thời hạn cộng gia hạn; phần giữ chỗ chưa dùng được trả lại khi phiên kết thúc.
       security:
         - oidc: [runtime.sessions.write]
       parameters:
@@ -192,9 +194,9 @@ paths:
       description: >-
         Chủ phiên (nút gia hạn trên terminal), người dùng có vai trò `ADMIN`, hoặc tài khoản dịch vụ có scope
         `runtime.sessions.write`; người khác nhận 404. Chỉ áp dụng cho phiên `PRACTICE`. Tổng thời gian gia hạn không vượt
-        `maxExtensionMinutes`. Số phút gia hạn được cắt về phần còn lại của trần tuần của tài khoản hạn mức (cách tính như
-        `createSession`); phần còn lại dưới 5 phút thì 402 `QUOTA_EXHAUSTED`. `expiresAt` trong kết quả là giá trị sau
-        khi cắt.
+        `maxExtensionMinutes` (409 `EXTENSION_LIMIT`, xét trước hạn mức). Số phút gia hạn được cắt về phần còn lại của trần
+        của tài khoản hạn mức (cách tính như `createSession`); phần còn lại dưới 5 phút thì 402 `QUOTA_EXHAUSTED`. Số phút
+        sau khi cắt được cộng vào tổng gia hạn và `expiresAt` trong kết quả.
       requestBody:
         required: true
         content:
