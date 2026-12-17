@@ -57,7 +57,7 @@ của M2, M3 chưa có.
 | FR-016 | Tab Phòng thử: tạo phiên cho chính mình (chọn image từ danh sách mẫu hoặc nhập, mức tài nguyên, độ ưu tiên, thời lượng, số phiên cần tạo với `LAB_CI`; tài khoản hạn mức mặc định `demo:<sub>`; có thể gắn đặt trước), thanh trạng thái phiên (pha, vị trí hàng đợi, thời gian còn lại, gia hạn, cảnh báo không hoạt động và dùng CPU), terminal tương tác, kết thúc phiên; danh sách phiên đã kết thúc gần đây của mình kèm nút xem lại bản ghi |
 | FR-017 | Thành phần `<Terminal sessionId mode>`: xin vé (`createTerminalTicket` hoặc `createViewTicket`), kết nối WebSocket, tự kết nối lại theo mã đóng (CR-MOD-M1 mục 9), co giãn theo khung; chế độ `VIEW` không gửi phím |
 | FR-018 | Trình phát bản ghi: tải asciicast qua `url` của `getRecording`, phát, tạm dừng, tua, đổi tốc độ |
-| FR-019 | Văn bản giao diện hai ngôn ngữ (`vi`, `en`); thời gian hiển thị theo múi giờ của trình duyệt |
+| FR-019 | Văn bản giao diện hai ngôn ngữ (`vi`, `en`); thời gian hiển thị theo giờ Việt Nam như quy ước chung của giao diện |
 
 ## 4. Tiêu chí thành công
 
@@ -90,6 +90,8 @@ của M2, M3 chưa có.
 5. `ADMIN` được tự chọn `quotaAccountRef`, `reservationRef` khi tạo phiên thử, nên có thể tính giờ máy vào tài khoản của
    một lớp hoặc dùng chỗ của một đặt trước thật. Chấp nhận vì `ADMIN` là vai trò tin cậy và đã sửa được mọi tài khoản
    hạn mức; giao diện đặt mặc định `demo:<sub>` và không gợi ý tài khoản của lớp.
+   `labels`, `recordInput` thì không để quản trị viên tự đặt: phiên thử mang nhãn `{"sandbox": "admin"}`, không ghi dòng
+   lệnh, để sự kiện của phiên thử không bị M3 gắn vào lượt làm bài (`attemptId`) của học viên.
 6. Sức chứa trong `getLabStatus` quy chỗ theo chi phí phiên `network: none` như chỉ số `crucible_capacity_slots`;
    `getCapacity` quy chỗ đặt trước theo chi phí phiên `mirror`, nên số chỗ của hai API có thể khác nhau. Giao diện ghi rõ
    đơn vị ở từng nơi.
@@ -104,5 +106,5 @@ của M2, M3 chưa có.
    báo cảnh báo, tab Dùng CPU bất thường có bản ghi.
 5. Từ tab Phiên, xem trực tiếp phiên đang chạy; kết thúc phiên qua hộp xác nhận.
 6. Xem lại bản ghi của phiên vừa kết thúc.
-7. Tab Đặt trước: tạo đặt trước mức `small` bắt đầu trong vòng `reservation.leadMinutes` (mặc định 15 phút) tới; thẻ
-   sức chứa giảm số chỗ còn trống; tạo phiên `EXAM` mức `small` gắn `reservationRef` đó được cấp vào chỗ đặt trước.
+7. Tab Đặt trước: kết thúc các phiên `LAB_CI` của bước 3, tạo đặt trước mức `small` bắt đầu trong vòng
+   `reservation.leadMinutes` (mặc định 15 phút) tới; thẻ sức chứa tăng số chỗ đặt trước, giảm số chỗ còn trống; tạo phiên `EXAM` mức `small` gắn `reservationRef` đó được cấp vào chỗ đặt trước.

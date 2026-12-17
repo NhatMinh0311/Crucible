@@ -112,7 +112,9 @@ paths:
       description: |
         Nhận yêu cầu và trả về ngay với pha `PENDING`. Trạng thái tiếp theo được thông báo qua sự kiện
         `runtime.session.*` và đọc được bằng `getSession`. Scope yêu cầu: `runtime.sessions.write`, hoặc vai trò
-        `ADMIN` khi `ownerUserId` trùng `sub` của người gọi (phiên thử trên SCR-40; khác thì 403 `FORBIDDEN`).
+        `ADMIN` khi `ownerUserId` trùng `sub` của người gọi (phiên thử trên SCR-40; khác thì 403 `FORBIDDEN`). Với phiên
+        thử của `ADMIN`, `labels` gửi lên bị thay bằng `{"sandbox": "admin"}` và `recordInput` luôn là `false`, để sự
+        kiện của phiên thử không bị gắn vào lượt làm bài của M2, M3.
       security:
         - oidc: [runtime.sessions.write]
       parameters:
@@ -1278,7 +1280,7 @@ components:
                 khi phiên `READY`, `EXPIRING` và đã có hai lần lấy mẫu.
               type: number
             memoryBytes:
-              description: Bộ nhớ làm việc của lần lấy mẫu gần nhất; chỉ có khi phiên đang chạy.
+              description: Bộ nhớ làm việc của lần lấy mẫu gần nhất; chỉ có khi phiên `READY`, `EXPIRING` và đã lấy mẫu ít nhất một lần.
               type: integer
               format: int64
 
@@ -1298,7 +1300,7 @@ components:
           type: string
           format: date-time
         lostSince:
-          description: Thời điểm coi máy phiên mất kết nối; chỉ có khi đang mất kết nối.
+          description: Thời điểm coi máy phiên mất kết nối, bằng `lostAt` của các phiên chuyển `LOST`; chỉ có khi đang mất kết nối.
           type: string
           format: date-time
         runtime:
@@ -1313,7 +1315,7 @@ components:
           type: integer
           format: int64
         availableMemoryBytes:
-          description: Bộ nhớ dành cho phiên (CR-MOD-M1 mục 5.1); 0 khi mất kết nối.
+          description: Bộ nhớ dành cho phiên (CR-MOD-M1 mục 5.1); 0 khi mất kết nối hoặc chưa đọc được tổng bộ nhớ lần nào.
           type: integer
           format: int64
         pendingSessions:
@@ -1322,6 +1324,7 @@ components:
           description: Phiên `PROVISIONING`, `READY`, `EXPIRING`.
           type: integer
         profiles:
+          description: Một phần tử cho mỗi giá trị của `Profile`, theo thứ tự của enum.
           type: array
           items:
             $ref: '#/components/schemas/ProfileCapacity'
@@ -1350,7 +1353,8 @@ components:
         reservedSlots:
           description: >-
             ⌈bộ nhớ mà các đặt trước (mọi mức) đang giữ nhưng chưa có phiên dùng / `slotMemoryBytes`⌉. Đặt trước giữ
-            chỗ từ `startsAt` trừ thời gian giữ chỗ đã chốt (`reservation.leadMinutes`) tới `endsAt`.
+            chỗ từ `startsAt` trừ thời gian giữ chỗ đã chốt (`reservation.leadMinutes`) tới `endsAt`, hoặc tới lúc kỳ
+            thi đóng nếu sớm hơn (BR-M1.6).
           type: integer
         freeSlots:
           description: >-
