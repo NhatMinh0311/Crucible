@@ -38,8 +38,19 @@ export function ClusterPage() {
             role="tab"
             id={`tab-${k}`}
             aria-selected={tab === k}
-            aria-controls={`panel-${k}`}
+            aria-controls={tab === k ? `panel-${k}` : undefined}
+            tabIndex={tab === k ? 0 : -1}
             onClick={() => setTab(k)}
+            onKeyDown={(e) => {
+              // Mẫu tab của WAI-ARIA: mũi tên trái/phải chuyển tab, Home/End về đầu/cuối.
+              const i = TABS.indexOf(k)
+              const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key]
+              if (next === undefined) return
+              e.preventDefault()
+              const target = TABS[(next + TABS.length) % TABS.length]!
+              setTab(target)
+              document.getElementById(`tab-${target}`)?.focus()
+            }}
             className={cn(
               'label-mono -mb-px border border-transparent px-4 py-2.5',
               tab === k ? 'border-rule border-b-surface bg-surface text-primary' : 'text-muted-foreground hover:text-foreground',

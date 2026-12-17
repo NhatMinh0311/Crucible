@@ -152,7 +152,9 @@
     "end": "End",
     "submit": "Reserve",
     "shortage": "Not enough capacity: {{required}} needed, {{available}} available. Pick a suggested window:",
-    "note": "Reservation slots are counted with the mirror-network session cost, so they may differ from the capacity card."
+    "note": "Reservation slots are counted with the mirror-network session cost, so they may differ from the capacity card.",
+    "edit": "Edit",
+    "invalid": "An ID, account, image, at least 1 slot and a window of at least 15 minutes are required."
   },
   "violations": {
     "detectedAt": "Detected at",
@@ -180,7 +182,8 @@
     "cancel": "Cancel",
     "close": "Close",
     "prev": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "retry": "Retry"
   },
   "units": {
     "gib": "{{value}} GiB"

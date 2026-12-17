@@ -116,7 +116,7 @@ export function SandboxTab({ me }: { me: string }) {
                 {PRIORITIES.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
               </select></label>
             <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.ttl')}</span>
-              <input type="number" min={5} max={240} className={field} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} /></label>
+              <input type="number" min={10} max={480} className={field} value={Number.isNaN(ttl) ? '' : ttl} onChange={(e) => setTtl(e.target.valueAsNumber)} /></label>
             {priority === 'LAB_CI' && (
               <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.count')}</span>
                 <input type="number" min={1} max={MAX_BATCH} className={field} value={count}
@@ -129,7 +129,7 @@ export function SandboxTab({ me }: { me: string }) {
           </div>
           <p className="text-xs text-muted-foreground">{t('sandbox.hint', { quota: `demo:${me.slice(0, 8)}…` })}</p>
           {create.isError && <ProblemAlert problem={create.error as ApiProblem} ns="runtime" />}
-          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image}>
+          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !(ttl >= 10 && ttl <= 480)}>
             <Play className="size-4" aria-hidden />
             {t('sandbox.submit')}
           </Button>

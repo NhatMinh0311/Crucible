@@ -39,7 +39,10 @@ export function parseServerFrame(text: string): ServerFrame | null {
  */
 export type CloseAction = { kind: 'reconnect'; delayMs: number } | { kind: 'ended' } | { kind: 'replaced' } | { kind: 'failed' }
 
-export function closeAction(code: number, ticketRetried: boolean, random: () => number = Math.random): CloseAction {
+/** Số lần nối lại liên tiếp tối đa khi máy chủ dừng để cập nhật (4010) trước khi để người dùng tự bấm. */
+export const MAX_RESTART_RETRIES = 5
+
+export function closeAction(code: number, ticketRetried: boolean, random: () => number = Math.random, restarts = 0): CloseAction {
   switch (code) {
     case 1000:
     case 4004:
@@ -50,8 +53,8 @@ export function closeAction(code: number, ticketRetried: boolean, random: () => 
     case 4009:
       return { kind: 'replaced' }
     case 4010:
-      // Máy chủ dừng để cập nhật: kết nối lại sau 1–3 giây ngẫu nhiên.
-      return { kind: 'reconnect', delayMs: 1000 + Math.floor(random() * 2000) }
+      // Máy chủ dừng để cập nhật: kết nối lại sau 1–3 giây ngẫu nhiên, tối đa MAX_RESTART_RETRIES lần liên tiếp.
+      return restarts >= MAX_RESTART_RETRIES ? { kind: 'failed' } : { kind: 'reconnect', delayMs: 1000 + Math.floor(random() * 2000) }
     default:
       return { kind: 'failed' }
   }

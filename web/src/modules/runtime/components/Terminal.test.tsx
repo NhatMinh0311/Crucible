@@ -23,6 +23,8 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api/runtimeApi', () => api)
 
+const resize = { cb: undefined as undefined | (() => void) }
+
 class FakeSocket {
   static OPEN = 1
   static all: FakeSocket[] = []
@@ -40,7 +42,8 @@ class FakeSocket {
     FakeSocket.all.push(this)
   }
   send(d: unknown) { this.sent.push(d) }
-  close() {}
+  closed: number[] = []
+  close(code = 1005) { this.closed.push(code) }
   open() { this.readyState = 1; this.onopen?.() }
 }
 
@@ -52,7 +55,11 @@ beforeEach(async () => {
   FakeSocket.all = []
   xterm.onData = undefined
   vi.stubGlobal('WebSocket', FakeSocket)
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: () => void) { resize.cb = cb }
+    observe() {}
+    disconnect() {}
+  })
 })
 afterEach(() => {
   cleanup()
@@ -91,5 +98,48 @@ describe('Terminal (spec 015 FR-017, SC-002)', () => {
     act(() => FakeSocket.all[1]!.onclose?.({ code: 4009 }))
     expect(await screen.findByText(/Phiên đang được mở ở nơi khác/)).toBeTruthy()
     expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('VIEW không gửi resize khi đổi kích thước; unmount đóng kết nối', async () => {
+    const { unmount } = render(<Terminal sessionId="s1" mode="VIEW" viewerUserId="u1" />)
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+    const sock = FakeSocket.all[0]!
+    act(() => sock.open())
+    act(() => resize.cb?.())
+    expect(sock.sent).toEqual([])
+    unmount()
+    expect(sock.closed).toEqual([1000])
+  })
+
+  it('4001 lần hai thì dừng, không mở kết nối thứ ba; onclose của socket cũ bị bỏ qua', async () => {
+    render(<Terminal sessionId="s1" mode="INTERACTIVE" />)
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+    act(() => FakeSocket.all[0]!.onclose?.({ code: 4001 }))
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(2))
+    act(() => FakeSocket.all[1]!.open())
+    // Socket cũ đóng muộn (4004) không được đổi trạng thái của kết nối mới.
+    act(() => FakeSocket.all[0]!.onclose?.({ code: 4004 }))
+    expect(screen.getByText(/Đã kết nối/)).toBeTruthy()
+    expect(screen.queryByText(/Phiên đã kết thúc/)).toBeNull()
+    act(() => FakeSocket.all[1]!.onclose?.({ code: 4001 }))
+    expect(await screen.findByText(/Mất kết nối/)).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('4010 nối lại sau 1–3 giây, tối đa 5 lần liên tiếp', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<Terminal sessionId="s1" mode="INTERACTIVE" />)
+      await waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+      for (let i = 0; i < 6; i++) {
+        act(() => FakeSocket.all[i]!.onclose?.({ code: 4010 }))
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+      }
+      expect(FakeSocket.all).toHaveLength(6)
+      expect(screen.getByText(/Mất kết nối/)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

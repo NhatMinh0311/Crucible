@@ -152,7 +152,9 @@
     "end": "Kết thúc",
     "submit": "Đặt trước",
     "shortage": "Không đủ chỗ: cần {{required}}, còn {{available}}. Chọn một khung giờ gợi ý:",
-    "note": "Số chỗ đặt trước tính theo chi phí phiên có mạng mirror nên có thể khác số chỗ ở thẻ sức chứa."
+    "note": "Số chỗ đặt trước tính theo chi phí phiên có mạng mirror nên có thể khác số chỗ ở thẻ sức chứa.",
+    "edit": "Sửa",
+    "invalid": "Cần đủ mã, tài khoản, image, ít nhất 1 chỗ và khung giờ dài ít nhất 15 phút."
   },
   "violations": {
     "detectedAt": "Phát hiện lúc",
@@ -180,7 +182,8 @@
     "cancel": "Hủy",
     "close": "Đóng",
     "prev": "Trang trước",
-    "next": "Trang sau"
+    "next": "Trang sau",
+    "retry": "Thử lại"
   },
   "units": {
     "gib": "{{value}} GiB"

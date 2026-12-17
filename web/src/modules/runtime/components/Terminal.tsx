@@ -66,8 +66,9 @@ export function Terminal({ sessionId, mode, viewerUserId, onFrame, className }: 
       } catch {
         return
       }
+      // Kết nối xem chỉ nhận dữ liệu (CR-DOC-03 mục 6): không gửi resize.
       const sock = ws.current
-      if (sock?.readyState === WebSocket.OPEN) sock.send(resizeFrame(x.cols, x.rows))
+      if (mode === 'INTERACTIVE' && sock?.readyState === WebSocket.OPEN) sock.send(resizeFrame(x.cols, x.rows))
     })
     observer.observe(host.current)
     return () => {
@@ -84,6 +85,7 @@ export function Terminal({ sessionId, mode, viewerUserId, onFrame, className }: 
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let ticketRetried = false
+    let restarts = 0
 
     const connect = async () => {
       setState('connecting')
@@ -100,6 +102,7 @@ export function Terminal({ sessionId, mode, viewerUserId, onFrame, className }: 
       sock.binaryType = 'arraybuffer'
       ws.current = sock
       sock.onopen = () => {
+        restarts = 0
         setState('open')
         const x = term.current
         if (x && mode === 'INTERACTIVE') sock.send(resizeFrame(x.cols, x.rows))
@@ -115,9 +118,10 @@ export function Terminal({ sessionId, mode, viewerUserId, onFrame, className }: 
       sock.onclose = (ev: CloseEvent) => {
         if (cancelled || ws.current !== sock) return
         ws.current = null
-        const action = closeAction(ev.code, ticketRetried)
+        const action = closeAction(ev.code, ticketRetried, Math.random, restarts)
         if (action.kind === 'reconnect') {
           if (ev.code === 4001) ticketRetried = true
+          if (ev.code === 4010) restarts++
           timer = setTimeout(() => void connect(), action.delayMs)
           return
         }

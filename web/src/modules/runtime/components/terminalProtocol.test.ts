@@ -11,6 +11,9 @@ describe('giao thức terminal (CR-DOC-03 mục 6, spec 015 FR-017)', () => {
     expect(closeAction(4010, false, () => 0)).toEqual({ kind: 'reconnect', delayMs: 1000 })
     expect(closeAction(4010, false, () => 0.999)).toEqual({ kind: 'reconnect', delayMs: 2998 })
     expect(closeAction(1006, false)).toEqual({ kind: 'failed' })
+    // 4010 nối lại có trần.
+    expect(closeAction(4010, false, () => 0, 4)).toEqual({ kind: 'reconnect', delayMs: 1000 })
+    expect(closeAction(4010, false, () => 0, 5)).toEqual({ kind: 'failed' })
   })
 
   it('đọc khung văn bản của máy chủ, bỏ qua khung lạ', () => {

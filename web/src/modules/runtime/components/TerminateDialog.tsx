@@ -6,6 +6,7 @@ import { Card, CardTitle } from '@/shell/ui/card'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import { terminateSession, type AdminSession } from '../api/runtimeApi'
 import { ownerLabel, timeLeft } from './sessionText'
+import { useDialog } from './useDialog'
 
 /** Hộp xác nhận kết thúc phiên với lý do ADMIN (spec 015 FR-012); không bắt nhập ghi chú. */
 export function TerminateDialog({ session, me, onClose }: { session: AdminSession; me: string | undefined; onClose: () => void }) {
@@ -19,9 +20,11 @@ export function TerminateDialog({ session, me, onClose }: { session: AdminSessio
     },
   })
   const left = timeLeft(session.expiresAt)
+  const dialog = useDialog<HTMLDivElement>(onClose)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="terminate-title">
-      <Card className="w-full max-w-md space-y-4">
+      <div ref={dialog} tabIndex={-1} className="w-full max-w-md outline-none">
+      <Card className="space-y-4">
         <CardTitle id="terminate-title">{t('terminate.title')}</CardTitle>
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between gap-2">
@@ -48,6 +51,7 @@ export function TerminateDialog({ session, me, onClose }: { session: AdminSessio
           </Button>
         </div>
       </Card>
+      </div>
     </div>
   )
 }

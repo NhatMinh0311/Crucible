@@ -80,7 +80,7 @@ export function SessionsTab({ variant, me }: { variant: 'sessions' | 'queue'; me
           {scope === 'active' && (
             <label className="space-y-1">
               <span className="label-mono block text-muted-foreground">{t('filter.sort')}</span>
-              <select className="h-9 border border-rule bg-surface px-2" value={sort} onChange={(e) => setSort(e.target.value as 'cpu' | 'createdAt')}>
+              <select className="h-9 border border-rule bg-surface px-2" value={sort} onChange={(e) => { setSort(e.target.value as 'cpu' | 'createdAt'); setPage(0) }}>
                 <option value="cpu">{t('filter.sortCpu')}</option>
                 <option value="createdAt">{t('filter.sortCreated')}</option>
               </select>

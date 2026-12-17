@@ -23,75 +23,84 @@ export const ACTIVE_PHASES: Phase[] = ['PENDING', 'PROVISIONING', 'READY', 'EXPI
 export const PROFILES: Profile[] = ['small', 'medium']
 export const PRIORITIES: Priority[] = ['EXAM', 'PRACTICE', 'LAB_CI']
 
-/** Lỗi API ném ra nguyên dạng Problem để ProblemAlert dịch theo `code`; không có phản hồi thì ném đối tượng rỗng. */
+/** Lỗi API ném ra nguyên dạng Problem để ProblemAlert dịch theo `code`. */
 function unwrap<T>(r: { data?: T; error?: unknown }): T {
   if (r.error !== undefined || r.data === undefined) throw r.error ?? {}
   return r.data
 }
 
+/** openapi-fetch ném lại lỗi của fetch khi không có phản hồi: đổi thành đối tượng rỗng để báo lỗi mạng (errors.network). */
+async function send<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p
+  } catch {
+    throw {}
+  }
+}
+
 const idempotencyKey = () => crypto.randomUUID()
 
 export async function listSessions(query: ListSessionsQuery) {
-  return unwrap(await runtimeApi.GET('/v1/sessions', { params: { query } }))
+  return unwrap(await send(runtimeApi.GET('/v1/sessions', { params: { query } })))
 }
 
 export async function getSession(sessionId: string) {
-  return unwrap(await runtimeApi.GET('/v1/sessions/{sessionId}', { params: { path: { sessionId } } }))
+  return unwrap(await send(runtimeApi.GET('/v1/sessions/{sessionId}', { params: { path: { sessionId } } })))
 }
 
 export async function createSession(body: SessionCreate) {
-  return unwrap(await runtimeApi.POST('/v1/sessions', { params: { header: { 'Idempotency-Key': idempotencyKey() } }, body }))
+  return unwrap(await send(runtimeApi.POST('/v1/sessions', { params: { header: { 'Idempotency-Key': idempotencyKey() } }, body })))
 }
 
 export async function extendSession(sessionId: string, minutes: number) {
-  return unwrap(await runtimeApi.POST('/v1/sessions/{sessionId}/extend', { params: { path: { sessionId } }, body: { minutes } }))
+  return unwrap(await send(runtimeApi.POST('/v1/sessions/{sessionId}/extend', { params: { path: { sessionId } }, body: { minutes } })))
 }
 
 export async function terminateSession(sessionId: string) {
   return unwrap(
-    await runtimeApi.POST('/v1/sessions/{sessionId}/terminate', { params: { path: { sessionId } }, body: { reason: 'ADMIN' } }),
+    await send(runtimeApi.POST('/v1/sessions/{sessionId}/terminate', { params: { path: { sessionId } }, body: { reason: 'ADMIN' } })),
   )
 }
 
 export async function createTerminalTicket(sessionId: string) {
-  return unwrap(await runtimeApi.POST('/v1/sessions/{sessionId}/terminal-tickets', { params: { path: { sessionId } } }))
+  return unwrap(await send(runtimeApi.POST('/v1/sessions/{sessionId}/terminal-tickets', { params: { path: { sessionId } } })))
 }
 
 export async function createViewTicket(sessionId: string, viewerUserId: string) {
   return unwrap(
-    await runtimeApi.POST('/v1/sessions/{sessionId}/view-tickets', { params: { path: { sessionId } }, body: { viewerUserId } }),
+    await send(runtimeApi.POST('/v1/sessions/{sessionId}/view-tickets', { params: { path: { sessionId } }, body: { viewerUserId } })),
   )
 }
 
 export async function getRecording(sessionId: string) {
-  return unwrap(await runtimeApi.GET('/v1/sessions/{sessionId}/recording', { params: { path: { sessionId } } }))
+  return unwrap(await send(runtimeApi.GET('/v1/sessions/{sessionId}/recording', { params: { path: { sessionId } } })))
 }
 
 export async function getLabStatus() {
-  return unwrap(await runtimeApi.GET('/v1/lab'))
+  return unwrap(await send(runtimeApi.GET('/v1/lab')))
 }
 
 export async function listReservations(from: Date, to: Date) {
-  return unwrap(await runtimeApi.GET('/v1/reservations', { params: { query: { from: from.toISOString(), to: to.toISOString() } } }))
+  return unwrap(await send(runtimeApi.GET('/v1/reservations', { params: { query: { from: from.toISOString(), to: to.toISOString() } } })))
 }
 
 export async function createReservation(body: ReservationCreate) {
-  return unwrap(await runtimeApi.POST('/v1/reservations', { params: { header: { 'Idempotency-Key': idempotencyKey() } }, body }))
+  return unwrap(await send(runtimeApi.POST('/v1/reservations', { params: { header: { 'Idempotency-Key': idempotencyKey() } }, body })))
 }
 
 export async function resizeReservation(reservationId: string, body: { slots?: number; startsAt?: string; endsAt?: string }) {
-  return unwrap(await runtimeApi.PATCH('/v1/reservations/{reservationId}', { params: { path: { reservationId } }, body }))
+  return unwrap(await send(runtimeApi.PATCH('/v1/reservations/{reservationId}', { params: { path: { reservationId } }, body })))
 }
 
 export async function cancelReservation(reservationId: string) {
-  const r = await runtimeApi.DELETE('/v1/reservations/{reservationId}', { params: { path: { reservationId } } })
+  const r = await send(runtimeApi.DELETE('/v1/reservations/{reservationId}', { params: { path: { reservationId } } }))
   if (r.error !== undefined) throw r.error ?? {}
 }
 
 export async function findCapacityWindows(query: CapacityWindowsQuery) {
-  return unwrap(await runtimeApi.GET('/v1/capacity/windows', { params: { query } }))
+  return unwrap(await send(runtimeApi.GET('/v1/capacity/windows', { params: { query } })))
 }
 
 export async function listViolations(ownerUserId?: string) {
-  return unwrap(await runtimeApi.GET('/v1/resource-violations', { params: { query: ownerUserId ? { ownerUserId } : {} } }))
+  return unwrap(await send(runtimeApi.GET('/v1/resource-violations', { params: { query: ownerUserId ? { ownerUserId } : {} } })))
 }

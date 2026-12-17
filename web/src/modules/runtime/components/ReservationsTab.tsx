@@ -40,7 +40,10 @@ export function ReservationsTab({ me }: { me: string | undefined }) {
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['runtime'] })
   const cancel = useMutation({ mutationFn: (id: string) => cancelReservation(id), onSuccess: refresh })
-  const resize = useMutation({ mutationFn: (v: { id: string; slots: number }) => resizeReservation(v.id, { slots: v.slots }), onSuccess: refresh })
+  const resize = useMutation({
+    mutationFn: (v: { id: string; body: { slots?: number; startsAt?: string; endsAt?: string } }) => resizeReservation(v.id, v.body),
+    onSuccess: refresh,
+  })
   const items = q.data?.items ?? []
 
   return (
@@ -83,7 +86,7 @@ export function ReservationsTab({ me }: { me: string | undefined }) {
               </tr>
             )}
             {items.map((r) => (
-              <ReservationRow key={r.id} r={r} onResize={(slots) => resize.mutate({ id: r.id, slots })} onCancel={() => {
+              <ReservationRow key={r.id} r={r} onResize={(body) => resize.mutate({ id: r.id, body })} onCancel={() => {
                 if (window.confirm(t('reservations.confirmCancel', { ref: r.reservationRef }))) cancel.mutate(r.id)
               }} />
             ))}
@@ -95,23 +98,65 @@ export function ReservationsTab({ me }: { me: string | undefined }) {
   )
 }
 
-function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (slots: number) => void; onCancel: () => void }) {
+/** Ngày giờ hợp lệ từ ô `datetime-local`; ô rỗng hoặc nhập dở cho undefined. */
+function validDate(value: string): Date | undefined {
+  const d = fromVnInput(value)
+  return value && !Number.isNaN(d.getTime()) ? d : undefined
+}
+
+type ResizeBody = { slots?: number; startsAt?: string; endsAt?: string }
+
+/** Một đặt trước: đổi số chỗ hoặc khung giờ (giờ chỉ đổi được trước khi bắt đầu giữ chỗ, máy chủ kiểm), hủy. */
+function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (body: ResizeBody) => void; onCancel: () => void }) {
   const { t } = useTranslation('runtime')
   const fmt = useFormat()
+  const [editing, setEditing] = useState(false)
   const [slots, setSlots] = useState(r.slots)
+  const [start, setStart] = useState(() => toVnInput(new Date(r.startsAt)))
+  const [end, setEnd] = useState(() => toVnInput(new Date(r.endsAt)))
+  const s = validDate(start)
+  const e = validDate(end)
+  const body: ResizeBody = {}
+  if (slots !== r.slots) body.slots = slots
+  if (s && s.getTime() !== new Date(r.startsAt).getTime()) body.startsAt = s.toISOString()
+  if (e && e.getTime() !== new Date(r.endsAt).getTime()) body.endsAt = e.toISOString()
+  const valid = Number.isInteger(slots) && slots >= 1 && !!s && !!e && s < e
+  const field = 'h-8 border border-rule bg-surface px-1 font-mono'
   return (
     <tr className="border-t border-rule/60">
       <td className="px-3 py-2 font-mono">{r.reservationRef}</td>
       <td className="px-3 py-2 font-mono">{r.quotaAccountRef}</td>
       <td className="px-3 py-2 font-mono">{r.profile}</td>
-      <td className="px-3 py-2 font-mono">{fmt.dateTime(r.startsAt)} – {fmt.time(r.endsAt)}</td>
+      <td className="px-3 py-2 font-mono">
+        {editing ? (
+          <span className="flex gap-1">
+            <input type="datetime-local" className={field} value={start} aria-label={t('reservations.start')} onChange={(ev) => setStart(ev.target.value)} />
+            <input type="datetime-local" className={field} value={end} aria-label={t('reservations.end')} onChange={(ev) => setEnd(ev.target.value)} />
+          </span>
+        ) : (
+          <>{fmt.dateTime(r.startsAt)} – {fmt.time(r.endsAt)}</>
+        )}
+      </td>
       <td className="px-3 py-2 text-right font-mono">
         {r.slotsInUse} /{' '}
-        <input type="number" min={r.slotsInUse} className="h-8 w-16 border border-rule bg-surface px-1 text-right" value={slots}
-          aria-label={t('reservations.slots')} onChange={(e) => setSlots(Number(e.target.value))} />
+        {editing ? (
+          <input type="number" min={Math.max(1, r.slotsInUse)} className={`${field} w-16 text-right`} value={Number.isNaN(slots) ? '' : slots}
+            aria-label={t('reservations.slots')} onChange={(ev) => setSlots(ev.target.valueAsNumber)} />
+        ) : (
+          r.slots
+        )}
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right">
-        <Button size="sm" variant="outline" disabled={slots === r.slots} onClick={() => onResize(slots)}>{t('reservations.save')}</Button>
+        {editing ? (
+          <>
+            <Button size="sm" variant="outline" disabled={!valid || Object.keys(body).length === 0} onClick={() => { onResize(body); setEditing(false) }}>
+              {t('reservations.save')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>{t('common.cancel')}</Button>
+          </>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t('reservations.edit')}</Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onCancel} title={t('reservations.cancel')}>
           <Trash2 className="size-4 text-danger" aria-hidden />
           <span className="sr-only">{t('reservations.cancel')}</span>
@@ -121,36 +166,38 @@ function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (
   )
 }
 
+/** Mã đặt trước theo mẫu `Ref` của hợp đồng (`^[a-z]+:[A-Za-z0-9-]{1,64}$`). */
+export const demoReservationRef = (now: number = Date.now()) => `demo:exam-${now.toString(36)}`
+
 function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () => void }) {
   const { t } = useTranslation('runtime')
   const fmt = useFormat()
   const soon = new Date(Date.now() + 10 * 60_000)
-  const [ref, setRef] = useState(() => `demo-exam-${Date.now().toString(36)}`)
+  const [ref, setRef] = useState(() => demoReservationRef())
   const [quota, setQuota] = useState(me ? `demo:${me}` : 'demo:admin')
   const [profile, setProfile] = useState<Profile>('small')
   const [slots, setSlots] = useState(2)
   const [start, setStart] = useState(() => toVnInput(soon))
   const [end, setEnd] = useState(() => toVnInput(new Date(soon.getTime() + 3600_000)))
   const [image, setImage] = useState(DEMO_IMAGES[0] ?? '')
-  const startsAt = fromVnInput(start)
-  const endsAt = fromVnInput(end)
+  // Ô ngày giờ rỗng hoặc nhập dở: không dựng yêu cầu, không tìm khung giờ (review PR #97).
+  const startsAt = validDate(start)
+  const endsAt = validDate(end)
+  const minutes = startsAt && endsAt ? Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000) : 0
+  const valid = !!startsAt && !!endsAt && minutes >= 15 && Number.isInteger(slots) && slots >= 1 && !!ref && !!quota && !!image
   const m = useMutation({
     mutationFn: () =>
       createReservation({
         reservationRef: ref, quotaAccountRef: quota, profile, slots,
-        startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), warmImages: image ? [image] : [],
+        startsAt: startsAt!.toISOString(), endsAt: endsAt!.toISOString(), warmImages: [image],
       }),
     onSuccess: onDone,
   })
   const shortage = (m.error as Problem | null)?.capacity
   const windows = useQuery({
-    queryKey: ['runtime', 'windows', profile, slots, startsAt.toISOString(), endsAt.toISOString()],
-    enabled: !!shortage,
-    queryFn: () =>
-      findCapacityWindows({
-        profile, slots, durationMinutes: Math.max(1, Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000)),
-        from: startsAt.toISOString(),
-      }),
+    queryKey: ['runtime', 'windows', profile, slots, startsAt?.toISOString(), minutes],
+    enabled: !!shortage && valid,
+    queryFn: () => findCapacityWindows({ profile, slots, durationMinutes: minutes, from: startsAt!.toISOString() }),
   })
   const field = 'h-9 border border-rule bg-surface px-2 font-mono'
   return (
@@ -167,7 +214,7 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
             {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}
           </select></label>
         <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('reservations.slots')}</span>
-          <input type="number" min={1} className={`${field} w-full`} value={slots} onChange={(e) => setSlots(Number(e.target.value))} /></label>
+          <input type="number" min={1} className={`${field} w-full`} value={Number.isNaN(slots) ? '' : slots} onChange={(e) => setSlots(e.target.valueAsNumber)} /></label>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('reservations.start')}</span>
             <input type="datetime-local" className={`${field} w-full`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
@@ -193,7 +240,8 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
         </div>
       )}
       <div className="flex justify-end">
-        <Button onClick={() => m.mutate()} disabled={m.isPending || !ref || !quota || slots < 1}>{t('reservations.submit')}</Button>
+        {!valid && <span className="mr-3 self-center text-xs text-muted-foreground">{t('reservations.invalid')}</span>}
+        <Button onClick={() => m.mutate()} disabled={m.isPending || !valid}>{t('reservations.submit')}</Button>
       </div>
     </Card>
   )
