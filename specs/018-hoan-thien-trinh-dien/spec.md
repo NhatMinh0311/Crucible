@@ -31,15 +31,15 @@ trình diễn và kiểm chứng**: học viên, giảng viên dùng cùng chứ
 
 | Mã | Yêu cầu |
 |---|---|
-| FR-001 | `execInSession` nhận thêm vai trò `ADMIN` khi người gọi là chủ phiên (phiên thử của chính mình); phiên của người khác trả 404 như phiên không tồn tại. Quy tắc chạy lệnh giữ nguyên (BR-M1.16, BR-M1.30, CR-DOC-03 mục 7) |
-| FR-002 | `GET /v1/sessions/{sessionId}/events` (`listSessionEvents`), chỉ `ADMIN`: các sự kiện M1 đã ghi cho phiên (mã, loại, thời điểm ghi, thời điểm gửi đi, dữ liệu), cũ nhất trước; kèm dòng sổ giờ máy của phiên nếu đã ghi (tài khoản hạn mức, tuần, số phút). Sự kiện được giữ 7 ngày sau khi gửi (dọn định kỳ của outbox) |
+| FR-001 | `execInSession` nhận thêm vai trò `ADMIN` với phiên thử của chính mình (chủ phiên và nhãn `sandbox: admin`); phiên khác, kể cả phiên thật mà quản trị viên là chủ, trả 404 như phiên không tồn tại. Quy tắc chạy lệnh giữ nguyên (BR-M1.16, BR-M1.30, CR-DOC-03 mục 7) |
+| FR-002 | `GET /v1/sessions/{sessionId}/events` (`listSessionEvents`), chỉ `ADMIN`: các sự kiện M1 đã ghi cho phiên (mã, số thứ tự, loại, thời điểm ghi, thời điểm gửi đi, dữ liệu) theo thứ tự ghi; kèm dòng sổ giờ máy khi phiên đã kết thúc (tài khoản hạn mức, đầu tuần, số phút). Dữ liệu gồm dòng lệnh đã nhập và địa chỉ IP; mỗi lần đọc được ghi nhật ký kèm `sub`. Sự kiện được giữ 7 ngày sau khi gửi: phiên không tồn tại trả 404, sự kiện đã bị dọn trả danh sách rỗng |
 
 ### 3.2. Giao diện
 
 | Mã | Yêu cầu |
 |---|---|
 | FR-010 | Phòng thử, phần "Nâng cao" (thu gọn mặc định): mạng `none`/`mirror`; `NET_ADMIN`; `cpuIntensive`; danh sách tệp (đường dẫn, nội dung, quyền, tối đa 20); script `setup` (tối đa 65536 ký tự). Máy chủ từ chối capability hoặc image không được phép (`ENVIRONMENT_NOT_ALLOWED`) thì hiện lỗi |
-| FR-011 | Phòng thử, khi phiên `READY`/`EXPIRING`: khung "Lệnh kiểm tra" chọn `CHECK`/`RESTORE`, thời hạn 1–60 giây, script (tối đa 16384 ký tự); kết quả gồm mã thoát, hết thời hạn, lệnh không hợp lệ, thời gian chạy, stdout, stderr (hiển thị dạng văn bản) |
+| FR-011 | Phòng thử, khi phiên `READY`/`EXPIRING`: khung "Lệnh kiểm tra" chọn `CHECK`/`RESTORE`, thời hạn 1–15 giây với `CHECK`, 1–60 giây với `RESTORE`, script (tối đa 16384 ký tự); kết quả gồm mã thoát, hết thời hạn, lệnh không hợp lệ, thời gian chạy, stdout, stderr (hiển thị dạng văn bản) |
 | FR-012 | Form tạo đặt trước: khi mức, giờ bắt đầu, giờ kết thúc hợp lệ thì hiện sức chứa của khung (`getCapacity`: tổng, đã đặt trước, còn đặt được) trước khi bấm tạo; số chỗ yêu cầu vượt phần còn lại thì cảnh báo |
 | FR-013 | Nhật ký sự kiện: mở từ tab Phiên (phiên bất kỳ) và Phòng thử (phiên đang chọn); bảng loại sự kiện, thời điểm, đã gửi hay chưa, dữ liệu (JSON thu gọn, mở rộng được); dòng sổ giờ máy ở đầu |
 | FR-014 | Văn bản hai ngôn ngữ; giờ Việt Nam |
@@ -48,7 +48,7 @@ trình diễn và kiểm chứng**: học viên, giảng viên dùng cùng chứ
 
 | Mã | Tiêu chí |
 |---|---|
-| SC-001 | Kiểm thử API: `ADMIN` chạy lệnh trên phiên của mình được, phiên người khác 404, người không phải `ADMIN` không có scope 403; `listSessionEvents` trả đúng sự kiện theo thứ tự, sổ giờ máy sau khi phiên kết thúc, 403 với người không phải `ADMIN` |
+| SC-001 | Kiểm thử API: `ADMIN` chạy lệnh trên phiên thử của mình được, phiên khác (kể cả phiên thật của chính mình) 404, người không phải `ADMIN` không có scope 403; `listSessionEvents` trả đúng sự kiện theo thứ tự, sổ giờ máy sau khi phiên kết thúc, 403 với người không phải `ADMIN` |
 | SC-002 | Vitest: phần nâng cao gửi đúng `environment`; khung lệnh kiểm tra gửi đúng thân và hiển thị kết quả; xem trước sức chứa; nhật ký sự kiện |
 | SC-003 | Trên môi trường chuẩn: phiên `mirror` cài gói qua máy chủ gói; `NET_ADMIN` thêm luật tường lửa; `setup` lỗi làm phiên `FAILED`; lệnh `CHECK` trả mã thoát; nhật ký có `ready`, `terminal.connected`, `terminated` |
 

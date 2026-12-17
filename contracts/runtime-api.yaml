@@ -266,8 +266,8 @@ paths:
       operationId: execInSession
       summary: Chạy lệnh kiểm tra hoặc script khôi phục trong phiên
       description: |
-        Tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2), hoặc vai trò `ADMIN` khi là chủ phiên (phiên thử trên
-        SCR-40, spec 018); phiên của người khác trả 404 với `ADMIN`. Với `purpose = CHECK`, script chạy bằng
+        Tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2), hoặc vai trò `ADMIN` với phiên thử của chính mình (chủ
+        phiên và nhãn `sandbox: admin`, spec 015, 018); phiên khác trả 404 với `ADMIN`. Với `purpose = CHECK`, script chạy bằng
         `/.crucible-bin/sh`, `PATH=/.crucible-bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
         Script gọi công cụ bằng tên qua `PATH`; đường dẫn cũ `/opt/crucible/bin` không còn tồn tại.
 
@@ -459,7 +459,10 @@ paths:
       summary: Nhật ký sự kiện và sổ giờ máy của phiên
       description: |
         Chỉ vai trò `ADMIN` (SCR-40, spec 018; phục vụ trình diễn và kiểm chứng). Các sự kiện `runtime.*` M1 đã ghi cho
-        phiên, cũ nhất trước, kèm dòng sổ giờ máy nếu phiên đã kết thúc. Sự kiện được giữ 7 ngày sau khi gửi đi.
+        phiên theo thứ tự ghi (`sequence`), kèm dòng sổ giờ máy khi phiên đã kết thúc. Dữ liệu gồm cả dòng lệnh đã nhập
+        (`runtime.terminal.input-line`) và địa chỉ IP (`runtime.terminal.connected`); mỗi lần đọc được ghi vào nhật ký của
+        `runtime-api` kèm `sub`. Sự kiện được giữ 7 ngày sau khi gửi đi: phiên không tồn tại trả 404, phiên còn nhưng sự kiện
+        đã bị dọn trả `items` rỗng.
       responses:
         '200':
           description: Nhật ký
@@ -1323,15 +1326,20 @@ components:
     SessionEvent:
       description: Một sự kiện M1 đã ghi vào outbox cho phiên.
       type: object
-      required: [id, type, createdAt, data]
+      required: [id, sequence, type, createdAt, data]
       properties:
         id:
           type: string
           format: uuid
+        sequence:
+          description: Số thứ tự của sự kiện trong subject (thuộc tính `sequence` của CloudEvent); tăng dần theo thứ tự ghi.
+          type: integer
+          format: int64
         type:
           description: Loại sự kiện, ví dụ `runtime.session.ready`.
           type: string
         createdAt:
+          description: Lúc ghi vào outbox (thời điểm bắt đầu transaction ghi; không dùng để sắp thứ tự).
           type: string
           format: date-time
         sentAt:
@@ -1346,15 +1354,17 @@ components:
     SessionUsage:
       description: Dòng sổ giờ máy của phiên (BR-M1.3), ghi một lần khi phiên kết thúc.
       type: object
-      required: [quotaAccountRef, weekStart, minutes]
+      required: [quotaAccountRef, weekStartsAt, minutes]
       properties:
         quotaAccountRef:
           $ref: '#/components/schemas/Ref'
-        weekStart:
+        weekStartsAt:
+          description: Đầu tuần tính giờ máy (00:00 thứ Hai giờ Việt Nam, BR-M1.3), như `QuotaAccount.weekStartsAt`.
           type: string
-          format: date
+          format: date-time
         minutes:
           type: integer
+          minimum: 0
 
     LabStatus:
       type: object

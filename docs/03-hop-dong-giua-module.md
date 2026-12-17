@@ -82,7 +82,8 @@ thúc `ADMIN` chỉ dành cho vai trò `ADMIN`; tài khoản dịch vụ kết t
 (`runtime-api` 1.2.3). Để quản trị và trình diễn M1 trên SCR-40 (`runtime-api` 1.5.0, spec 015), vai trò `ADMIN` còn
 được liệt kê phiên, đặt trước, đọc trạng thái máy phiên, tạo phiên cho chính mình, xin vé xem trực tiếp với tư cách
 người xem là chính mình và đọc bản ghi phiên; vé terminal tương tác vẫn chỉ cấp cho chủ phiên. Phục vụ trình diễn (spec 018, `runtime-api` 1.6.0),
-`ADMIN` còn được chạy lệnh kiểm tra trên phiên của chính mình và đọc nhật ký sự kiện của phiên.
+`ADMIN` còn được chạy lệnh exec (`CHECK`, `RESTORE`) trên phiên thử của chính mình và đọc nhật ký sự kiện của
+phiên.
 
 ### 3.3. Lặp lại an toàn
 
@@ -375,4 +376,4 @@ phiên với lượt làm bài mà M1 không cần biết khái niệm này.
 | 1.10 | 17/12/2026 | Mục 3.6: khóa tham số không có trả 404, `updatedAt` chỉ có khi đã sửa, giá trị không nguyên trả 422, sửa trùng giá trị không ghi lịch sử, sửa đồng thời thì lần sau ghi đè (`runtime-api` 1.4.0, `content-api` 1.1.0) |
 | 1.11 | 17/12/2026 | Mục 6: khung `warning-cleared` gỡ cảnh báo `IDLE`, `CPU_ABUSE` (spec 013, trưởng nhóm chốt 17/12/2026) |
 | 1.12 | 17/12/2026 | Mục 3.2: quyền của vai trò `ADMIN` trên SCR-40 (`runtime-api` 1.5.0: `listSessions`, `listReservations`, `getLabStatus`; `createSession`, `createViewTicket`, `getRecording` nhận `ADMIN`) (spec 015) |
-| 1.13 | 17/12/2026 | Mục 3.2: `ADMIN` chạy lệnh kiểm tra trên phiên của mình, đọc nhật ký sự kiện của phiên (`runtime-api` 1.6.0: `execInSession`, `listSessionEvents`) (spec 018) |
+| 1.13 | 17/12/2026 | Mục 3.2: `ADMIN` chạy lệnh exec (`CHECK`, `RESTORE`) trên phiên thử của mình, đọc nhật ký sự kiện của phiên (`runtime-api` 1.6.0: `execInSession`, `listSessionEvents`) (spec 018) |
