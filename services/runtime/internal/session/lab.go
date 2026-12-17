@@ -40,6 +40,7 @@ func (s *Service) labFailed(ctx context.Context) {
 	if ok == 0 || s.now().Sub(time.Unix(0, ok)) <= s.labLostAfter() {
 		return
 	}
+	s.labLostAt.Store(s.now().UnixNano())
 	s.labLost.Store(true)
 	s.lostPending.Store(true)
 	s.log.Error("máy phiên mất kết nối", "since", time.Unix(0, ok).UTC())

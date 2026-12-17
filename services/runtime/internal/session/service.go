@@ -87,6 +87,8 @@ type Options struct {
 	// LabLostAfter: Docker Engine của máy phiên không phản hồi liên tục quá thời gian này thì coi là mất kết nối
 	// (BR-M1.11); mặc định 45 giây.
 	LabLostAfter time.Duration
+	// SessionRuntime: runtime cách ly của container phiên, báo trong getLabStatus.
+	SessionRuntime string
 	// Settings là nguồn tham số nghiệp vụ; mặc định settings.Defaults.
 	Settings settings.Source
 	// Now thay đồng hồ trong kiểm thử; mặc định time.Now theo UTC.
@@ -116,9 +118,11 @@ type Service struct {
 	// lostPending: còn phiên LOST chờ dọn (đặt lúc mất kết nối và lúc khởi động), tách khỏi labLost để môi trường xóa lỗi
 	// không khóa hàng đợi.
 	lostPending atomic.Bool
-	ready       chan struct{}
-	readyOne    sync.Once
-	sampling    atomic.Bool
+	// labLostAt: thời điểm coi máy phiên mất kết nối (UnixNano), cho getLabStatus.
+	labLostAt atomic.Int64
+	ready     chan struct{}
+	readyOne  sync.Once
+	sampling  atomic.Bool
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc
@@ -127,7 +131,11 @@ type Service struct {
 	// cpu: chuỗi mẫu CPU và trạng thái cảnh báo của từng phiên (spec 013), giữ dưới sampleMu.
 	sampleMu sync.Mutex
 	cpu      map[uuid.UUID]*cpuState
-	wg       sync.WaitGroup
+	// live: mẫu tài nguyên gần nhất của từng phiên đang chạy cho listSessions (spec 015), giữ dưới liveMu để đọc không
+	// phải chờ một lượt lấy mẫu.
+	liveMu sync.Mutex
+	live   map[uuid.UUID]liveStat
+	wg     sync.WaitGroup
 }
 
 // New tạo Service.
@@ -151,7 +159,7 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 		store: st, drv: drv, log: log, opts: opts, events: events.Writer{Source: opts.EventsSource},
 		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1), ready: make(chan struct{}),
 		provisions: map[uuid.UUID]context.CancelFunc{}, busy: map[uuid.UUID]bool{}, activity: map[uuid.UUID]time.Time{},
-		cpu: map[uuid.UUID]*cpuState{},
+		cpu: map[uuid.UUID]*cpuState{}, live: map[uuid.UUID]liveStat{},
 	}
 }
 

@@ -462,3 +462,20 @@ func (s *Service) Handlers() map[string]events.Handler {
 		},
 	}
 }
+
+// List trả đặt trước chưa hủy có khung giờ giao với [from, to), kèm số chỗ đang dùng (spec 015 FR-002).
+func (s *Service) List(ctx context.Context, from, to time.Time) ([]api.Reservation, error) {
+	rows, err := store.ListReservationsBetween(ctx, s.Store.Pool, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Reservation, 0, len(rows))
+	for _, r := range rows {
+		inUse, err := store.SlotsInUse(ctx, s.Store.Pool, r.Ref)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, toAPI(r, inUse))
+	}
+	return out, nil
+}

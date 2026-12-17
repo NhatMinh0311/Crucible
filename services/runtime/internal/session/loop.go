@@ -313,6 +313,7 @@ func (s *Service) SampleResources(ctx context.Context) {
 			continue
 		}
 		s.observeCPU(ctx, sess, st.CPUNanos)
+		s.recordLive(sess, st.MemoryBytes, st.CPUNanos)
 		if sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
 			continue
 		}
@@ -328,6 +329,7 @@ func (s *Service) SampleResources(ctx context.Context) {
 			s.log.Warn("ghi bộ nhớ cao nhất", "session", sess.ID, "err", err)
 		}
 	}
+	s.dropLive(seen)
 	for id := range s.cpu {
 		if !seen[id] {
 			delete(s.cpu, id)
