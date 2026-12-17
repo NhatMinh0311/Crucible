@@ -30,10 +30,12 @@ type Config struct {
 	SessionRuntime      string
 	SandboxOverhead     int64
 	LabReservedMemory   int64
-	MirrorContainer     string
-	MirrorNetwork       string
-	AllowedOrigins      []string
-	ImagePrefixes       []string
+	// LabLostAfter: thời gian Docker Engine của máy phiên không phản hồi trước khi coi là mất kết nối (BR-M1.11).
+	LabLostAfter    time.Duration
+	MirrorContainer string
+	MirrorNetwork   string
+	AllowedOrigins  []string
+	ImagePrefixes   []string
 	// Ghi phiên (spec 009): S3Endpoint rỗng thì tắt (máy phát triển không chạy SeaweedFS).
 	S3Endpoint      string
 	S3Bucket        string
@@ -87,6 +89,9 @@ func Load() (Config, error) {
 	}
 	if c.SandboxOverhead, err = ParseBytes(env("SANDBOX_OVERHEAD_MEMORY", "0")); err != nil {
 		return c, fmt.Errorf("SANDBOX_OVERHEAD_MEMORY: %w", err)
+	}
+	if c.LabLostAfter, err = time.ParseDuration(env("LAB_LOST_AFTER", "45s")); err != nil || c.LabLostAfter <= 0 || c.LabLostAfter > 50*time.Second {
+		return c, fmt.Errorf("LAB_LOST_AFTER phải trong (0, 50s] để cùng chu kỳ theo dõi 10 giây không vượt 60 giây (AC-R4.1)")
 	}
 	if c.LabReservedMemory, err = ParseBytes(env("LAB_RESERVED_MEMORY", "2GiB")); err != nil {
 		return c, fmt.Errorf("LAB_RESERVED_MEMORY: %w", err)

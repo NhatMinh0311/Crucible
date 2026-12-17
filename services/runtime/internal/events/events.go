@@ -20,6 +20,7 @@ const (
 	SessionExpiring      = "runtime.session.expiring"
 	SessionTerminated    = "runtime.session.terminated"
 	SessionFailed        = "runtime.session.failed"
+	SessionLost          = "runtime.session.lost"
 	TerminalConnected    = "runtime.terminal.connected"
 	TerminalInputLine    = "runtime.terminal.input-line"
 	SessionResourceAlert = "runtime.session.resource-alert"

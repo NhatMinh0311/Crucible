@@ -92,7 +92,7 @@ func run(log *slog.Logger) error {
 		SetupTimeout: cfg.SetupTimeout, ProvisionTimeout: cfg.ProvisionTimeout,
 		AllowedCapabilities: cfg.AllowedCapabilities, ImagePrefixes: cfg.ImagePrefixes, EventsSource: cfg.EventsSource,
 		Costs:             capacity.Costs{Overhead: cfg.SandboxOverhead, Mirror: cfg.MirrorContainer != ""},
-		LabReservedMemory: cfg.LabReservedMemory, Settings: params,
+		LabReservedMemory: cfg.LabReservedMemory, LabLostAfter: cfg.LabLostAfter, Settings: params,
 	})
 	// Ghi phiên (spec 009): bật khi có S3_ENDPOINT.
 	var recorder *recording.Recorder

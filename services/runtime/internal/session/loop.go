@@ -34,6 +34,8 @@ func (s *Service) Run(ctx context.Context) error {
 	defer sample.Stop()
 	cleanup := time.NewTicker(time.Hour)
 	defer cleanup.Stop()
+	orphans := time.NewTicker(time.Minute)
+	defer orphans.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -68,6 +70,15 @@ func (s *Service) Run(ctx context.Context) error {
 				s.wg.Go(func() {
 					defer s.sampling.Store(false)
 					s.SampleResources(ctx)
+				})
+			}
+		case <-orphans.C:
+			// Đối soát định kỳ (BR-M1.12) gọi Docker Engine của máy phiên: chạy ngoài vòng Run, bỏ lượt khi lượt trước
+			// chưa xong hoặc máy phiên đang mất kết nối.
+			if !s.labLost.Load() && s.reconciling.CompareAndSwap(false, true) {
+				s.wg.Go(func() {
+					defer s.reconciling.Store(false)
+					s.ReconcileOrphans(ctx)
 				})
 			}
 		case <-cleanup.C:

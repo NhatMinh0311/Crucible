@@ -38,6 +38,11 @@ func querySessions(ctx context.Context, q Querier, query string, args ...any) ([
 	return out, rows.Err()
 }
 
+// ListLost trả các phiên LOST chờ dọn khi máy phiên kết nối lại (BR-M1.11).
+func ListLost(ctx context.Context, q Querier) ([]*Session, error) {
+	return listSessions(ctx, q, `phase = 'LOST'`)
+}
+
 // ListPending trả các phiên đang chờ cấp.
 func ListPending(ctx context.Context, q Querier) ([]*Session, error) {
 	return listSessions(ctx, q, `phase = 'PENDING'`)

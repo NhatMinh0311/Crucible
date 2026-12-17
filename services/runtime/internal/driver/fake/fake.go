@@ -5,6 +5,7 @@ package fake
 import (
 	"context"
 	"errors"
+	"github.com/google/uuid"
 	"sync"
 	"time"
 
@@ -153,6 +154,14 @@ func (d *Driver) List(context.Context) ([]driver.Instance, error) {
 		out = append(out, driver.Instance{SessionID: s.SessionID, Handle: h, Running: !stopped, OOMKilled: oom})
 	}
 	return out, nil
+}
+
+// Inject tạo ngay một môi trường mang mã phiên (không chờ độ trễ dựng), giả lập tài nguyên có sẵn trên máy phiên: mạng,
+// bộ chuyển tiếp của phiên đang dựng, hoặc môi trường mồ côi.
+func (d *Driver) Inject(sessionID uuid.UUID, handle string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.envs[handle] = driver.Spec{SessionID: sessionID}
 }
 
 // MarkStopped đánh dấu môi trường đã dừng (không gửi sự kiện), như container chết khi runtime-api không chạy.
