@@ -40,10 +40,12 @@ func (s *Service) labFailed(ctx context.Context) {
 	if ok == 0 || s.now().Sub(time.Unix(0, ok)) <= s.labLostAfter() {
 		return
 	}
+	lostAt := s.now() // lostSince của getLabStatus bằng lostAt của các phiên chuyển LOST
+	s.labLostAt.Store(lostAt.UnixNano())
 	s.labLost.Store(true)
 	s.lostPending.Store(true)
 	s.log.Error("máy phiên mất kết nối", "since", time.Unix(0, ok).UTC())
-	s.markLost(ctx, s.now())
+	s.markLost(ctx, lostAt)
 }
 
 // labResponded ghi lần đọc thành công; đang mất kết nối thì dọn phiên LOST ở nền.

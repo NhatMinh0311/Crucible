@@ -43,6 +43,12 @@ func principal(ctx context.Context) (auth.Principal, error) {
 	return p, nil
 }
 
+// isSelf: người gọi là người dùng id (không mạo danh người khác khi dùng quyền ADMIN).
+func isSelf(p auth.Principal, id uuid.UUID) bool {
+	uid, ok := p.UserID()
+	return ok && uid == id
+}
+
 func isOwner(p auth.Principal, sess *store.Session) bool {
 	id, ok := p.UserID()
 	return ok && id == sess.OwnerUserID
@@ -80,13 +86,22 @@ func requireScope(ctx context.Context, scope string) (auth.Principal, error) {
 	return p, nil
 }
 
-// CreateSession tạo phiên (scope runtime.sessions.write).
+// CreateSession tạo phiên: scope runtime.sessions.write, hoặc vai trò ADMIN tạo phiên thử cho chính mình (spec 015 FR-004).
 func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
-	p, err := requireScope(ctx, auth.ScopeSessionsWrite)
+	p, err := principal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, *req.Body)
+	body := *req.Body
+	if !p.HasScope(auth.ScopeSessionsWrite) {
+		if !p.HasRole(auth.RoleAdmin) || !isSelf(p, body.OwnerUserId) {
+			return nil, problem.ErrForbidden
+		}
+		// Phiên thử của ADMIN: nhãn cố định, không ghi dòng lệnh, để sự kiện không bị gắn vào lượt làm bài (spec 015 mục 5).
+		labels, off := map[string]string{"sandbox": "admin"}, false
+		body.Labels, body.RecordInput = &labels, &off
+	}
+	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -175,10 +190,14 @@ func (s *Server) CreateTerminalTicket(ctx context.Context, req api.CreateTermina
 		Url: s.TerminalURL + "?ticket=" + token}, nil
 }
 
-// CreateViewTicket cấp vé xem cho giảng viên qua M3 (scope runtime.view).
+// CreateViewTicket cấp vé xem cho giảng viên qua M3 (scope runtime.view), hoặc cho chính quản trị viên (spec 015 FR-005).
 func (s *Server) CreateViewTicket(ctx context.Context, req api.CreateViewTicketRequestObject) (api.CreateViewTicketResponseObject, error) {
-	if _, err := requireScope(ctx, auth.ScopeView); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !p.HasScope(auth.ScopeView) && !(p.HasRole(auth.RoleAdmin) && isSelf(p, req.Body.ViewerUserId)) {
+		return nil, problem.ErrForbidden
 	}
 	token, expires, err := s.Sessions.IssueTicket(ctx, req.SessionId, string(api.VIEW), req.Body.ViewerUserId)
 	if err != nil {
