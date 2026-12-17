@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-01 |
-| Phiên bản | 1.4 |
+| Phiên bản | 1.5 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, CR-DOC-03 Hợp đồng giữa các module, CR-DOC-04 Vận hành, CR-DOC-05 Cách ly và bảo mật |
 
@@ -285,6 +285,7 @@ tại mục 5.6 là giá trị mặc định của tham số đó; kiểm thử 
 - AC-R2.6: Tổng giờ máy mỗi tuần chia cho các lớp không vượt trần của giảng viên (422 `QUOTA_CEILING_EXCEEDED`); tổng phiên đang chạy của các lớp không vượt số phiên đồng thời của trần (402 `QUOTA_EXHAUSTED`).
 - AC-R2.7: Đặt trước làm tổng chỗ × giờ trong tháng của giảng viên vượt ngân sách bị từ chối (402 `RESERVATION_BUDGET_EXHAUSTED`); hủy đặt trước trước giờ bắt đầu hoàn lại ngân sách.
 - AC-R2.8: Chỉ quản trị đặt được trần hạn mức của giảng viên; dịch vụ M3 chỉ ghi được hạn mức của lớp.
+- AC-R2.9: Phiên `PRACTICE` chỉ được cấp, gia hạn khi tổng số phút đã ghi sổ trong tuần và thời hạn cộng gia hạn của các phiên `PRACTICE` chưa kết thúc của tài khoản hạn mức không vượt trần tuần của tài khoản (phiên `EXAM` không bị chặn, AC-R2.4); thời hạn phiên mới và số phút gia hạn được cắt về phần còn lại, phần còn lại dưới 10 phút (tạo phiên) hoặc 5 phút (gia hạn) thì bị từ chối (402 `QUOTA_EXHAUSTED`).
 
 **US-R3 (R08–R10)** — Là học viên, tôi muốn thao tác terminal ổn định; là giảng viên, tôi muốn xem được học viên đang làm gì trong kỳ thi.
 - AC-R3.1: Vé terminal chỉ cấp cho chủ phiên, dùng một lần, hết hạn sau 30 giây nếu không được dùng.
@@ -417,3 +418,4 @@ CR-DOC-04 (máy ảo nền tảng `cr-server`, máy ảo chạy phiên `cr-lab`)
 | 1.2 | 16/12/2026 | Mục 5.6: tham số thời hạn giữ bản ghi phiên `recording.examRetentionDays`, `recording.retentionDays` (spec 009) |
 | 1.3 | 17/12/2026 | Mục 5.6 bảng "Có hiệu lực": `reservation.leadMinutes` chốt vào đặt trước khi tạo, `queue.timeoutMinutes` áp dụng cả phiên đang chờ (trưởng nhóm chốt, spec 012) |
 | 1.4 | 17/12/2026 | AC-L2.14 bù thời gian dựng phiên thi ở lần vào thi đầu; AC-L2.4 bù gián đoạn tính từ `lostAt` tới `readyAt` của phiên mới (BR-M3.10 hiện tính tới `content.attempt.resumed`, sửa theo #111) và trần bù giờ tính chung; mục 6 (ngoài phạm vi): `setup` chạy ở mỗi phiên, bước chuẩn bị chạy một lần là hướng phát triển (trưởng nhóm chốt) |
+| 1.5 | 17/12/2026 | AC-R2.9: phiên luyện tập chưa kết thúc giữ chỗ trong trần giờ máy, thời hạn và gia hạn bị cắt về phần còn lại (trưởng nhóm chốt, #113) |
