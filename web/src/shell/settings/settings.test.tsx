@@ -44,6 +44,10 @@ describe('SCR-42 tham số hệ thống (spec 016 SC-001)', () => {
     const ratio = setting('cpuAbuse.ratio', { minimum: 0.5, maximum: 1, unit: 'RATIO' })
     expect(validateValue(ratio, '0,95')).toBeNull()
     expect(pendingChanges([minutes], { 'queue.timeoutMinutes': '10' })).toEqual([])
+    // Không nhận dấu phân cách nghìn, hệ 16, số mũ.
+    const big = setting('quota.defaultWeeklyMinutes', { minimum: 0, maximum: 100000 })
+    for (const v of ['6.000', '6,000', '0x10', '1e1']) expect(validateValue(big, v), v).toBe('integer')
+    expect(validateValue(ratio, '1e-1')).toBe('required')
   })
 
   it('FR-006 AC-P1.1 hộp xác nhận liệt kê cũ, mới; lưu gọi API của module sở hữu', async () => {
@@ -101,5 +105,45 @@ describe('SCR-42 tham số hệ thống (spec 016 SC-001)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi (1)' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(api.updateSetting).toHaveBeenCalledWith('content', 'answer.defaultMaxTries', 5))
+  })
+
+  it('FR-006 mất kết nối giữa chừng: dừng gửi, giữ thay đổi chưa gửi; lưu theo thứ tự tab', async () => {
+    api.listSettings.mockImplementation(async (m: string) => {
+      if (m === 'runtime')
+        return [setting('cpuAbuse.windowMinutes'), setting('queue.timeoutMinutes'), setting('reservation.leadMinutes', { value: 15, defaultValue: 15, minimum: 5, maximum: 60 })]
+      throw { status: 501 }
+    })
+    // queue lưu được; reservation mất kết nối; cpuAbuse không được gửi.
+    api.updateSetting.mockResolvedValueOnce({} as never).mockRejectedValueOnce({})
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Thời gian chờ cấp tối đa của phiên'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText('Thời gian giữ chỗ trước giờ thi'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Dùng CPU bất thường' }))
+    fireEvent.change(await screen.findByLabelText('Cửa sổ tính trung bình để phát hiện'), { target: { value: '40' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi (3)' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(api.updateSetting).toHaveBeenCalledTimes(2))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(api.updateSetting.mock.calls.map((c) => (c as unknown[])[1])).toEqual(['queue.timeoutMinutes', 'reservation.leadMinutes'])
+    // Tham số mất kết nối còn bản nháp và báo lỗi mạng; tham số đã lưu không còn nháp.
+    await waitFor(() => expect((screen.getByLabelText('Cửa sổ tính trung bình để phát hiện') as HTMLInputElement).value).toBe('40'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Phiên và đặt trước' }))
+    expect((screen.getByLabelText('Thời gian giữ chỗ trước giờ thi') as HTMLInputElement).value).toBe('30')
+    expect(screen.getByText(/Không kết nối được/)).toBeTruthy()
+    expect((screen.getByLabelText('Thời gian chờ cấp tối đa của phiên') as HTMLInputElement).value).toBe('10')
+    expect(screen.getByRole('button', { name: 'Lưu thay đổi (2)' })).toBeTruthy()
+  })
+
+  it('FR-006 lỗi 422 của một tham số báo tại dòng, tham số khác vẫn lưu', async () => {
+    api.updateSetting.mockRejectedValueOnce({ status: 422, code: 'SETTING_OUT_OF_RANGE' }).mockResolvedValueOnce({} as never)
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Thời gian chờ cấp tối đa của phiên'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText('Tỉ lệ sức chứa tối đa dành cho đặt trước'), { target: { value: '0,9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi (2)' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(api.updateSetting).toHaveBeenCalledTimes(2))
+    expect(api.updateSetting).toHaveBeenLastCalledWith('runtime', 'reservation.maxCapacityRatio', 0.9)
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(within(screen.getByTestId('setting-queue.timeoutMinutes')).getByRole('alert')).toBeTruthy()
   })
 })

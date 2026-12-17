@@ -18,21 +18,32 @@ export const inGroup = (g: Group, s: Setting) => g.prefixes.some((p) => s.key.st
 /** Lỗi của giá trị đang nhập (spec 016 FR-004, AC-P1.2): rỗng, không phải số, không nguyên, ngoài khoảng. */
 export type ValueError = 'required' | 'integer' | 'range'
 
+// Chỉ chữ số, một dấu thập phân (chấm hoặc phẩy). Không nhận dấu phân cách nghìn ("6.000"), 0x10, 1e1 (review PR #98).
+const DECIMAL = /^\d+(?:[.,]\d+)?$/
+
 export function validateValue(s: Setting, input: string): ValueError | null {
-  const text = input.trim().replace(',', '.')
+  const text = input.trim()
   if (text === '') return 'required'
-  const v = Number(text)
-  if (!Number.isFinite(v)) return 'required'
-  if (s.unit !== 'RATIO' && !Number.isInteger(v)) return 'integer'
+  if (s.unit !== 'RATIO') {
+    if (!/^\d+$/.test(text)) return 'integer'
+  } else if (!DECIMAL.test(text)) return 'required'
+  const v = parseValue(text)
   if (v < s.minimum || v > s.maximum) return 'range'
   return null
 }
 
 export const parseValue = (input: string) => Number(input.trim().replace(',', '.'))
 
+/** Đơn vị hiển thị: theo khóa khi đơn vị chung không đủ nghĩa (COUNT của số phiên). */
+export const unitKey = (s: Setting) => (s.key === 'quota.defaultMaxConcurrentSessions' ? 'SESSIONS' : s.unit)
+
+/** Thứ tự lưu theo thứ tự tab rồi thứ tự trong nhóm (spec 016 quyết định kỹ thuật 2). */
+export const groupIndex = (key: string) => GROUPS.findIndex((g) => g.prefixes.some((p) => key.startsWith(p)))
+
 /** Các thay đổi hợp lệ, khác giá trị hiện hành, theo thứ tự hiển thị. */
 export function pendingChanges(settings: Setting[], drafts: Record<string, string>) {
-  return settings
+  return [...settings]
+    .sort((a, b) => groupIndex(a.key) - groupIndex(b.key))
     .filter((s) => drafts[s.key] !== undefined && validateValue(s, drafts[s.key]!) === null && parseValue(drafts[s.key]!) !== s.value)
     .map((s) => ({ setting: s, value: parseValue(drafts[s.key]!) }))
 }

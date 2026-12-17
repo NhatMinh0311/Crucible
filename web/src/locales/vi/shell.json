@@ -114,7 +114,8 @@
       "DAYS": "ngày",
       "RATIO": "tỉ lệ",
       "COUNT": "lần",
-      "SLOT_HOURS": "chỗ × giờ"
+      "SLOT_HOURS": "chỗ × giờ",
+      "SESSIONS": "phiên"
     },
     "errors": {
       "required": "Nhập một số.",

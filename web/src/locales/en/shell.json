@@ -114,7 +114,8 @@
       "DAYS": "days",
       "RATIO": "ratio",
       "COUNT": "times",
-      "SLOT_HOURS": "slot × hours"
+      "SLOT_HOURS": "slot × hours",
+      "SESSIONS": "sessions"
     },
     "errors": {
       "required": "Enter a number.",

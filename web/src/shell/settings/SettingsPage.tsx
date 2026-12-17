@@ -1,6 +1,6 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { History, RotateCcw, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormat } from '../i18n/format'
 import type { ApiProblem } from '../i18n/problem'
@@ -8,30 +8,11 @@ import { Button } from '../ui/button'
 import { Card, CardTitle } from '../ui/card'
 import { cn } from '../ui/cn'
 import { ProblemAlert } from '../ui/problem-alert'
-import { GROUPS, inGroup, parseValue, pendingChanges, validateValue, type Group, type GroupId } from './model'
+import { useDialog } from '../ui/use-dialog'
+import { GROUPS, inGroup, parseValue, pendingChanges, unitKey, validateValue, type Group, type GroupId } from './model'
 import { listSettingChanges, listSettings, updateSetting, type Setting, type SettingsModule } from './settingsApi'
 
 const MODULES: SettingsModule[] = ['runtime', 'content', 'learning']
-
-/** Hộp thoại: nhận tiêu điểm khi mở, đóng bằng Escape. */
-function useDialog(onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  useEffect(() => {
-    close.current = onClose
-  }, [onClose])
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      previous?.focus?.()
-    }
-  }, [])
-  return ref
-}
 
 /** SCR-42 Tham số hệ thống (spec 016, CR-DOC-11 mục 7.6, UC22). */
 export function SettingsPage() {
@@ -56,18 +37,20 @@ export function SettingsPage() {
   const save = async () => {
     setSaving(true)
     const failed: Record<string, ApiProblem> = {}
+    const saved = new Set<string>()
     for (const c of changes) {
       const owner = all.find((x) => x.setting.key === c.setting.key)!.module
       try {
         await updateSetting(owner, c.setting.key, c.value)
+        saved.add(c.setting.key)
       } catch (e) {
         failed[c.setting.key] = e as ApiProblem
-        // Mất kết nối: dừng, không thử các tham số còn lại.
+        // Mất kết nối: dừng gửi; thay đổi chưa gửi giữ nguyên để lưu lại (review PR #98).
         if (!(e as ApiProblem).status) break
       }
     }
     setErrors(failed)
-    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => failed[k] !== undefined)))
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !saved.has(k))))
     setSaving(false)
     setConfirming(false)
     await qc.invalidateQueries({ queryKey: ['settings'] })
@@ -98,7 +81,7 @@ export function SettingsPage() {
               setTab(target.id)
               document.getElementById(`settings-tab-${target.id}`)?.focus()
             }}
-            className={cn('label-mono -mb-px border border-transparent px-4 py-2.5', tab === g.id ? 'border-rule border-b-surface bg-surface text-primary' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('label-mono -mb-px border border-transparent px-4 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', tab === g.id ? 'border-rule border-b-surface bg-surface text-primary' : 'text-muted-foreground hover:text-foreground')}
           >
             {t(`settings.groups.${g.id}`)}
           </button>
@@ -110,7 +93,20 @@ export function SettingsPage() {
           query={byModule[group.module]}
           drafts={drafts}
           errors={errors}
-          onDraft={(key, v) => setDrafts((d) => ({ ...d, [key]: v }))}
+          onDraft={(key, v) => {
+            setDrafts((d) => {
+              const next = { ...d }
+              if (v === undefined) delete next[key]
+              else next[key] = v
+              return next
+            })
+            // Sửa lại ô thì bỏ lỗi của lần lưu trước.
+            setErrors((e) => {
+              const next = { ...e }
+              delete next[key]
+              return next
+            })
+          }}
           onHistory={(setting) => setHistoryOf({ module: group.module, setting })}
         />
       </div>
@@ -123,7 +119,7 @@ export function SettingsPage() {
           {t('settings.save', { count: changes.length })}
         </Button>
       </div>
-      {confirming && <ConfirmDialog changes={changes} saving={saving} onConfirm={() => void save()} onClose={() => setConfirming(false)} />}
+      {confirming && <ConfirmDialog changes={changes} saving={saving} onConfirm={() => void save()} onClose={() => !saving && setConfirming(false)} />}
       {historyOf && <HistoryDialog module={historyOf.module} setting={historyOf.setting} onClose={() => setHistoryOf(null)} />}
     </div>
   )
@@ -134,12 +130,12 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
   query: { data?: Setting[]; error: unknown; isPending: boolean; isError: boolean; refetch: () => unknown }
   drafts: Record<string, string>
   errors: Record<string, ApiProblem>
-  onDraft: (key: string, value: string) => void
+  onDraft: (key: string, value: string | undefined) => void
   onHistory: (s: Setting) => void
 }) {
   const { t } = useTranslation('shell')
   const fmt = useFormat()
-  const effect = <p className="border-l-2 border-primary bg-accent px-3 py-2 text-sm">{t(`settings.effect.${group.id}`)}</p>
+  const effect = <p className="border border-rule bg-accent px-3 py-2 text-sm">{t(`settings.effect.${group.id}`)}</p>
   if (query.isPending) return <p className="label-mono text-muted-foreground">{t('settings.loading')}</p>
   if (query.isError) {
     const problem = query.error as ApiProblem
@@ -182,7 +178,7 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
               const shown = draft ?? String(s.value)
               const err = draft !== undefined ? validateValue(s, draft) : null
               const current = draft !== undefined && err === null ? parseValue(draft) : s.value
-              const unit = t(`settings.unit.${s.unit}`)
+              const unit = t(`settings.unit.${unitKey(s)}`)
               const inputId = `setting-${s.key}`
               return (
                 <tr key={s.key} className="border-t border-rule/60 align-top" data-testid={inputId}>
@@ -195,7 +191,7 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
                       <input
                         id={inputId}
                         inputMode="decimal"
-                        className={cn('h-8 w-24 border bg-surface px-2 text-right font-mono', err ? 'border-danger' : 'border-rule')}
+                        className={cn('h-8 w-24 border bg-surface px-2 text-right font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', err ? 'border-danger' : 'border-rule')}
                         value={shown}
                         aria-invalid={err !== null}
                         aria-describedby={err ? `${inputId}-error` : undefined}
@@ -209,14 +205,14 @@ function GroupPanel({ group, query, drafts, errors, onDraft, onHistory }: {
                     {err && <p id={`${inputId}-error`} className="mt-1 text-xs text-danger">{t(`settings.errors.${err}`, { min: s.minimum, max: s.maximum })}</p>}
                     {errors[s.key] && <ProblemAlert className="mt-1" problem={errors[s.key]} ns={group.module} />}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono">{s.defaultValue}</td>
-                  <td className="px-3 py-2 text-right font-mono">{s.minimum}–{s.maximum}</td>
+                  <td className="px-3 py-2 text-right font-mono">{fmt.number(s.defaultValue)}</td>
+                  <td className="px-3 py-2 text-right font-mono">{fmt.number(s.minimum)}–{fmt.number(s.maximum)}</td>
                   <td className="px-3 py-2 font-mono text-xs">
                     {s.updatedAt ? <>{s.updatedBy?.slice(0, 8)}, {fmt.dateTime(s.updatedAt)}</> : '—'}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
                     {draft !== undefined && (
-                      <Button size="sm" variant="ghost" title={t('settings.undo')} onClick={() => onDraft(s.key, String(s.value))}>
+                      <Button size="sm" variant="ghost" title={t('settings.undo')} onClick={() => onDraft(s.key, undefined)}>
                         <RotateCcw className="size-4" aria-hidden />
                         <span className="sr-only">{t('settings.undo')}</span>
                       </Button>
@@ -243,7 +239,8 @@ function ConfirmDialog({ changes, saving, onConfirm, onClose }: {
   onClose: () => void
 }) {
   const { t } = useTranslation('shell')
-  const ref = useDialog(onClose)
+  const fmt = useFormat()
+  const ref = useDialog<HTMLDivElement>(onClose)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="settings-confirm-title">
       <div ref={ref} tabIndex={-1} className="w-full max-w-lg outline-none">
@@ -261,8 +258,8 @@ function ConfirmDialog({ changes, saving, onConfirm, onClose }: {
               {changes.map((c) => (
                 <tr key={c.setting.key} data-testid={`confirm-${c.setting.key}`}>
                   <td>{t(`settings.keys.${c.setting.key}`, { defaultValue: c.setting.description })}</td>
-                  <td className="text-right font-mono">{c.setting.value}</td>
-                  <td className="text-right font-mono font-semibold">{c.value}</td>
+                  <td className="text-right font-mono">{fmt.number(c.setting.value)}</td>
+                  <td className="text-right font-mono font-semibold">{fmt.number(c.value)}</td>
                 </tr>
               ))}
             </tbody>
@@ -282,13 +279,21 @@ const HISTORY_PAGE = 10
 function HistoryDialog({ module, setting, onClose }: { module: SettingsModule; setting: Setting; onClose: () => void }) {
   const { t } = useTranslation('shell')
   const fmt = useFormat()
-  const ref = useDialog(onClose)
+  const ref = useDialog<HTMLDivElement>(onClose)
   const [page, setPage] = useState(0)
   const q = useQuery({
     queryKey: ['settings', module, 'history', setting.key, page],
     queryFn: () => listSettingChanges(module, setting.key, page, HISTORY_PAGE),
+    retry: false,
   })
   const items = q.data ?? []
+  // Trang đủ HISTORY_PAGE dòng có thể là trang cuối: xem trước trang sau để bật nút.
+  const next = useQuery({
+    queryKey: ['settings', module, 'history', setting.key, page + 1],
+    queryFn: () => listSettingChanges(module, setting.key, page + 1, HISTORY_PAGE),
+    enabled: items.length === HISTORY_PAGE,
+    retry: false,
+  })
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="settings-history-title">
       <div ref={ref} tabIndex={-1} className="w-full max-w-lg outline-none">
@@ -299,7 +304,7 @@ function HistoryDialog({ module, setting, onClose }: { module: SettingsModule; s
               <X className="size-4" aria-hidden />
             </Button>
           </div>
-          {q.isError && <ProblemAlert problem={q.error as ApiProblem} ns="runtime" />}
+          {q.isError && <ProblemAlert problem={q.error as ApiProblem} ns={module} />}
           <table className="w-full text-sm">
             <thead>
               <tr className="label-mono text-left text-muted-foreground">
@@ -317,15 +322,15 @@ function HistoryDialog({ module, setting, onClose }: { module: SettingsModule; s
                 <tr key={`${c.changedAt}-${c.newValue}`} className="border-t border-rule/60">
                   <td className="py-1 font-mono">{fmt.dateTime(c.changedAt)}</td>
                   <td className="py-1 font-mono" title={c.changedBy}>{c.changedBy.slice(0, 8)}</td>
-                  <td className="py-1 text-right font-mono">{c.oldValue}</td>
-                  <td className="py-1 text-right font-mono">{c.newValue}</td>
+                  <td className="py-1 text-right font-mono">{fmt.number(c.oldValue)}</td>
+                  <td className="py-1 text-right font-mono">{fmt.number(c.newValue)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>{t('settings.prev')}</Button>
-            <Button size="sm" variant="outline" disabled={items.length < HISTORY_PAGE} onClick={() => setPage((p) => p + 1)}>{t('settings.next')}</Button>
+            <Button size="sm" variant="outline" disabled={(next.data ?? []).length === 0} onClick={() => setPage((p) => p + 1)}>{t('settings.next')}</Button>
           </div>
         </Card>
       </div>
