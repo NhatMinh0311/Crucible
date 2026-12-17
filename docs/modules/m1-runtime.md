@@ -322,6 +322,7 @@ erDiagram
         text[] capabilities
         timestamptz cancelled_at
         timestamptz closed_at
+        int lead_minutes
     }
     terminal_tickets {
         bytea token_hash PK
@@ -514,4 +515,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.11 | 16/12/2026 | Sửa theo review toàn bộ M1 (nhóm P2): mục 3.3 đối soát khi khởi động (phiên `PROVISIONING`, container đã dừng, bộ chuyển tiếp và mạng mồ côi); mục 6 terminal; mục 8 truy vết `traceparent`; mục 12 `SESSION_IMAGE_PREFIXES` kết thúc bằng `/` |
 | 1.12 | 16/12/2026 | Ghi phiên (spec 009, #14): mục 6 ghi phiên, tải bản ghi, thời hạn giữ; mục 7 bảng `recordings`; mục 10 tác vụ tải phần, xóa bản ghi quá hạn; mục 12 `S3_*`, `RECORDING_URL_KEY`, `PUBLIC_BASE_URL`; thư viện `minio-go` |
 | 1.13 | 16/12/2026 | Mục 10.1 chỉ số Prometheus (spec 011, #17); mục 12 `METRICS_PORT` |
-| 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |
+| 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): mục 7 cột `reservations.lead_minutes` chốt `reservation.leadMinutes` khi tạo, BR-M1.32 dùng giá trị đã chốt; BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |

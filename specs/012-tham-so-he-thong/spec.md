@@ -53,7 +53,10 @@ tiên hiện thực khuôn dạng chung của CR-DOC-03 mục 3.6; M2, M3 làm t
 3. Sửa đồng thời: lần sau ghi đè; lịch sử ghi đủ cả hai lần (`old_value` của lần sau là giá trị lần trước vừa ghi).
 4. Sửa với giá trị bằng giá trị hiện hành: trả 200 với tham số hiện hành, không ghi lịch sử.
 
-## 6. Ghi nhận
+## 6. Điểm làm rõ bổ sung (17/12/2026, theo review PR #91)
 
-- `reservation.leadMinutes` được đọc mỗi lần tính khung giữ chỗ, cả với đặt trước đã tạo (khung giữ chỗ không lưu theo
-  từng đặt trước). Hành vi này có từ trước #20; sửa tham số làm khung giữ chỗ của các đặt trước chưa bắt đầu đổi theo.
+- `reservation.leadMinutes` được chốt vào đặt trước khi tạo (cột `reservations.lead_minutes`, migration `0007`); khung
+  giữ chỗ và mốc chặn đổi giờ (BR-M1.32) của đặt trước đã tạo dùng giá trị đã chốt. Đặt trước có trước migration nhận
+  15, mặc định hiện hành.
+- `queue.timeoutMinutes` áp dụng cả với phiên đang chờ, ở lượt xếp hàng kế tiếp.
+- Hai dòng tương ứng được thêm vào bảng "Có hiệu lực" của CR-DOC-01 mục 5.6.

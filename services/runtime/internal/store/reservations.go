@@ -31,6 +31,13 @@ type Reservation struct {
 	CancelledAt     *time.Time
 	ClosedAt        *time.Time
 	CreatedAt       time.Time
+	// LeadMinutes: reservation.leadMinutes chốt khi tạo (spec 012 mục 6).
+	LeadMinutes int
+}
+
+// HoldStart trả thời điểm bắt đầu giữ chỗ: giờ bắt đầu trừ thời gian giữ chỗ đã chốt.
+func (r *Reservation) HoldStart() time.Time {
+	return r.StartsAt.Add(-time.Duration(r.LeadMinutes) * time.Minute)
 }
 
 // HoldEnd trả thời điểm thôi giữ chỗ: giờ kết thúc, hoặc lúc kỳ thi đóng nếu sớm hơn.
@@ -42,12 +49,12 @@ func (r *Reservation) HoldEnd() time.Time {
 }
 
 const reservationColumns = `id, reservation_ref, quota_account_ref, root_ref, profile, slots, slot_cost_bytes, starts_at,
-	ends_at, slot_hours::float8, budget_month, prepull_images, capabilities, cancelled_at, closed_at, created_at`
+	ends_at, slot_hours::float8, budget_month, prepull_images, capabilities, cancelled_at, closed_at, created_at, lead_minutes`
 
 func scanReservation(row pgx.Row) (*Reservation, error) {
 	var r Reservation
 	err := row.Scan(&r.ID, &r.Ref, &r.QuotaAccountRef, &r.RootRef, &r.Profile, &r.Slots, &r.SlotCost, &r.StartsAt,
-		&r.EndsAt, &r.SlotHours, &r.BudgetMonth, &r.PrepullImages, &r.Capabilities, &r.CancelledAt, &r.ClosedAt, &r.CreatedAt)
+		&r.EndsAt, &r.SlotHours, &r.BudgetMonth, &r.PrepullImages, &r.Capabilities, &r.CancelledAt, &r.ClosedAt, &r.CreatedAt, &r.LeadMinutes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -57,10 +64,10 @@ func scanReservation(row pgx.Row) (*Reservation, error) {
 // InsertReservation thêm đặt trước; trả ErrReservationRefTaken khi trùng reservation_ref chưa hủy.
 func InsertReservation(ctx context.Context, q Querier, r *Reservation) error {
 	_, err := q.Exec(ctx, `INSERT INTO reservations (id, reservation_ref, quota_account_ref, root_ref, profile, slots,
-		slot_cost_bytes, starts_at, ends_at, slot_hours, budget_month, prepull_images, capabilities)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13)`,
+		slot_cost_bytes, starts_at, ends_at, slot_hours, budget_month, prepull_images, capabilities, lead_minutes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14)`,
 		r.ID, r.Ref, r.QuotaAccountRef, r.RootRef, r.Profile, r.Slots, r.SlotCost, r.StartsAt, r.EndsAt, r.SlotHours,
-		r.BudgetMonth.Format(time.DateOnly), r.PrepullImages, r.Capabilities)
+		r.BudgetMonth.Format(time.DateOnly), r.PrepullImages, r.Capabilities, r.LeadMinutes)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "reservations_ref_open" {
 		return ErrReservationRefTaken

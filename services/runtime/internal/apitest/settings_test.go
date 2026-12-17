@@ -104,4 +104,29 @@ func TestSettings(t *testing.T) {
 			t.Errorf("phiên chờ quá 2 phút ở pha %s, mong đợi FAILED (QUEUE_TIMEOUT)", phase)
 		}
 	})
+
+	t.Run("spec 012 mục 6 reservation.leadMinutes chốt vào đặt trước khi tạo, đổi tham số không đổi khung giữ chỗ", func(t *testing.T) {
+		h := newHarness(t, pg, 10*slot)
+		start := nextMonth(h.clock.now())
+		h.moveTo(start.Add(-24 * time.Hour))
+		id := h.mustReserve(reservationBody("exam:lead", "class:lead", 1, start, time.Hour)) // chốt 15 phút
+		if code, b := h.do(admin, http.MethodPut, "/v1/settings/reservation.leadMinutes", map[string]any{"value": 30}); code != http.StatusOK {
+			t.Fatalf("%d %v", code, b)
+		}
+		// 20 phút trước giờ thi: chưa tới mốc giữ chỗ 15 phút đã chốt (với 30 phút mới thì đã giữ chỗ, BR-M1.32 từ chối).
+		h.moveTo(start.Add(-20 * time.Minute))
+		code, b := h.do(learning, http.MethodPatch, "/v1/reservations/"+id, map[string]any{
+			"startsAt": start.Add(time.Hour).Format(time.RFC3339), "endsAt": start.Add(2 * time.Hour).Format(time.RFC3339)})
+		if code != http.StatusOK {
+			t.Errorf("đặt trước đã tạo bị áp thời gian giữ chỗ mới: %d %v", code, b)
+		}
+		// Đặt trước tạo sau khi đổi tham số dùng 30 phút.
+		id2 := h.mustReserve(reservationBody("exam:lead2", "class:lead", 1, start.Add(5*time.Hour), time.Hour))
+		h.moveTo(start.Add(5*time.Hour - 20*time.Minute))
+		code, b = h.do(learning, http.MethodPatch, "/v1/reservations/"+id2, map[string]any{
+			"startsAt": start.Add(7 * time.Hour).Format(time.RFC3339), "endsAt": start.Add(8 * time.Hour).Format(time.RFC3339)})
+		if code != http.StatusConflict || b["code"] != "RESERVATION_STARTED" {
+			t.Errorf("đặt trước mới không dùng thời gian giữ chỗ 30 phút: %d %v", code, b)
+		}
+	})
 }

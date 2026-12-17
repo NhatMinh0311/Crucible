@@ -77,7 +77,6 @@ func (s *Service) log() *slog.Logger {
 
 // holds đọc lượng giữ của các đặt trước chưa hủy, trừ đặt trước except (khi đổi chính nó).
 func (s *Service) holds(ctx context.Context, q store.Querier, except uuid.UUID) ([]capacity.Hold, error) {
-	lead := s.Sessions.Settings(ctx).ReservationLead
 	rs, err := store.ListOpenReservations(ctx, q, s.now())
 	if err != nil {
 		return nil, err
@@ -87,19 +86,20 @@ func (s *Service) holds(ctx context.Context, q store.Querier, except uuid.UUID) 
 		if r.ID == except {
 			continue
 		}
-		out = append(out, capacity.Hold{From: r.StartsAt.Add(-lead), To: r.HoldEnd(), Bytes: int64(r.Slots) * r.SlotCost})
+		out = append(out, capacity.Hold{From: r.HoldStart(), To: r.HoldEnd(), Bytes: int64(r.Slots) * r.SlotCost})
 	}
 	return out, nil
 }
 
-// reservable trả số chỗ của profile còn đặt trước được cho khung [startsAt, endsAt) (BR-M1.7).
-func (s *Service) reservable(ctx context.Context, holds []capacity.Hold, profile string, startsAt, endsAt time.Time) int {
+// reservable trả số chỗ của profile còn đặt trước được cho khung [startsAt − lead, endsAt) (BR-M1.7); lead là thời
+// gian giữ chỗ của đặt trước đang xét: tham số hiện hành với đặt trước mới, giá trị đã chốt với đặt trước đã tạo.
+func (s *Service) reservable(ctx context.Context, holds []capacity.Hold, profile string, startsAt, endsAt time.Time, lead time.Duration) int {
 	vals := s.Sessions.Settings(ctx)
 	cost := s.Sessions.Costs().Slot(profile)
 	if cost <= 0 {
 		return 0
 	}
-	free := capacity.Reservable(s.Sessions.Available(), vals.ReservationMaxCapacityRatio, holds, startsAt.Add(-vals.ReservationLead), endsAt)
+	free := capacity.Reservable(s.Sessions.Available(), vals.ReservationMaxCapacityRatio, holds, startsAt.Add(-lead), endsAt)
 	return int(free / cost)
 }
 
@@ -195,13 +195,15 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, body
 			return err
 		}
 		profile := string(body.Profile)
-		if n := s.reservable(ctx, holds, profile, body.StartsAt, body.EndsAt); n < body.Slots {
+		lead := s.Sessions.Settings(ctx).ReservationLead
+		if n := s.reservable(ctx, holds, profile, body.StartsAt, body.EndsAt, lead); n < body.Slots {
 			return errCapacity(profile, body.Slots, n)
 		}
 		r := &store.Reservation{ID: uuid.New(), Ref: body.ReservationRef, QuotaAccountRef: acct.Ref, RootRef: acct.RootRef(),
 			Profile: profile, Slots: body.Slots, SlotCost: s.Sessions.Costs().Slot(profile), StartsAt: body.StartsAt.UTC(),
 			EndsAt: body.EndsAt.UTC(), SlotHours: capacity.SlotHours(body.Slots, body.StartsAt, body.EndsAt),
-			BudgetMonth: capacity.MonthStart(body.StartsAt), PrepullImages: body.WarmImages, Capabilities: []string{}}
+			BudgetMonth: capacity.MonthStart(body.StartsAt), PrepullImages: body.WarmImages, Capabilities: []string{},
+			LeadMinutes: int(lead / time.Minute)}
 		if body.WarmCapabilities != nil {
 			r.Capabilities = *body.WarmCapabilities
 		}
@@ -273,9 +275,8 @@ func (s *Service) Resize(ctx context.Context, id uuid.UUID, body api.ResizeReser
 			slots = *body.Slots
 		}
 		retimed := !start.Equal(r.StartsAt) || !end.Equal(r.EndsAt)
-		lead := s.Sessions.Settings(ctx).ReservationLead
 		if retimed {
-			if !now.Before(r.StartsAt.Add(-lead)) {
+			if !now.Before(r.HoldStart()) { // BR-M1.32: mốc của khung hiện tại theo thời gian giữ chỗ đã chốt
 				return errStarted
 			}
 			if err := s.validateWindow(start, end); err != nil {
@@ -295,7 +296,7 @@ func (s *Service) Resize(ctx context.Context, id uuid.UUID, body api.ResizeReser
 			if err != nil {
 				return err
 			}
-			if n := s.reservable(ctx, holds, r.Profile, start, end); n < slots {
+			if n := s.reservable(ctx, holds, r.Profile, start, end, time.Duration(r.LeadMinutes)*time.Minute); n < slots {
 				return errCapacity(r.Profile, slots, n)
 			}
 		}
@@ -397,7 +398,7 @@ func (s *Service) Windows(ctx context.Context, p api.FindCapacityWindowsParams) 
 	q := capacity.WindowQuery{From: p.From, Duration: time.Duration(p.DurationMinutes) * time.Minute, Slots: p.Slots,
 		DailyStart: startOfDay, DailyEnd: endOfDay, Limit: limit, Lead: s.Sessions.Settings(ctx).ReservationLead}
 	return capacity.Windows(q, func(from, to time.Time) int {
-		return s.reservable(ctx, holds, string(p.Profile), from.Add(q.Lead), to)
+		return s.reservable(ctx, holds, string(p.Profile), from.Add(q.Lead), to, q.Lead)
 	}), nil
 }
 
