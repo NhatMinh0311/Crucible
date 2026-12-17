@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Runtime API (M1)
-  version: 1.5.0
+  version: 1.6.0
   description: |
     API của module M1 (phiên thực hành và tài nguyên) dành cho module M2, M3 và giao diện.
     Quy ước chung (xác thực, lỗi, lặp lại an toàn, phiên bản) tại CR-DOC-03.
@@ -266,7 +266,8 @@ paths:
       operationId: execInSession
       summary: Chạy lệnh kiểm tra hoặc script khôi phục trong phiên
       description: |
-        Chỉ tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2). Với `purpose = CHECK`, script chạy bằng
+        Tài khoản dịch vụ có scope `runtime.exec` (cấp cho M2), hoặc vai trò `ADMIN` khi là chủ phiên (phiên thử trên
+        SCR-40, spec 018); phiên của người khác trả 404 với `ADMIN`. Với `purpose = CHECK`, script chạy bằng
         `/.crucible-bin/sh`, `PATH=/.crucible-bin`, không nạp tệp cấu hình shell, môi trường biến rỗng (ADR-0011).
         Script gọi công cụ bằng tên qua `PATH`; đường dẫn cũ `/opt/crucible/bin` không còn tồn tại.
 
@@ -440,6 +441,40 @@ paths:
                     format: date-time
                   durationSeconds:
                     type: integer
+        '404':
+          $ref: '#/components/responses/Problem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /v1/sessions/{sessionId}/events:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [sessions]
+      operationId: listSessionEvents
+      summary: Nhật ký sự kiện và sổ giờ máy của phiên
+      description: |
+        Chỉ vai trò `ADMIN` (SCR-40, spec 018; phục vụ trình diễn và kiểm chứng). Các sự kiện `runtime.*` M1 đã ghi cho
+        phiên, cũ nhất trước, kèm dòng sổ giờ máy nếu phiên đã kết thúc. Sự kiện được giữ 7 ngày sau khi gửi đi.
+      responses:
+        '200':
+          description: Nhật ký
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SessionEvent'
+                  usage:
+                    $ref: '#/components/schemas/SessionUsage'
         '404':
           $ref: '#/components/responses/Problem'
         '400':
@@ -1284,6 +1319,42 @@ components:
               description: Bộ nhớ làm việc của lần lấy mẫu gần nhất; chỉ có khi phiên `READY`, `EXPIRING` và đã lấy mẫu ít nhất một lần.
               type: integer
               format: int64
+
+    SessionEvent:
+      description: Một sự kiện M1 đã ghi vào outbox cho phiên.
+      type: object
+      required: [id, type, createdAt, data]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          description: Loại sự kiện, ví dụ `runtime.session.ready`.
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          description: Lúc gửi sang RabbitMQ; không có khi chưa gửi.
+          type: string
+          format: date-time
+        data:
+          description: Phần `data` của CloudEvent, đúng như bên nhận thấy (`contracts/events.asyncapi.yaml`).
+          type: object
+          additionalProperties: true
+
+    SessionUsage:
+      description: Dòng sổ giờ máy của phiên (BR-M1.3), ghi một lần khi phiên kết thúc.
+      type: object
+      required: [quotaAccountRef, weekStart, minutes]
+      properties:
+        quotaAccountRef:
+          $ref: '#/components/schemas/Ref'
+        weekStart:
+          type: string
+          format: date
+        minutes:
+          type: integer
 
     LabStatus:
       type: object
