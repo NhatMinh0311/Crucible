@@ -234,14 +234,14 @@ func TestAdminAPI(t *testing.T) {
 		h.drv.SetProvisionDelay(time.Hour)
 		h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, map[string]any{"priority": "LAB_CI"}), "Idempotency-Key", newKey())
 		h.waitPhases(map[string]int{"READY": 2, "PROVISIONING": 1})
-		code, b := h.do(admin, http.MethodGet, "/v1/lab", nil)
+		_, b := h.do(admin, http.MethodGet, "/v1/lab", nil)
 		if num(b, "runningSessions") != 3 {
 			t.Errorf("runningSessions gồm PROVISIONING: %v", b)
 		}
 		h.do(admin, http.MethodPost, "/v1/sessions/"+h.waitPhases(map[string]int{"READY": 2, "PROVISIONING": 1})["items"].([]any)[0].(map[string]any)["id"].(string)+"/terminate", map[string]any{"reason": "ADMIN"})
 		h.drv.SetProvisionDelay(0)
 		h.waitPhases(map[string]int{"READY": 2})
-		code, b = h.do(admin, http.MethodGet, "/v1/lab", nil)
+		code, b := h.do(admin, http.MethodGet, "/v1/lab", nil)
 		if code != http.StatusOK || b["connected"] != true || num(b, "runningSessions") != 2 || num(b, "pendingSessions") != 0 ||
 			num(b, "memoryTotalBytes") != 4*slot || b["lostSince"] != nil || !strings.HasSuffix(fmt.Sprint(b["lastSeenAt"]), "Z") {
 			t.Fatalf("getLabStatus: %d %v", code, b)
