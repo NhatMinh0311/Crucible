@@ -20,6 +20,14 @@ package_update: true
 packages: [ca-certificates, curl, gnupg, jq, gettext-base]
 
 write_files:
+  # fstrim hằng ngày (Ubuntu mặc định mỗi tuần): đĩa ảo khai báo discard=unmap (infra/create-vms.sh), nên khối đã xóa
+  # trong máy ảo được trả về tệp qcow2 trên máy chủ (CR-DOC-04 mục 3).
+  - path: /etc/systemd/system/fstrim.timer.d/crucible.conf
+    permissions: "0644"
+    content: |
+      [Timer]
+      OnCalendar=
+      OnCalendar=daily
   - path: /etc/hosts
     append: true
     content: |
