@@ -417,7 +417,7 @@ Mọi tác vụ chạy trong `runtime-api`.
 | Vòng xếp hàng | 5 giây và theo sự kiện | Mục 5.2 |
 | Hết hạn và không hoạt động | 15 giây | Chuyển `EXPIRING`, `TERMINATED`; cảnh báo không hoạt động |
 | Lấy mẫu tài nguyên | 15 giây | Bộ nhớ cao nhất, tỉ lệ CPU; xét BR-M1.22–BR-M1.24 (mục 5.5) |
-| Theo dõi máy phiên | 10 giây | Gọi `ping` Docker Engine; xét BR-M1.11; đọc tổng bộ nhớ (`docker info`) cho mục 5.1; nhận sự kiện container dừng (BR-M1.17) |
+| Theo dõi máy phiên | 10 giây | Đọc `docker info` (hạn 5 giây): lấy tổng bộ nhớ cho mục 5.1 và xét BR-M1.11; nhận sự kiện container dừng (BR-M1.17) |
 | Đối soát và dọn tài nguyên mồ côi | 60 giây | Mục 3.3, BR-M1.12; cập nhật `crucible_orphan_resources` |
 | Chuyển tiếp outbox | 1 giây | CR-DOC-03 mục 5.2 |
 | Dọn vé, khóa lặp lại an toàn, outbox, inbox | 1 giờ | Xóa bản ghi quá hạn (outbox đã gửi và inbox sau 7 ngày) |

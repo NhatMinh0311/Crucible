@@ -32,7 +32,7 @@ Phần "dòng lệnh cho phân tích gian lận" trong tiêu đề issue đã c�
 |---|---|
 | FR-001 | Docker Engine của máy phiên không phản hồi liên tục quá `LAB_LOST_AFTER` (mặc định 45 giây): phiên `READY`, `EXPIRING` chuyển `LOST`, phát `runtime.session.lost` (`lostAt`), tính giờ máy tới `lostAt` (AC-R4.1) |
 | FR-002 | Cùng lúc đó phiên `PROVISIONING` chuyển `FAILED` (`PROVISION_FAILED`, chi tiết "máy phiên mất kết nối khi dựng môi trường") và lần dựng đang chạy bị hủy |
-| FR-003 | Phiên `PENDING` ở lại hàng đợi; trong lúc mất kết nối không cấp phiên nào; `queue.timeoutMinutes` vẫn áp dụng |
+| FR-003 | Phiên `PENDING` ở lại hàng đợi; trong lúc mất kết nối không cấp phiên nào; `queue.timeoutMinutes` vẫn áp dụng. Sức chứa bằng 0 trong lúc mất kết nối (CR-MOD-M1 mục 5.1) nên tạo, tăng chỗ đặt trước cũng bị báo không đủ chỗ |
 | FR-004 | Yêu cầu tạo phiên mới trong lúc mất kết nối được nhận như bình thường và chờ ở `PENDING` |
 | FR-005 | Kết nối lại: xóa môi trường của các phiên `LOST`, chuyển `TERMINATED` với lý do `NODE_LOST` và phát `runtime.session.terminated`; hàng đợi chạy lại |
 | FR-006 | Đối soát mỗi 60 giây: xóa container, mạng, bộ chuyển tiếp mang nhãn của Crucible không thuộc phiên chưa kết thúc; bỏ qua tài nguyên của phiên `PROVISIONING`; phiên `READY`, `EXPIRING` mà container không còn chuyển `TERMINATED` (`ADMIN`) (BR-M1.12, AC-R4.2) |

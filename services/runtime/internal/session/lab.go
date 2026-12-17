@@ -62,7 +62,8 @@ func (s *Service) labResponded(ctx context.Context) {
 			if s.recoverLost(ctx) {
 				s.lostPending.Store(false)
 			}
-			if s.labLost.CompareAndSwap(true, false) {
+			// Máy phiên lỗi lại trong lúc dọn thì giữ hàng đợi đóng tới lần đọc thành công sau.
+			if s.labUp.Load() && s.labLost.CompareAndSwap(true, false) {
 				s.log.Info("máy phiên kết nối lại")
 				s.Kick()
 			}
@@ -138,7 +139,10 @@ func (s *Service) recoverLost(ctx context.Context) bool {
 	done := true
 	for _, sess := range lost {
 		if sess.ContainerID != nil {
-			if err := s.drv.Destroy(ctx, *sess.ContainerID); err != nil {
+			dctx, cancel := context.WithTimeout(ctx, time.Minute) // mạng đứt giữa lúc dọn không giữ hàng đợi đóng mãi
+			err := s.drv.Destroy(dctx, *sess.ContainerID)
+			cancel()
+			if err != nil {
 				s.log.Warn("xóa môi trường của phiên LOST", "session", sess.ID, "err", err)
 				done = false
 				continue
