@@ -253,7 +253,8 @@
     "addFile": "Thêm tệp",
     "setup": "Script setup (chạy bằng /bin/sh -e sau khi ghi tệp; lỗi thì phiên FAILED)",
     "pathPlaceholder": "/root/a.txt",
-    "setupPlaceholder": "apt-get install -y nginx\n# hoặc exit 1 để thử phiên FAILED"
+    "setupPlaceholder": "apt-get install -y nginx\n# hoặc exit 1 để thử phiên FAILED",
+    "invalid": "Phần Nâng cao có ô chưa hợp lệ (đường dẫn tệp phải tuyệt đối, quyền dạng bát phân như 0644)."
   },
   "exec": {
     "title": "Lệnh kiểm tra (trình diễn)",

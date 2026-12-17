@@ -253,7 +253,8 @@
     "addFile": "Add file",
     "setup": "Setup script (runs with /bin/sh -e after files are written; failure makes the session FAILED)",
     "pathPlaceholder": "/root/a.txt",
-    "setupPlaceholder": "apt-get install -y nginx\n# or exit 1 to try a FAILED session"
+    "setupPlaceholder": "apt-get install -y nginx\n# or exit 1 to try a FAILED session",
+    "invalid": "The Advanced section has invalid fields (file paths must be absolute, modes octal such as 0644)."
   },
   "exec": {
     "title": "Check command (demo)",

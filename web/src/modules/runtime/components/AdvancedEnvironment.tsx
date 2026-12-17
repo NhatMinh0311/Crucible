@@ -44,7 +44,8 @@ export function AdvancedEnvironment({ value, onChange }: { value: Advanced; onCh
   const setFile = (i: number, patch: Partial<Advanced['files'][number]>) =>
     set({ files: value.files.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
   return (
-    <details className="border border-rule px-3 py-2 text-sm">
+    // Mở sẵn khi có lỗi để người dùng thấy ô sai (nút Tạo phiên đang bị khóa vì nó).
+    <details className="border border-rule px-3 py-2 text-sm" open={advancedErrors(value).length > 0 ? true : undefined}>
       <summary className="label-mono cursor-pointer text-muted-foreground">{t('advanced.title')}</summary>
       <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">{t('advanced.note')}</p>

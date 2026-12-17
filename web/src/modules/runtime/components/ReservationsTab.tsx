@@ -209,6 +209,7 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
     enabled: !!startsAt && !!endsAt && startsAt < endsAt,
     queryFn: () => getCapacity({ profile, from: startsAt!.toISOString(), to: endsAt!.toISOString() }),
     retry: false,
+    placeholderData: (prev) => prev, // giữ số cũ khi đổi giờ, tránh nhấp nháy
   })
   const shortage = (m.error as Problem | null)?.capacity
   const windows = useQuery({
@@ -240,6 +241,7 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
             <input type="datetime-local" className={`${field} w-full`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         </div>
       </div>
+      {cap.isError && <ProblemAlert problem={cap.error as ApiProblem} ns="runtime" />}
       {cap.data && (
         <p data-testid="capacity-preview" className={cn('border px-3 py-2 text-sm', slots > cap.data.availableSlots ? 'border-signal bg-signal-soft' : 'border-rule bg-accent')}>
           {t('reservations.capacityPreview', { available: cap.data.availableSlots, reserved: cap.data.reservedSlots, total: cap.data.totalSlots })}

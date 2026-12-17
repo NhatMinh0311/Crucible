@@ -103,4 +103,21 @@ describe('trình diễn M1 (spec 018 SC-002)', () => {
     expect(screen.getByTestId('capacity-preview').textContent).toContain('Yêu cầu 3 chỗ vượt phần còn lại')
     expect(api.getCapacity).toHaveBeenCalledWith(expect.objectContaining({ profile: 'small' }))
   })
+
+  it('FR-012 khung giờ ngược không gọi getCapacity; tệp sai thì có dòng giải thích', async () => {
+    api.getCapacity.mockResolvedValue({ profile: 'small', totalSlots: 10, reservedSlots: 0, availableSlots: 10 })
+    wrap(<ReservationsTab me="me" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo đặt trước' }))
+    await screen.findByTestId('capacity-preview')
+    const calls = api.getCapacity.mock.calls.length
+    fireEvent.change(screen.getByLabelText('Kết thúc'), { target: { value: '2020-01-01T00:00' } })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(api.getCapacity.mock.calls.length).toBe(calls)
+    cleanup()
+    wrap(<SandboxTab me="me" />)
+    fireEvent.click(screen.getByText('Nâng cao (trình diễn)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm tệp' }))
+    expect(screen.getByText(/Phần Nâng cao có ô chưa hợp lệ/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Tạo phiên' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

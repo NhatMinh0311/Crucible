@@ -164,6 +164,7 @@ export function SandboxTab({ me }: { me: string }) {
             )}
           </div>
           <AdvancedEnvironment value={advanced} onChange={setAdvanced} />
+          {!advancedOk && <p role="status" className="text-xs text-danger">{t('advanced.invalid')}</p>}
           <p className="text-xs text-muted-foreground">{t('sandbox.hint', { quota: `demo:${me.slice(0, 8)}…` })}</p>
           {create.isError && <ProblemAlert problem={create.error as ApiProblem} ns="runtime" />}
           <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !image || !ttlOk || !countOk || !idleOk || !extOk || !advancedOk}>
