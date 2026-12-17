@@ -67,7 +67,7 @@ func (s *Service) Run(ctx context.Context) error {
 			if s.sampling.CompareAndSwap(false, true) {
 				s.wg.Go(func() {
 					defer s.sampling.Store(false)
-					s.sampleMemory(ctx)
+					s.SampleResources(ctx)
 				})
 			}
 		case <-cleanup.C:
@@ -184,6 +184,10 @@ func (s *Service) Tick(ctx context.Context) {
 		case idleAt.Sub(now) <= idleWarnBefore && (sess.IdleWarnedAt == nil || sess.IdleWarnedAt.Before(last)):
 			s.updateActivity(ctx, sess.ID, last, &now)
 			s.notifier.Notify(sess.ID, map[string]any{"type": "warning", "code": "IDLE", "terminateAt": idleAt})
+		case sess.IdleWarnedAt != nil && sess.IdleWarnedAt.Before(last):
+			// Học viên thao tác lại sau cảnh báo: gỡ cảnh báo (CR-DOC-03 mục 6, spec 013 FR-007).
+			s.clearIdleWarning(ctx, sess.ID, last)
+			s.notifier.Notify(sess.ID, map[string]any{"type": "warning-cleared", "code": "IDLE"})
 		case sess.LastActivityAt == nil || last.Sub(*sess.LastActivityAt) >= activityFlushGap:
 			s.updateActivity(ctx, sess.ID, last, nil)
 		}
@@ -233,6 +237,17 @@ func (s *Service) updateActivity(ctx context.Context, id uuid.UUID, last time.Ti
 	}
 }
 
+// clearIdleWarning ghi thời điểm hoạt động và xóa dấu đã cảnh báo không hoạt động.
+func (s *Service) clearIdleWarning(ctx context.Context, id uuid.UUID, last time.Time) {
+	_, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
+		sess.LastActivityAt, sess.IdleWarnedAt = &last, nil
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("gỡ cảnh báo không hoạt động", "session", id, "err", err)
+	}
+}
+
 func (s *Service) markExpiring(ctx context.Context, id uuid.UUID) {
 	sess, err := s.transition(ctx, id, func(tx pgx.Tx, sess *store.Session) error {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring || sess.ExpiringNotified {
@@ -263,21 +278,30 @@ func (s *Service) terminateWhen(ctx context.Context, id uuid.UUID, reason api.En
 	}
 }
 
-// sampleMemory ghi bộ nhớ cao nhất của phiên đang chạy (CR-MOD-M1 mục 5.5).
-func (s *Service) sampleMemory(ctx context.Context) {
+// SampleResources ghi bộ nhớ cao nhất và xét dùng CPU bất thường của phiên đang chạy (CR-MOD-M1 mục 5.5, spec 013).
+// Vòng Run gọi mỗi 15 giây, không chạy chồng; kiểm thử gọi trực tiếp.
+func (s *Service) SampleResources(ctx context.Context) {
+	s.sampleMu.Lock()
+	defer s.sampleMu.Unlock()
 	active, err := store.ListActiveSessions(ctx, s.store.Pool)
 	if err != nil {
 		return
 	}
+	seen := map[uuid.UUID]bool{}
 	for _, sess := range active {
 		if sess.ContainerID == nil || (sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring) {
 			continue
 		}
+		seen[sess.ID] = true
 		callCtx, cancel := context.WithTimeout(ctx, sampleCallTimeout)
 		st, err := s.drv.Stats(callCtx, *sess.ContainerID)
 		used := st.MemoryBytes
 		cancel()
-		if err != nil || (sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes) {
+		if err != nil {
+			continue
+		}
+		s.observeCPU(ctx, sess, st.CPUNanos)
+		if sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes {
 			continue
 		}
 		_, err = s.transition(ctx, sess.ID, func(_ pgx.Tx, sess *store.Session) error {
@@ -290,6 +314,11 @@ func (s *Service) sampleMemory(ctx context.Context) {
 		})
 		if err != nil && !errors.Is(err, errSkip) {
 			s.log.Warn("ghi bộ nhớ cao nhất", "session", sess.ID, "err", err)
+		}
+	}
+	for id := range s.cpu {
+		if !seen[id] {
+			delete(s.cpu, id)
 		}
 	}
 }

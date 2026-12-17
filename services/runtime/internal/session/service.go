@@ -113,7 +113,10 @@ type Service struct {
 	provisions map[uuid.UUID]context.CancelFunc
 	busy       map[uuid.UUID]bool
 	activity   map[uuid.UUID]time.Time
-	wg         sync.WaitGroup
+	// cpu: chuỗi mẫu CPU và trạng thái cảnh báo của từng phiên (spec 013), giữ dưới sampleMu.
+	sampleMu sync.Mutex
+	cpu      map[uuid.UUID]*cpuState
+	wg       sync.WaitGroup
 }
 
 // New tạo Service.
@@ -137,6 +140,7 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 		store: st, drv: drv, log: log, opts: opts, events: events.Writer{Source: opts.EventsSource},
 		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1), ready: make(chan struct{}),
 		provisions: map[uuid.UUID]context.CancelFunc{}, busy: map[uuid.UUID]bool{}, activity: map[uuid.UUID]time.Time{},
+		cpu: map[uuid.UUID]*cpuState{},
 	}
 }
 
