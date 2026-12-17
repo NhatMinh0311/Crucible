@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-MOD-M1 |
-| Phiên bản | 1.16 |
+| Phiên bản | 1.17 |
 | Ngày ban hành | 17/12/2026 |
 | Người phụ trách | Trưởng nhóm (`NhatMinh0311`) |
 | Tài liệu liên quan | CR-DOC-01 mục 5.1, 7.1; CR-DOC-02; CR-DOC-03; CR-DOC-04; CR-DOC-05; ADR-0002, ADR-0003, ADR-0006, ADR-0007, ADR-0011, ADR-0016 |
@@ -404,9 +404,10 @@ môi trường chạy nền sau khi phiên được cấp (`runtime.session.read
 
 | Màn hình, thành phần | Vai trò | Nội dung |
 |---|---|---|
-| Thành phần `<Terminal sessionId mode>` | Học viên, giảng viên | xterm.js; lấy vé, kết nối, tự kết nối lại theo mã đóng; được M2 nhúng vào trang làm bài, M3 nhúng vào trang giám sát |
-| Thanh trạng thái phiên | Học viên | Pha, thời gian còn lại, vị trí hàng đợi, gia hạn, cảnh báo không hoạt động, cảnh báo dùng CPU bất thường |
-| Quản trị phiên và sức chứa | `ADMIN` | Sức chứa của máy phiên theo mức tài nguyên, trạng thái kết nối máy phiên, hàng đợi, phiên đang chạy (lọc, kết thúc, sắp theo CPU), đặt trước theo lịch, trần hạn mức của giảng viên, lần phát hiện dùng CPU bất thường theo người dùng |
+| Thành phần `<Terminal sessionId mode>` | Học viên, giảng viên, `ADMIN` | xterm.js; lấy vé, kết nối, tự kết nối lại theo mã đóng (CR-DOC-03 mục 6); chế độ `VIEW` không gửi phím; được M2 nhúng vào trang làm bài, M3 nhúng vào trang giám sát, SCR-40 dùng cho phòng thử và xem trực tiếp (`web/src/modules/runtime/components/Terminal.tsx`) |
+| Thanh trạng thái phiên | Học viên, `ADMIN` | Pha, thời gian còn lại, vị trí hàng đợi, gia hạn, cảnh báo không hoạt động, cảnh báo dùng CPU bất thường (`SessionStatusBar.tsx`) |
+| Trình phát bản ghi | `ADMIN`, giảng viên | asciinema-player phát bản ghi asciicast qua đường dẫn của `getRecording` (`RecordingPlayer.tsx`) |
+| Quản trị phiên và sức chứa (SCR-40, spec 015) | `ADMIN` | Thẻ tóm tắt: trạng thái kết nối máy phiên, bộ nhớ, sức chứa theo mức tài nguyên. Các tab: phiên (lọc, sắp theo CPU, xem trực tiếp, kết thúc qua hộp xác nhận), hàng đợi, đặt trước theo tuần (tạo, đổi số chỗ, hủy, khung giờ gợi ý), lần phát hiện dùng CPU bất thường, phòng thử (quản trị viên tự tạo phiên, dùng terminal, xem lại bản ghi để trình diễn M1 độc lập với M2, M3). Tự làm mới 10 giây. Trần hạn mức của giảng viên thuộc SCR-41 |
 
 ## 10. Tác vụ định kỳ
 
@@ -521,3 +522,4 @@ Cấu hình triển khai qua biến môi trường. Tham số nghiệp vụ (`qu
 | 1.14 | 17/12/2026 | Hiện thực tham số hệ thống (spec 012, #20): mục 7 cột `reservations.lead_minutes` chốt `reservation.leadMinutes` khi tạo, BR-M1.32 dùng giá trị đã chốt; BR-M1.27 bộ nhớ đệm giữ giá trị khi CSDL lỗi, khóa không có trả 404, giá trị không nguyên trả 422, sửa trùng không ghi lịch sử, tuần tự hóa các lần sửa |
 | 1.15 | 17/12/2026 | Hiện thực giám sát dùng CPU bất thường (spec 013, #22): BR-M1.9, BR-M1.23 gỡ cảnh báo bằng `warning-cleared`, xét lại sau một cửa sổ mới; mục 5.5 số đo CPU, trạng thái trong bộ nhớ |
 | 1.16 | 17/12/2026 | Hiện thực mất máy phiên và đối soát định kỳ (spec 014, #23): BR-M1.11 phiên đang dựng `FAILED`, phiên chờ giữ trong hàng đợi, `LOST` thành `TERMINATED` `NODE_LOST` khi kết nối lại; BR-M1.12 giữ tài nguyên của phiên đang dựng |
+| 1.17 | 17/12/2026 | Mục 9: SCR-40 và phòng thử, thành phần Terminal, thanh trạng thái phiên, trình phát bản ghi (spec 015, #24) |

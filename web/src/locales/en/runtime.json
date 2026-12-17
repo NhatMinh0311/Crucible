@@ -14,6 +14,179 @@
     "RESERVATION_SLOTS_IN_USE": "Reserved seats cannot be reduced below the number in use.",
     "RESERVATION_CLOSED": "The reservation has been cancelled or has already ended.",
     "CAPACITY_UNAVAILABLE": "Not enough capacity in the selected time window. Choose another window.",
-    "ENVIRONMENT_NOT_ALLOWED": "The lab environment is not allowed on this platform. Contact an administrator."
+    "ENVIRONMENT_NOT_ALLOWED": "The lab environment is not allowed on this platform. Contact an administrator.",
+    "RESERVATION_STARTED": "The reservation is already holding capacity: only the number of slots can change, not the times."
+  },
+  "page": {
+    "subtitle": "Session host, queue, running sessions, reservations and sandbox. Data refreshes every 10 seconds."
+  },
+  "tabs": {
+    "sessions": "Sessions",
+    "queue": "Queue",
+    "reservations": "Reservations",
+    "violations": "CPU abuse",
+    "sandbox": "Sandbox"
+  },
+  "summary": {
+    "lab": "Session host",
+    "state": {
+      "connected": "Connected",
+      "lost": "Connection lost",
+      "checking": "Checking connection"
+    },
+    "lostSince": "Lost since",
+    "lastSeen": "Last response",
+    "runtime": "Isolation runtime",
+    "memory": "Memory",
+    "memoryTotal": "Total",
+    "memoryReserved": "Reserved for system",
+    "memoryAvailable": "For sessions",
+    "sessions": "Sessions",
+    "sessionCounts": "{{running}} running, {{pending}} waiting",
+    "capacity": "Capacity by profile",
+    "profile": "Profile",
+    "free": "Free",
+    "used": "Used",
+    "reserved": "Reserved",
+    "total": "Total",
+    "slotNote": "A slot is the memory of one session of that profile without network; free slots do not account for waiting sessions or reservations about to start."
+  },
+  "filter": {
+    "scope": "Scope",
+    "active": "Not ended",
+    "ended": "Ended",
+    "all": "All",
+    "owner": "User ID",
+    "sort": "Sort by",
+    "sortCpu": "Highest CPU",
+    "sortCreated": "Newest"
+  },
+  "table": {
+    "owner": "User",
+    "you": "You",
+    "priority": "Priority",
+    "profile": "Profile",
+    "image": "Image",
+    "phase": "Phase",
+    "memory": "Memory",
+    "remaining": "Remaining",
+    "waiting": "Waiting",
+    "session": "Session",
+    "empty": "No data.",
+    "total": "{{total}} sessions in total",
+    "cpu": "CPU"
+  },
+  "actions": {
+    "watch": "Watch live",
+    "recording": "Replay recording",
+    "terminate": "Terminate session"
+  },
+  "terminate": {
+    "title": "Terminate session?",
+    "body": "The session environment is removed immediately and the user loses the terminal. The session ends with reason ADMIN.",
+    "confirm": "Terminate session"
+  },
+  "view": {
+    "liveTitle": "Live view",
+    "recordingTitle": "Session recording"
+  },
+  "terminal": {
+    "interactive": "Terminal",
+    "viewOnly": "View only",
+    "reconnect": "Reconnect",
+    "state": {
+      "connecting": "Connecting",
+      "open": "Connected",
+      "ended": "Session ended",
+      "replaced": "Session is open elsewhere",
+      "failed": "Disconnected"
+    }
+  },
+  "status": {
+    "queuePosition": "Queue position: {{position}}",
+    "remaining": "{{time}} left",
+    "extend": "Extend 15 minutes",
+    "warning": {
+      "IDLE": "The session is idle and will be terminated at {{time}}. Press any key to keep it.",
+      "CPU_ABUSE": "The session is using CPU abnormally and will be terminated at {{time}} unless usage drops."
+    }
+  },
+  "priority": {
+    "EXAM": "Exam",
+    "PRACTICE": "Practice",
+    "LAB_CI": "Test run"
+  },
+  "phase": {
+    "PENDING": "Waiting",
+    "PROVISIONING": "Provisioning",
+    "READY": "Ready",
+    "EXPIRING": "Expiring",
+    "TERMINATED": "Terminated",
+    "FAILED": "Failed",
+    "LOST": "Host lost"
+  },
+  "endReason": {
+    "COMPLETED": "Completed",
+    "EXPIRED": "Expired",
+    "IDLE": "Idle",
+    "CANCELLED": "Cancelled",
+    "ADMIN": "Terminated by administrator",
+    "QUEUE_TIMEOUT": "Queue timeout",
+    "PROVISION_FAILED": "Provisioning failed",
+    "NODE_LOST": "Session host lost",
+    "OUT_OF_MEMORY": "Out of memory",
+    "ENVIRONMENT_FAILED": "Environment failed",
+    "RESOURCE_ABUSE": "CPU abuse"
+  },
+  "reservations": {
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "create": "New reservation",
+    "ref": "Reservation ID",
+    "quota": "Quota account",
+    "window": "Window",
+    "slots": "Slots",
+    "save": "Save",
+    "cancel": "Cancel reservation",
+    "confirmCancel": "Cancel reservation {{ref}}? Running sessions are not affected.",
+    "start": "Start",
+    "end": "End",
+    "submit": "Reserve",
+    "shortage": "Not enough capacity: {{required}} needed, {{available}} available. Pick a suggested window:",
+    "note": "Reservation slots are counted with the mirror-network session cost, so they may differ from the capacity card.",
+    "edit": "Edit",
+    "invalid": "An ID, account, image, at least 1 slot and a window of at least 15 minutes are required."
+  },
+  "violations": {
+    "detectedAt": "Detected at",
+    "action": "Action",
+    "actions": {
+      "WARNED": "Warned",
+      "TERMINATED": "Session terminated",
+      "REPORTED": "Reported to proctor"
+    }
+  },
+  "sandbox": {
+    "create": "New test session",
+    "image": "Image",
+    "ttl": "Duration (minutes)",
+    "count": "Sessions",
+    "reservationRef": "Reservation ID (optional)",
+    "hint": "The session is created for you and charged to account {{quota}}. Each user may have one unfinished Practice and one Exam session; create several at once with Test run.",
+    "submit": "Create session",
+    "mine": "My sessions",
+    "empty": "Select or create a session to open a terminal.",
+    "failure": "Error details"
+  },
+  "common": {
+    "loading": "Loading…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "prev": "Previous",
+    "next": "Next",
+    "retry": "Retry"
+  },
+  "units": {
+    "gib": "{{value}} GiB"
   }
 }

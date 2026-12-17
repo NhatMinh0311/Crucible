@@ -14,6 +14,179 @@
     "RESERVATION_SLOTS_IN_USE": "Không thể giảm số chỗ đặt trước xuống dưới số chỗ đang dùng.",
     "RESERVATION_CLOSED": "Đặt trước đã hủy hoặc đã qua giờ kết thúc.",
     "CAPACITY_UNAVAILABLE": "Không đủ sức chứa trong khung giờ đã chọn. Chọn khung giờ khác.",
-    "ENVIRONMENT_NOT_ALLOWED": "Môi trường của bài lab không được phép trên hệ thống này. Liên hệ quản trị."
+    "ENVIRONMENT_NOT_ALLOWED": "Môi trường của bài lab không được phép trên hệ thống này. Liên hệ quản trị.",
+    "RESERVATION_STARTED": "Đặt trước đã bắt đầu giữ chỗ: chỉ đổi được số chỗ, không đổi được giờ."
+  },
+  "page": {
+    "subtitle": "Máy phiên, hàng đợi, phiên đang chạy, đặt trước và phòng thử. Dữ liệu tự làm mới mỗi 10 giây."
+  },
+  "tabs": {
+    "sessions": "Phiên",
+    "queue": "Hàng đợi",
+    "reservations": "Đặt trước",
+    "violations": "Dùng CPU bất thường",
+    "sandbox": "Phòng thử"
+  },
+  "summary": {
+    "lab": "Máy phiên",
+    "state": {
+      "connected": "Đang kết nối",
+      "lost": "Mất kết nối",
+      "checking": "Đang kiểm tra kết nối"
+    },
+    "lostSince": "Mất kết nối từ",
+    "lastSeen": "Phản hồi gần nhất",
+    "runtime": "Runtime cách ly",
+    "memory": "Bộ nhớ",
+    "memoryTotal": "Tổng",
+    "memoryReserved": "Dành cho hệ thống",
+    "memoryAvailable": "Dành cho phiên",
+    "sessions": "Phiên",
+    "sessionCounts": "{{running}} đang chạy, {{pending}} đang chờ",
+    "capacity": "Sức chứa theo mức",
+    "profile": "Mức",
+    "free": "Trống",
+    "used": "Dùng",
+    "reserved": "Đặt trước",
+    "total": "Tổng",
+    "slotNote": "Một chỗ là bộ nhớ của một phiên mức đó không dùng mạng; chỗ trống chưa trừ phiên đang chờ và đặt trước sắp bắt đầu."
+  },
+  "filter": {
+    "scope": "Phạm vi",
+    "active": "Chưa kết thúc",
+    "ended": "Đã kết thúc",
+    "all": "Tất cả",
+    "owner": "Mã người dùng",
+    "sort": "Sắp theo",
+    "sortCpu": "CPU cao nhất",
+    "sortCreated": "Mới tạo nhất"
+  },
+  "table": {
+    "owner": "Người dùng",
+    "you": "Bạn",
+    "priority": "Độ ưu tiên",
+    "profile": "Mức",
+    "image": "Image",
+    "phase": "Pha",
+    "memory": "Bộ nhớ",
+    "remaining": "Còn lại",
+    "waiting": "Đã chờ",
+    "session": "Phiên",
+    "empty": "Không có dữ liệu.",
+    "total": "Tổng {{total}} phiên",
+    "cpu": "CPU"
+  },
+  "actions": {
+    "watch": "Xem trực tiếp",
+    "recording": "Xem lại bản ghi",
+    "terminate": "Kết thúc phiên"
+  },
+  "terminate": {
+    "title": "Kết thúc phiên?",
+    "body": "Môi trường của phiên bị xóa ngay, người dùng mất kết nối terminal. Phiên kết thúc với lý do ADMIN.",
+    "confirm": "Kết thúc phiên"
+  },
+  "view": {
+    "liveTitle": "Xem trực tiếp",
+    "recordingTitle": "Bản ghi phiên"
+  },
+  "terminal": {
+    "interactive": "Terminal",
+    "viewOnly": "Chỉ xem",
+    "reconnect": "Kết nối lại",
+    "state": {
+      "connecting": "Đang kết nối",
+      "open": "Đã kết nối",
+      "ended": "Phiên đã kết thúc",
+      "replaced": "Phiên đang được mở ở nơi khác",
+      "failed": "Mất kết nối"
+    }
+  },
+  "status": {
+    "queuePosition": "Vị trí trong hàng đợi: {{position}}",
+    "remaining": "Còn {{time}}",
+    "extend": "Gia hạn 15 phút",
+    "warning": {
+      "IDLE": "Phiên không có thao tác và sẽ bị kết thúc lúc {{time}}. Gõ phím bất kỳ để giữ phiên.",
+      "CPU_ABUSE": "Phiên dùng CPU bất thường và sẽ bị kết thúc lúc {{time}} nếu mức dùng không giảm."
+    }
+  },
+  "priority": {
+    "EXAM": "Thi",
+    "PRACTICE": "Luyện tập",
+    "LAB_CI": "Chạy thử"
+  },
+  "phase": {
+    "PENDING": "Đang chờ",
+    "PROVISIONING": "Đang dựng",
+    "READY": "Sẵn sàng",
+    "EXPIRING": "Sắp hết giờ",
+    "TERMINATED": "Đã kết thúc",
+    "FAILED": "Thất bại",
+    "LOST": "Mất máy phiên"
+  },
+  "endReason": {
+    "COMPLETED": "Hoàn thành",
+    "EXPIRED": "Hết giờ",
+    "IDLE": "Không hoạt động",
+    "CANCELLED": "Đã hủy",
+    "ADMIN": "Quản trị viên kết thúc",
+    "QUEUE_TIMEOUT": "Chờ quá lâu",
+    "PROVISION_FAILED": "Dựng môi trường lỗi",
+    "NODE_LOST": "Máy phiên mất kết nối",
+    "OUT_OF_MEMORY": "Vượt giới hạn bộ nhớ",
+    "ENVIRONMENT_FAILED": "Môi trường lỗi",
+    "RESOURCE_ABUSE": "Dùng CPU bất thường"
+  },
+  "reservations": {
+    "prevWeek": "Tuần trước",
+    "nextWeek": "Tuần sau",
+    "create": "Tạo đặt trước",
+    "ref": "Mã đặt trước",
+    "quota": "Tài khoản hạn mức",
+    "window": "Khung giờ",
+    "slots": "Chỗ",
+    "save": "Lưu",
+    "cancel": "Hủy đặt trước",
+    "confirmCancel": "Hủy đặt trước {{ref}}? Phiên đang chạy không bị ảnh hưởng.",
+    "start": "Bắt đầu",
+    "end": "Kết thúc",
+    "submit": "Đặt trước",
+    "shortage": "Không đủ chỗ: cần {{required}}, còn {{available}}. Chọn một khung giờ gợi ý:",
+    "note": "Số chỗ đặt trước tính theo chi phí phiên có mạng mirror nên có thể khác số chỗ ở thẻ sức chứa.",
+    "edit": "Sửa",
+    "invalid": "Cần đủ mã, tài khoản, image, ít nhất 1 chỗ và khung giờ dài ít nhất 15 phút."
+  },
+  "violations": {
+    "detectedAt": "Phát hiện lúc",
+    "action": "Xử lý",
+    "actions": {
+      "WARNED": "Đã cảnh báo",
+      "TERMINATED": "Đã kết thúc phiên",
+      "REPORTED": "Đã báo giám thị"
+    }
+  },
+  "sandbox": {
+    "create": "Tạo phiên thử",
+    "image": "Image",
+    "ttl": "Thời lượng (phút)",
+    "count": "Số phiên",
+    "reservationRef": "Mã đặt trước (tùy chọn)",
+    "hint": "Phiên tạo cho chính bạn, tính vào tài khoản {{quota}}. Mỗi người một phiên Luyện tập và một phiên Thi chưa kết thúc; tạo nhiều phiên cùng lúc bằng Chạy thử.",
+    "submit": "Tạo phiên",
+    "mine": "Phiên của tôi",
+    "empty": "Chọn hoặc tạo một phiên để mở terminal.",
+    "failure": "Chi tiết lỗi"
+  },
+  "common": {
+    "loading": "Đang tải…",
+    "cancel": "Hủy",
+    "close": "Đóng",
+    "prev": "Trang trước",
+    "next": "Trang sau",
+    "retry": "Thử lại"
+  },
+  "units": {
+    "gib": "{{value}} GiB"
   }
 }

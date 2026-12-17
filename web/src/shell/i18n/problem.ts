@@ -16,7 +16,8 @@ export function traceReference(problem: ApiProblem | undefined) {
  */
 export function problemMessage(i18n: I18n, problem: ApiProblem | undefined, ns: ModuleNamespace) {
   const t = i18n.getFixedT(i18n.language, 'shell')
-  if (!problem) return t('errors.network')
+  // Không có phản hồi: undefined, hoặc đối tượng rỗng (không code, không status) do client ném khi fetch lỗi.
+  if (!problem || (problem.code === undefined && problem.status === undefined)) return t('errors.network')
   const code = problem.code
   if (code) {
     for (const n of [ns, 'shell']) {

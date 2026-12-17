@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-11 |
-| Phiên bản | 1.1 |
+| Phiên bản | 1.2 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01, CR-DOC-10 (use case), CR-DOC-03 mục 6 (giao thức terminal), AGENTS.md mục 4 |
 
@@ -108,7 +108,7 @@ flowchart LR
 | SCR-28 | Xem trực tiếp terminal, xem lại bản ghi | Giảng viên, trợ giảng | M3 (nhúng thành phần của M1) | UC15 |
 | SCR-29 | Tín hiệu gian lận, đề xuất và biên bản | Giảng viên, trợ giảng | M3 | UC16 |
 | SCR-30 | Bảng điểm, xuất CSV, công bố điểm, xử lý phúc khảo | Giảng viên (trợ giảng xem, góp ý) | M3 | UC17, UC18 |
-| SCR-40 | Sức chứa của máy phiên theo mức tài nguyên, trạng thái kết nối máy phiên, hàng đợi, đặt trước, phiên đang chạy, lần phát hiện dùng CPU bất thường | Quản trị | M1 | UC20 |
+| SCR-40 | Sức chứa của máy phiên theo mức tài nguyên, trạng thái kết nối máy phiên, hàng đợi, đặt trước, phiên đang chạy, lần phát hiện dùng CPU bất thường; phòng thử để quản trị viên tự tạo phiên, dùng terminal, xem lại bản ghi (spec 015) | Quản trị | M1 | UC20 |
 | SCR-41 | Tài khoản, vai trò, trần hạn mức của từng giảng viên (giờ máy, phiên đồng thời, chỗ × giờ đặt trước) và mức đã dùng; lịch sử phát hiện dùng CPU bất thường của người dùng | Quản trị | Nền tảng, M1 | UC19 |
 | SCR-42 | Tham số hệ thống theo nhóm: giá trị, mặc định, khoảng hợp lệ, phạm vi hiệu lực, lịch sử sửa | Quản trị | Nền tảng (gọi API của M1, M2, M3) | UC22 |
 
@@ -317,3 +317,4 @@ mỗi lần đăng nhập và gửi theo ngôn ngữ đó (mặc định tiếng
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 17/12/2026 | SCR-12: ẩn dải cảnh báo khi nhận khung `warning-cleared` (CR-DOC-03 mục 6) |
+| 1.2 | 17/12/2026 | SCR-40: thêm phòng thử của quản trị viên (spec 015) |
