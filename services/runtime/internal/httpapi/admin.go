@@ -89,8 +89,7 @@ func (s *Server) ListSessionEvents(ctx context.Context, req api.ListSessionEvent
 	}
 	// Dữ liệu gồm dòng lệnh đã nhập và địa chỉ IP: ghi nhật ký người đọc (spec 018 FR-002).
 	slog.InfoContext(ctx, "quản trị viên đọc nhật ký sự kiện của phiên", "session", req.SessionId, "sub", p.Subject)
-	pool := s.Sessions.Pool()
-	rows, err := store.ListSessionEvents(ctx, pool, req.SessionId)
+	rows, err := s.Sessions.SessionEvents(ctx, req.SessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -103,12 +102,12 @@ func (s *Server) ListSessionEvents(ctx context.Context, req api.ListSessionEvent
 		}
 		out.Items = append(out.Items, ev)
 	}
-	u, err := store.GetSessionUsage(ctx, pool, req.SessionId)
+	u, err := s.Sessions.SessionUsage(ctx, req.SessionId)
 	if err != nil {
 		return nil, err
 	}
 	if u != nil {
-		// week_start là ngày thứ Hai giờ Việt Nam (BR-M1.3): trả mốc 00:00 giờ Việt Nam theo UTC như QuotaAccount.
+		// week_start là ngày thứ Hai giờ Việt Nam (BR-M1.3): trả mốc 00:00 giờ Việt Nam, viết theo UTC.
 		w := u.WeekStart
 		week := time.Date(w.Year(), w.Month(), w.Day(), 0, 0, 0, 0, capacity.VN).UTC()
 		out.Usage = &api.SessionUsage{QuotaAccountRef: u.QuotaAccountRef, WeekStartsAt: week, Minutes: u.Minutes}

@@ -258,5 +258,12 @@ func (s *Service) LabStatus(ctx context.Context) (api.LabStatus, error) {
 
 func ceilDiv(a, b int64) int64 { return (a + b - 1) / b }
 
-// Pool trả kết nối CSDL dùng chung cho các truy vấn chỉ đọc của API quản trị (spec 018).
-func (s *Service) Pool() store.Querier { return s.store.Pool }
+// SessionEvents trả các sự kiện outbox của phiên theo thứ tự ghi (spec 018 FR-002).
+func (s *Service) SessionEvents(ctx context.Context, id uuid.UUID) ([]store.OutboxEvent, error) {
+	return store.ListSessionEvents(ctx, s.store.Pool, id)
+}
+
+// SessionUsage trả dòng sổ giờ máy của phiên; nil khi chưa ghi.
+func (s *Service) SessionUsage(ctx context.Context, id uuid.UUID) (*store.SessionUsage, error) {
+	return store.GetSessionUsage(ctx, s.store.Pool, id)
+}

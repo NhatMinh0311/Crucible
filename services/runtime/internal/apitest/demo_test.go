@@ -35,6 +35,14 @@ func TestDemoAPI(t *testing.T) {
 		if code, b := h.do(admin, http.MethodPost, "/v1/sessions/"+real+"/exec", execBody); code != http.StatusNotFound {
 			t.Errorf("ADMIN chạy lệnh trên phiên thật của mình: %d %v", code, b)
 		}
+		// Phiên thử của quản trị viên khác: không chạy lệnh được (điều kiện chủ phiên).
+		admin2 := caller{sub: "33333333-3333-3333-3333-333333333333", roles: "ADMIN"}
+		_, b2 := h.do(admin2, http.MethodPost, "/v1/sessions", adminSessionBody(admin2.sub, nil), "Idempotency-Key", newKey())
+		other2 := b2["id"].(string)
+		h.waitPhases(map[string]int{"READY": 4})
+		if code, b := h.do(admin, http.MethodPost, "/v1/sessions/"+other2+"/exec", execBody); code != http.StatusNotFound {
+			t.Errorf("ADMIN chạy lệnh trên phiên thử của ADMIN khác: %d %v", code, b)
+		}
 		content := caller{sub: "service-account-content", scopes: "runtime.exec"}
 		if code, b := h.do(content, http.MethodPost, "/v1/sessions/"+other+"/exec", execBody); code != http.StatusOK {
 			t.Errorf("scope runtime.exec giữ quyền cũ: %d %v", code, b)
