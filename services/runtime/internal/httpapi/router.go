@@ -31,6 +31,19 @@ type Options struct {
 	Log      *slog.Logger
 }
 
+// decodePath bỏ phần mã hóa phần trăm không cần thiết của đường dẫn trước khi định tuyến và kiểm tra theo hợp đồng.
+// Trình duyệt (openapi-fetch dùng encodeURIComponent) gửi `demo:x` thành `demo%3Ax`; kin-openapi so chuỗi chưa giải mã
+// với mẫu `Ref` nên trả 400. `%2F` (dấu / đã mã hóa) được giữ để không đổi cách định tuyến.
+func decodePath(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawPath != "" && !strings.Contains(strings.ToLower(r.URL.RawPath), "%2f") {
+			r = r.Clone(r.Context()) // Clone chép cả URL
+			r.URL.RawPath = ""
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // NewHandler trả http.Handler của runtime-api.
 func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, error) {
 	spec, err := api.GetSpec()
@@ -97,7 +110,7 @@ func NewHandler(server api.StrictServerInterface, opts Options) (http.Handler, e
 	// Tải bản ghi theo đường dẫn có chữ ký: qua bộ kiểm tra yêu cầu nhưng không qua xác thực bằng token (spec 009 FR-007).
 	mux.Handle("GET /v1/recordings/{sessionId}", normalizeJSON(validate(apiHandler)))
 	mux.Handle("/", protected)
-	return trace.Middleware(metrics.HTTP(mux)), nil
+	return trace.Middleware(metrics.HTTP(decodePath(mux))), nil
 }
 
 // operation ghi operationId của hợp đồng cho chỉ số crucible_http_requests_total.
