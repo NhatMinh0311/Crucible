@@ -25,7 +25,12 @@ export function RecordingPlayer({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     if (!url || !host.current) return
-    const player = AsciinemaPlayer.create(url, host.current, { fit: 'width', terminalFontFamily: '"IBM Plex Mono", monospace' })
+    const player = AsciinemaPlayer.create(url, host.current, {
+      // Tải ngay khi mở: đường dẫn ký hết hạn sau 5 phút, không đợi người xem bấm phát.
+      preload: true,
+      fit: 'width',
+      terminalFontFamily: '"IBM Plex Mono", monospace',
+    })
     return () => player.dispose()
   }, [url])
 

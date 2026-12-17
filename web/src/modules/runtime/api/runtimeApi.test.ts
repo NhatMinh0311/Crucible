@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { initI18n } from '@/shell/i18n/i18n'
+import { problemMessage } from '@/shell/i18n/problem'
 
 const client = vi.hoisted(() => ({ POST: vi.fn(), GET: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }))
 vi.mock('@/shell/api/client', () => ({ runtimeApi: client }))
@@ -17,6 +19,10 @@ describe('client runtime-api của SCR-40', () => {
     client.GET.mockResolvedValueOnce({ error: { code: 'FORBIDDEN', status: 403 } })
     await expect(api.getLabStatus()).rejects.toEqual({ code: 'FORBIDDEN', status: 403 })
     client.GET.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    await expect(api.getLabStatus()).rejects.toEqual({})
+    const err = await api.getLabStatus().catch((e: unknown) => e)
+    expect(err).toEqual({})
+    const i18n = initI18n('vi')
+    await i18n.changeLanguage('vi')
+    expect(problemMessage(i18n, err as object, 'runtime')).toMatch(/^Không kết nối được/)
   })
 })

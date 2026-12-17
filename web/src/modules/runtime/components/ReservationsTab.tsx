@@ -107,19 +107,27 @@ function validDate(value: string): Date | undefined {
 type ResizeBody = { slots?: number; startsAt?: string; endsAt?: string }
 
 /** Một đặt trước: đổi số chỗ hoặc khung giờ (giờ chỉ đổi được trước khi bắt đầu giữ chỗ, máy chủ kiểm), hủy. */
-function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (body: ResizeBody) => void; onCancel: () => void }) {
+export function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (body: ResizeBody) => void; onCancel: () => void }) {
   const { t } = useTranslation('runtime')
   const fmt = useFormat()
   const [editing, setEditing] = useState(false)
   const [slots, setSlots] = useState(r.slots)
   const [start, setStart] = useState(() => toVnInput(new Date(r.startsAt)))
   const [end, setEnd] = useState(() => toVnInput(new Date(r.endsAt)))
+  // Mở sửa: nạp giá trị mới nhất, tránh ghi đè thay đổi của nơi khác bằng dữ liệu cũ (review PR #97).
+  const startEdit = () => {
+    setSlots(r.slots)
+    setStart(toVnInput(new Date(r.startsAt)))
+    setEnd(toVnInput(new Date(r.endsAt)))
+    setEditing(true)
+  }
   const s = validDate(start)
   const e = validDate(end)
   const body: ResizeBody = {}
   if (slots !== r.slots) body.slots = slots
-  if (s && s.getTime() !== new Date(r.startsAt).getTime()) body.startsAt = s.toISOString()
-  if (e && e.getTime() !== new Date(r.endsAt).getTime()) body.endsAt = e.toISOString()
+  // So theo giá trị ô (phút): giờ có giây lẻ không bị gửi lại khi chỉ đổi số chỗ; đổi giờ sau khi giữ chỗ bị từ chối.
+  if (s && start !== toVnInput(new Date(r.startsAt))) body.startsAt = s.toISOString()
+  if (e && end !== toVnInput(new Date(r.endsAt))) body.endsAt = e.toISOString()
   const valid = Number.isInteger(slots) && slots >= 1 && !!s && !!e && s < e
   const field = 'h-8 border border-rule bg-surface px-1 font-mono'
   return (
@@ -155,7 +163,7 @@ function ReservationRow({ r, onResize, onCancel }: { r: Reservation; onResize: (
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>{t('common.cancel')}</Button>
           </>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t('reservations.edit')}</Button>
+          <Button size="sm" variant="outline" onClick={startEdit}>{t('reservations.edit')}</Button>
         )}
         <Button size="sm" variant="ghost" onClick={onCancel} title={t('reservations.cancel')}>
           <Trash2 className="size-4 text-danger" aria-hidden />
@@ -208,7 +216,8 @@ function CreateReservation({ me, onDone }: { me: string | undefined; onDone: () 
         <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('reservations.quota')}</span>
           <input className={`${field} w-full`} value={quota} onChange={(e) => setQuota(e.target.value)} /></label>
         <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('sandbox.image')}</span>
-          <input className={`${field} w-full`} value={image} list="demo-images" onChange={(e) => setImage(e.target.value)} /></label>
+          <input className={`${field} w-full`} value={image} list="reservation-images" onChange={(e) => setImage(e.target.value)} />
+          <datalist id="reservation-images">{DEMO_IMAGES.map((i) => <option key={i} value={i} />)}</datalist></label>
         <label className="space-y-1"><span className="label-mono block text-muted-foreground">{t('table.profile')}</span>
           <select className={`${field} w-full`} value={profile} onChange={(e) => setProfile(e.target.value as Profile)}>
             {PROFILES.map((p) => <option key={p} value={p}>{p}</option>)}

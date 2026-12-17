@@ -14,7 +14,8 @@
     "RESERVATION_SLOTS_IN_USE": "Không thể giảm số chỗ đặt trước xuống dưới số chỗ đang dùng.",
     "RESERVATION_CLOSED": "Đặt trước đã hủy hoặc đã qua giờ kết thúc.",
     "CAPACITY_UNAVAILABLE": "Không đủ sức chứa trong khung giờ đã chọn. Chọn khung giờ khác.",
-    "ENVIRONMENT_NOT_ALLOWED": "Môi trường của bài lab không được phép trên hệ thống này. Liên hệ quản trị."
+    "ENVIRONMENT_NOT_ALLOWED": "Môi trường của bài lab không được phép trên hệ thống này. Liên hệ quản trị.",
+    "RESERVATION_STARTED": "Đặt trước đã bắt đầu giữ chỗ: chỉ đổi được số chỗ, không đổi được giờ."
   },
   "page": {
     "subtitle": "Máy phiên, hàng đợi, phiên đang chạy, đặt trước và phòng thử. Dữ liệu tự làm mới mỗi 10 giây."
