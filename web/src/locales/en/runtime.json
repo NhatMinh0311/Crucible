@@ -80,7 +80,8 @@
   "actions": {
     "watch": "Watch live",
     "recording": "Replay recording",
-    "terminate": "Terminate session"
+    "terminate": "Terminate session",
+    "events": "Event log"
   },
   "terminate": {
     "title": "Terminate session?",
@@ -157,7 +158,9 @@
     "shortage": "Not enough capacity: {{required}} needed, {{available}} available. Pick a suggested window:",
     "note": "Reservation slots are counted with the mirror-network session cost, so they may differ from the capacity card.",
     "edit": "Edit",
-    "invalid": "An ID, account, image, at least 1 slot and a window of at least 15 minutes are required."
+    "invalid": "An ID, account, image, at least 1 slot and a window of at least 15 minutes are required.",
+    "capacityPreview": "This window has {{available}} slots left to reserve ({{reserved}} reserved of {{total}}).",
+    "capacityShort": "The requested {{slots}} slots exceed what is left."
   },
   "violations": {
     "detectedAt": "Detected at",
@@ -233,5 +236,52 @@
     "defaultsUnavailable": "Default values (system settings) could not be loaded; fill in the fields manually.",
     "demoAccount": "Sandbox account",
     "addNeedsList": "Adding an instructor is available once the list has loaded, so existing ceilings can be checked."
+  },
+  "advanced": {
+    "title": "Advanced (demo)",
+    "note": "Lab environment options, to demonstrate M1 before M2's lab editor exists. The server only grants allowed capabilities.",
+    "network": "Network",
+    "networkNone": "No network",
+    "networkMirror": "Package mirror",
+    "netAdmin": "Grant NET_ADMIN (firewall labs, gVisor only)",
+    "cpuIntensive": "CPU-intensive lab (no CPU abuse monitoring)",
+    "files": "Initial files (up to {{max}})",
+    "filePath": "Path of file {{n}}",
+    "fileMode": "Mode of file {{n}}",
+    "fileContent": "Content of file {{n}}",
+    "removeFile": "Remove file {{n}}",
+    "addFile": "Add file",
+    "setup": "Setup script (runs with /bin/sh -e after files are written; failure makes the session FAILED)",
+    "pathPlaceholder": "/root/a.txt",
+    "setupPlaceholder": "apt-get install -y nginx\n# or exit 1 to try a FAILED session",
+    "invalid": "The Advanced section has invalid fields (file paths must be absolute, modes octal such as 0644)."
+  },
+  "exec": {
+    "title": "Check command (demo)",
+    "note": "The same API M2 uses to grade steps. CHECK runs with the /.crucible-bin toolkit and a minimal PATH; RESTORE runs as root in the session.",
+    "purpose": "Purpose",
+    "timeout": "Timeout (seconds, max {{max}})",
+    "run": "Run",
+    "script": "Script",
+    "exitCode": "Exit code",
+    "duration": "Duration: {{ms}} ms",
+    "timedOut": "Timed out",
+    "invalidCommand": "Invalid command (126/127)",
+    "purposes": {
+      "CHECK": "CHECK (verify)",
+      "RESTORE": "RESTORE (restore)"
+    }
+  },
+  "events": {
+    "title": "Event log",
+    "note": "runtime.* events M1 sent to M2, M3 (kept 7 days after sending). Includes entered command lines and IP addresses; reads are logged.",
+    "usage": "Machine-time ledger: {{minutes}} minutes, account {{account}}, week starting {{week}}.",
+    "type": "Type",
+    "createdAt": "Recorded",
+    "sent": "Sent",
+    "sentYes": "Sent",
+    "sentNo": "Pending",
+    "data": "Data",
+    "empty": "No events."
   }
 }

@@ -115,3 +115,22 @@ export async function listQuotaAccounts(query: { rootOnly?: boolean; parentRef?:
 export async function putQuotaAccount(quotaAccountRef: string, body: QuotaAccountPut) {
   return unwrap(await send(runtimeApi.PUT('/v1/quota-accounts/{quotaAccountRef}', { params: { path: { quotaAccountRef } }, body })))
 }
+
+// Phục vụ trình diễn M1 (spec 018).
+export type ExecRequest = S['ExecRequest']
+export type ExecResult = operations['execInSession']['responses']['200']['content']['application/json']
+export type SessionEvent = S['SessionEvent']
+export type SessionUsage = S['SessionUsage']
+export type RenderedEnvironment = S['RenderedEnvironment']
+
+export async function execInSession(sessionId: string, body: ExecRequest) {
+  return unwrap(await send(runtimeApi.POST('/v1/sessions/{sessionId}/exec', { params: { path: { sessionId } }, body })))
+}
+
+export async function listSessionEvents(sessionId: string) {
+  return unwrap(await send(runtimeApi.GET('/v1/sessions/{sessionId}/events', { params: { path: { sessionId } } })))
+}
+
+export async function getCapacity(query: { profile: Profile; from: string; to: string }) {
+  return unwrap(await send(runtimeApi.GET('/v1/capacity', { params: { query } })))
+}
