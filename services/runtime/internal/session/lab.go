@@ -31,11 +31,17 @@ func (s *Service) LabLost() bool { return s.labLost.Load() }
 // labFailed xét lần đọc máy phiên lỗi: lỗi liên tục quá LabLostAfter kể từ lần thành công gần nhất thì đánh dấu mất kết
 // nối. Chưa từng đọc được lần nào thì không đánh dấu (khởi động khi máy phiên chưa sẵn sàng: chưa có phiên nào chạy).
 func (s *Service) labFailed(ctx context.Context) {
+	if s.labLost.Load() {
+		// Quét lại mỗi lần đọc lỗi: bắt phiên vừa READY sau lần quét trước (lần dựng đang chạy dở lúc mất kết nối).
+		s.markLost(ctx, s.now())
+		return
+	}
 	ok := s.labOKAt.Load()
-	if ok == 0 || s.labLost.Load() || s.now().Sub(time.Unix(0, ok)) <= s.labLostAfter() {
+	if ok == 0 || s.now().Sub(time.Unix(0, ok)) <= s.labLostAfter() {
 		return
 	}
 	s.labLost.Store(true)
+	s.lostPending.Store(true)
 	s.log.Error("máy phiên mất kết nối", "since", time.Unix(0, ok).UTC())
 	s.markLost(ctx, s.now())
 }
@@ -43,14 +49,20 @@ func (s *Service) labFailed(ctx context.Context) {
 // labResponded ghi lần đọc thành công; đang mất kết nối thì dọn phiên LOST ở nền.
 func (s *Service) labResponded(ctx context.Context) {
 	s.labOKAt.Store(s.now().UnixNano())
-	if !s.labLost.Load() {
+	if !s.lostPending.Load() {
+		if s.labLost.CompareAndSwap(true, false) {
+			s.Kick()
+		}
 		return
 	}
 	if s.recovering.CompareAndSwap(false, true) {
 		s.wg.Go(func() {
 			defer s.recovering.Store(false)
+			// Dọn trước rồi mới mở lại hàng đợi; còn môi trường xóa lỗi thì vẫn mở, thử dọn lại ở lần đọc sau (plan 014).
 			if s.recoverLost(ctx) {
-				s.labLost.Store(false)
+				s.lostPending.Store(false)
+			}
+			if s.labLost.CompareAndSwap(true, false) {
 				s.log.Info("máy phiên kết nối lại")
 				s.Kick()
 			}
@@ -163,6 +175,8 @@ func (s *Service) recoverLost(ctx context.Context) bool {
 // (mạng, bộ chuyển tiếp của phiên mirror được tạo trước container) và phiên chờ dọn sau khi mất máy phiên được giữ.
 // Liệt kê tài nguyên trước khi đọc phiên: phiên được cấp sau lúc liệt kê không có tài nguyên nào trong danh sách.
 func (s *Service) ReconcileOrphans(ctx context.Context) {
+	// Phiên READY từ lúc liệt kê trở đi có thể chưa có container trong danh sách: giữ, không xét mất container.
+	listedAt := s.now()
 	instances, err := s.drv.List(ctx)
 	if err != nil {
 		s.log.Warn("liệt kê môi trường để đối soát", "err", err)
@@ -183,7 +197,11 @@ func (s *Service) ReconcileOrphans(ctx context.Context) {
 	for _, sess := range append(active, lost...) {
 		switch sess.Phase {
 		case store.PhaseReady, store.PhaseExpiring:
-			running[sess.ID] = sess
+			if sess.ReadyAt != nil && sess.ReadyAt.Before(listedAt) {
+				running[sess.ID] = sess
+			} else {
+				keepSession[sess.ID] = true
+			}
 		default:
 			keepSession[sess.ID] = true // PROVISIONING, LOST (dọn khi kết nối lại), PENDING
 		}
@@ -214,7 +232,8 @@ func (s *Service) ReconcileOrphans(ctx context.Context) {
 		if !found[id] {
 			// Container bị xóa ngoài runtime-api: BR-M1.12, lý do ADMIN.
 			if _, err := s.terminateIf(ctx, id, api.EndReasonADMIN, func(x *store.Session, _ time.Time) bool {
-				return x.Phase == store.PhaseReady || x.Phase == store.PhaseExpiring
+				return (x.Phase == store.PhaseReady || x.Phase == store.PhaseExpiring) && x.ReadyAt != nil &&
+					x.ReadyAt.Before(listedAt)
 			}); err != nil {
 				s.log.Warn("kết thúc phiên mất container", "session", id, "err", err)
 			}

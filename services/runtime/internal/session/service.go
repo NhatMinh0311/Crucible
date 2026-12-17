@@ -113,6 +113,9 @@ type Service struct {
 	labLost     atomic.Bool
 	recovering  atomic.Bool
 	reconciling atomic.Bool
+	// lostPending: còn phiên LOST chờ dọn (đặt lúc mất kết nối và lúc khởi động), tách khỏi labLost để môi trường xóa lỗi
+	// không khóa hàng đợi.
+	lostPending atomic.Bool
 	ready       chan struct{}
 	readyOne    sync.Once
 	sampling    atomic.Bool

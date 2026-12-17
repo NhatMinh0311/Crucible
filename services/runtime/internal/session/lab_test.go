@@ -102,6 +102,7 @@ func TestLabLost(t *testing.T) {
 		h.drv.Inject(uuid.New(), mồCôi)
 		_ = h.drv.Destroy(ctx, *lost.ContainerID) // xóa ngoài runtime-api
 
+		h.clock.advance(time.Second)
 		h.svc.ReconcileOrphans(ctx)
 		handles := map[string]bool{}
 		for _, in := range must(h.drv.List(ctx)) {

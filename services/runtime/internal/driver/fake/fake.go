@@ -5,9 +5,10 @@ package fake
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 )

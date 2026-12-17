@@ -29,7 +29,9 @@ func (s *Service) Kick() {
 // Lần đọc cũng là lần theo dõi máy phiên (BR-M1.11): lỗi liên tục quá LabLostAfter thì đánh dấu mất kết nối, đọc được
 // lại thì dọn phiên LOST.
 func (s *Service) RefreshMemory(ctx context.Context) {
-	total, err := s.drv.MemoryTotal(ctx)
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second) // đứt mạng không chặn vòng Run quá lâu (AC-R4.1)
+	total, err := s.drv.MemoryTotal(rctx)
+	cancel()
 	s.labUp.Store(err == nil)
 	if err != nil {
 		s.log.Warn("đọc bộ nhớ của máy phiên", "err", err)

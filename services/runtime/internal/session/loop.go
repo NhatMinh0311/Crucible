@@ -91,6 +91,7 @@ func (s *Service) Run(ctx context.Context) error {
 
 // Reconcile đối chiếu phiên chưa kết thúc trong CSDL với môi trường đang có (D11, BR-M1.12).
 func (s *Service) Reconcile(ctx context.Context) error {
+	s.lostPending.Store(true) // phiên LOST còn lại từ lần chạy trước được dọn ở lần đọc máy phiên đầu tiên (FR-005)
 	instances, err := s.drv.List(ctx)
 	if err != nil {
 		return err
