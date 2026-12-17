@@ -20,6 +20,10 @@ func (Unimplemented) FindCapacityWindows(context.Context, api.FindCapacityWindow
 	return nil, problem.ErrNotImplemented
 }
 
+func (Unimplemented) GetLabStatus(context.Context, api.GetLabStatusRequestObject) (api.GetLabStatusResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
 func (Unimplemented) ListQuotaAccounts(context.Context, api.ListQuotaAccountsRequestObject) (api.ListQuotaAccountsResponseObject, error) {
 	return nil, problem.ErrNotImplemented
 }
@@ -29,6 +33,14 @@ func (Unimplemented) GetQuotaAccount(context.Context, api.GetQuotaAccountRequest
 }
 
 func (Unimplemented) PutQuotaAccount(context.Context, api.PutQuotaAccountRequestObject) (api.PutQuotaAccountResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
+func (Unimplemented) DownloadRecording(context.Context, api.DownloadRecordingRequestObject) (api.DownloadRecordingResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
+func (Unimplemented) ListReservations(context.Context, api.ListReservationsRequestObject) (api.ListReservationsResponseObject, error) {
 	return nil, problem.ErrNotImplemented
 }
 
@@ -49,6 +61,10 @@ func (Unimplemented) ResizeReservation(context.Context, api.ResizeReservationReq
 }
 
 func (Unimplemented) ListResourceViolations(context.Context, api.ListResourceViolationsRequestObject) (api.ListResourceViolationsResponseObject, error) {
+	return nil, problem.ErrNotImplemented
+}
+
+func (Unimplemented) ListSessions(context.Context, api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {
 	return nil, problem.ErrNotImplemented
 }
 

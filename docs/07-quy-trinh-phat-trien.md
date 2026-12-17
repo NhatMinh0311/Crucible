@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-07 |
-| Phiên bản | 1.1 |
-| Ngày ban hành | 26/10/2026 |
+| Phiên bản | 1.2 |
+| Ngày ban hành | 14/12/2026 |
 | Tài liệu liên quan | CR-DOC-03 mục 2 (quản lý hợp đồng), CR-DOC-04 mục 5 (triển khai), `CONTRIBUTING.md`, `.github/` |
 
 ## 1. Phạm vi
@@ -58,17 +58,18 @@ Lệnh và thao tác chi tiết tại `CONTRIBUTING.md`.
 
 ## 4. Quyền sở hữu và review
 
-Mỗi đường dẫn có hai chủ sở hữu trong `.github/CODEOWNERS`: chủ module và một người review chéo. Lượt duyệt của một
-trong hai người thỏa điều kiện "Require review from Code Owners"; vì GitHub không cho tự duyệt, pull request của chủ
-module luôn được người còn lại duyệt.
+Mỗi đường dẫn trong `.github/CODEOWNERS` có chủ module và người review chéo. Lượt duyệt của một chủ sở hữu bất kỳ thỏa
+điều kiện "Require review from Code Owners"; vì GitHub không cho tự duyệt, pull request của chủ module luôn được người
+review chéo duyệt. Mã M1 và phần chung có hai người review chéo, để pull request của trưởng nhóm không phụ thuộc một
+thành viên duy nhất.
 
 | Đường dẫn | Chủ sở hữu | Người review chéo |
 |---|---|---|
-| `services/runtime/`, `web/src/modules/runtime/`, `infra/`, `deploy/`, `tests/` | Phụ trách M1 | Phụ trách M2 |
+| `services/runtime/`, `web/src/modules/runtime/`, `infra/`, `deploy/`, `tests/` | Phụ trách M1 | Phụ trách M2 hoặc phụ trách M3 |
 | `services/content/`, `web/src/modules/content/`, `labs/`, `docs/modules/m2-*` | Phụ trách M2 | Phụ trách M3 |
 | `services/learning/`, `web/src/modules/learning/`, `docs/modules/m3-*` | Phụ trách M3 | Phụ trách M1 |
 | `contracts/` | Cả ba | Theo quy ước: pull request sửa hợp đồng cần lượt duyệt của chủ mọi module sử dụng hợp đồng đó, ghi trong mô tả pull request |
-| Còn lại (`docs/`, `.github/`, `web/src/shell/`) | Trưởng nhóm | Phụ trách M2 |
+| Còn lại (`docs/`, `.github/`, `images/`, `web/src/shell/`) | Trưởng nhóm | Phụ trách M2 hoặc phụ trách M3 |
 
 So với cách để trưởng nhóm duyệt mọi pull request, cách phân công này giảm điểm nghẽn tại trưởng nhóm
 và buộc mỗi thành viên đọc mã của một module khác.
@@ -153,3 +154,4 @@ flowchart LR
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 26/10/2026 | Spec Kit 1.2.3: thành viên tự khởi tạo; hiến pháp và mẫu tiếng Việt dùng chung |
+| 1.2 | 14/12/2026 | Mục 4: mã M1 và phần chung có thêm phụ trách M3 làm người review chéo |

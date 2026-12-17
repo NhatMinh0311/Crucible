@@ -52,6 +52,10 @@ spring:
 crucible:
   events:
     source: /crucible/learning-service
+  assignments:
+    peak-window-hours: ${ASSIGNMENT_PEAK_WINDOW_HOURS:3}
+    peak-student-ratio: ${ASSIGNMENT_PEAK_STUDENT_RATIO:0.5}
+    auto-submit-interval: ${ASSIGNMENT_AUTO_SUBMIT_INTERVAL:1m}
   services:
     runtime-api: ${RUNTIME_API_URL:http://localhost:8081}
     content-service: ${CONTENT_SERVICE_URL:http://localhost:8082}

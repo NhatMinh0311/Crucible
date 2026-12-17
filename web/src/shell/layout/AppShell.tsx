@@ -5,12 +5,13 @@ import { NavLink, Outlet } from 'react-router'
 import { learningNav } from '@/modules/learning/routes'
 import { contentNav } from '@/modules/content/routes'
 import { runtimeNav } from '@/modules/runtime/routes'
+import { settingsNav } from '../settings/routes'
 import { useRoles } from '../auth/roles'
 import { cn } from '../ui/cn'
 import { SectionLabel } from '../ui/section-label'
 import { AccountMenu } from './AccountMenu'
 
-const NAV = [...learningNav, ...contentNav, ...runtimeNav]
+const NAV = [...learningNav, ...contentNav, ...runtimeNav, ...settingsNav]
 const NAV_SECTION = 'A'
 
 /** Dấu hiệu của Crucible: khung bản vẽ có đường tâm và vòng tròn. */

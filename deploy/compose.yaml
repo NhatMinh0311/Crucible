@@ -1,0 +1,342 @@
+# Dịch vụ trên cr-server (CR-DOC-04 mục 3.5, 5; ADR-0008; spec 008).
+# Chạy bằng deploy.sh trong /opt/crucible; bí mật nằm trong /opt/crucible/.env và /opt/crucible/secrets/.
+# Chỉ Caddy mở cổng ra ngoài; container phiên chạy trên cr-lab, runtime-api điều khiển qua SSH.
+
+name: crucible
+
+x-app: &app
+  restart: unless-stopped
+  stop_grace_period: 25s
+  logging:
+    driver: local
+    options: { max-size: 10m, max-file: "3" }
+
+x-java-health: &java-health
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 60s
+
+services:
+  caddy:
+    <<: *app
+    image: caddy:2.11.9-alpine
+    environment:
+      CRUCIBLE_DOMAIN: ${CRUCIBLE_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 256m
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    <<: *app
+    image: postgres:18.6-alpine
+    command: ["postgres", "-c", "shared_buffers=256MB"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      RUNTIME_DB_PASSWORD: ${RUNTIME_DB_PASSWORD:?}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:?}
+      LEARNING_DB_PASSWORD: ${LEARNING_DB_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql
+    mem_limit: 1g
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    <<: *app
+    image: rabbitmq:4.3.6-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  seaweedfs:
+    <<: *app
+    image: chrislusf/seaweedfs:4.48
+    # Mỗi bộ sưu tập (bucket) chiếm 7 volume khi ghi lần đầu; có ba bộ sưu tập ("" của filer, recordings, backups) nên
+    # 8 volume không đủ. Tệp volume lớn dần theo dữ liệu, không cấp trước dung lượng.
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=32
+    volumes:
+      - ./secrets/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+    mem_limit: 512m
+    healthcheck:
+      # Kiểm cả cổng S3: cổng S3 lỗi (ví dụ không đọc được s3.json) làm cả tiến trình dừng mà master vẫn trả lời.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status && nc -z 127.0.0.1 8333"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    <<: *app
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: start --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      # Sau Caddy tại https://<tên miền>/auth; token luôn mang iss công khai, dịch vụ gọi nội bộ qua keycloak:8080.
+      KC_HOSTNAME: https://${CRUCIBLE_DOMAIN:?}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=50 -Xms128m -Xmx512m"
+    volumes:
+      - ./secrets/realm-crucible.json:/opt/keycloak/data/import/realm-crucible.json:ro
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  runtime-api:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/runtime-api:${IMAGE_TAG:?}
+    environment:
+      RUNTIME_DRIVER: docker
+      DOCKER_HOST: ssh://crucible@cr-lab
+      SESSION_RUNTIME: runsc
+      DB_URL: postgres://runtime:${RUNTIME_DB_PASSWORD:?}@postgres:5432/runtime?sslmode=disable
+      AMQP_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672/
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      TERMINAL_PUBLIC_URL: wss://${CRUCIBLE_DOMAIN:?}/api/runtime/v1/terminal
+      TERMINAL_ALLOWED_ORIGINS: https://${CRUCIBLE_DOMAIN:?}
+      MIRROR_CONTAINER: crucible-mirror
+      MIRROR_NETWORK: crucible-mirror-net
+      SANDBOX_OVERHEAD_MEMORY: 80MiB
+      LAB_RESERVED_MEMORY: ${LAB_RESERVED_MEMORY:-2GiB}
+      SESSION_ALLOWED_CAPABILITIES: ${SESSION_ALLOWED_CAPABILITIES:-NET_ADMIN}
+      # Ghi phiên (spec 009): bản ghi trên SeaweedFS, tải qua đường dẫn có chữ ký của runtime-api.
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_BUCKET: recordings
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      RECORDING_URL_KEY: ${RECORDING_URL_KEY:?}
+      PUBLIC_BASE_URL: https://${CRUCIBLE_DOMAIN:?}/api/runtime
+      # Bộ thu gom rác giữ heap dưới mem_limit (256 MiB): đệm bản ghi tối đa 64 MiB (spec 009 FR-003).
+      GOMEMLIMIT: 200MiB
+    extra_hosts:
+      - "cr-lab:${LAB_HOST_IP:-10.77.0.11}"
+    volumes:
+      - ./secrets/ssh:/home/app/.ssh:ro
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/runtime-api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  content-service:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/content-service:${IMAGE_TAG:?}
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/content
+      DB_USER: content
+      DB_PASSWORD: ${CONTENT_DB_PASSWORD:?}
+      AMQP_HOST: rabbitmq
+      AMQP_USER: ${RABBITMQ_USER:?}
+      AMQP_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_CLIENT_SECRET: ${CONTENT_CLIENT_SECRET:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/token
+      RUNTIME_API_URL: http://runtime-api:8081
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *java-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8082 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  learning-service:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/learning-service:${IMAGE_TAG:?}
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/learning
+      DB_USER: learning
+      DB_PASSWORD: ${LEARNING_DB_PASSWORD:?}
+      AMQP_HOST: rabbitmq
+      AMQP_USER: ${RABBITMQ_USER:?}
+      AMQP_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      OIDC_ISSUER: https://${CRUCIBLE_DOMAIN:?}/auth/realms/crucible
+      OIDC_CLIENT_SECRET: ${LEARNING_CLIENT_SECRET:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/certs
+      SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/crucible/protocol/openid-connect/token
+      RUNTIME_API_URL: http://runtime-api:8081
+      CONTENT_SERVICE_URL: http://content-service:8082
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *java-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8083 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  web:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/web:${IMAGE_TAG:?}
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Giám sát và sao lưu (CR-DOC-04 mục 7, 8; spec 011). Prometheus, Grafana, Dozzle không mở cổng ra máy; Grafana và
+  # Dozzle qua Caddy tại /grafana/, /dozzle/.
+  prometheus:
+    <<: *app
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+      "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "cr-lab:${LAB_HOST_IP:-10.77.0.11}"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Chỉ số của cr-server; nghe trên gateway của Docker (host-gateway) để chỉ container trên máy đọc được. Tệp
+  # crucible_backup_*.prom do dịch vụ backup ghi đi qua textfile collector.
+  node-exporter:
+    <<: *app
+    image: prom/node-exporter:v1.13.1
+    network_mode: host
+    pid: host
+    command: ["--path.rootfs=/host", "--web.listen-address=${DOCKER_GATEWAY_IP:-172.17.0.1}:9100",
+      "--collector.textfile.directory=/textfile"]
+    volumes:
+      - /:/host:ro,rslave
+      - ./backup-metrics:/textfile:ro
+    mem_limit: 64m
+
+  grafana:
+    <<: *app
+    image: grafana/grafana:13.3.3
+    environment:
+      GF_SERVER_ROOT_URL: https://${CRUCIBLE_DOMAIN:?}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      GF_LOG_CONSOLE_FORMAT: json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    # 256m không có swap thì bị OOM ngay khi khởi động (đỉnh khoảng 390 MiB, ổn định khoảng 265 MiB).
+    mem_limit: 512m
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  # Xem log container (chỉ đọc: thao tác dừng, khởi động lại, shell của Dozzle để mặc định tắt). Socket Docker gắn chỉ đọc
+  # vẫn cho gọi mọi API nên Dozzle chỉ mở qua Caddy với tài khoản trong secrets/dozzle/users.yml.
+  dozzle:
+    <<: *app
+    image: amir20/dozzle:v11.6.3
+    environment:
+      DOZZLE_BASE: /dozzle
+      DOZZLE_AUTH_PROVIDER: simple
+      DOZZLE_NO_ANALYTICS: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./secrets/dozzle:/data:ro
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # pg_dump mỗi giờ lên SeaweedFS (bucket backups), giữ 48 bản theo giờ, 14 bản theo ngày (images/crucible-backup).
+  backup:
+    <<: *app
+    image: ghcr.io/nhatminh0311/crucible/backup:1.0.0
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    volumes:
+      - ./backup-metrics:/metrics
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  rabbitmq-data:
+  seaweedfs-data:
+  prometheus-data:
+  grafana-data:

@@ -1,8 +1,12 @@
 {
   "auth": {
     "redirecting": "Redirecting to the sign-in page…",
-    "error": "Could not sign in: {{message}}",
-    "forbidden": "Your account does not have access to this page."
+    "forbidden": "Your account does not have access to this page.",
+    "expired": "Your session has expired. Redirecting to sign in…",
+    "errorTitle": "Sign-in failed",
+    "errorBody": "Sign in again to continue. If the problem persists, report it to an administrator with the details below.",
+    "signInAgain": "Sign in again",
+    "renewFailed": "Could not renew your sign-in session (the sign-in server is unreachable). Retrying; the current page is kept."
   },
   "nav": {
     "main": "Main navigation",
@@ -11,7 +15,8 @@
     "signOut": "Sign out",
     "skipToContent": "Skip to content",
     "closeMenu": "Close menu",
-    "section": "Navigation"
+    "section": "Navigation",
+    "settings": "System settings"
   },
   "roles": {
     "STUDENT": "Student",
@@ -70,5 +75,116 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System"
+  },
+  "settings": {
+    "title": "System settings",
+    "subtitle": "Values apply to the whole installation. Changes are recorded in the history.",
+    "loading": "Loading…",
+    "retry": "Retry",
+    "groups": {
+      "exam": "Exams",
+      "sessions": "Sessions and reservations",
+      "cpuAbuse": "CPU abuse",
+      "quota": "Default quotas",
+      "recording": "Session recordings",
+      "authoring": "Authoring and grading"
+    },
+    "modules": {
+      "runtime": "M1 Practice sessions",
+      "content": "M2 Labs and grading",
+      "learning": "M3 Classes and exams"
+    },
+    "effect": {
+      "exam": "Exam settings are fixed into an exam when it is scheduled; scheduled exams keep their values. The regrade window is the default when scheduling and can be changed per exam.",
+      "sessions": "The queue wait applies to waiting sessions from the next queue pass. The capacity share applies to new reservations; the hold time is fixed into a reservation when it is created.",
+      "cpuAbuse": "Applies to the next evaluation within 60 seconds after saving.",
+      "quota": "Applies when a new instructor quota account is created; existing accounts are unchanged.",
+      "recording": "Applies at the next periodic cleanup, including existing recordings. Lowering a value deletes newly expired recordings immediately and cannot be undone.",
+      "authoring": "Default tries apply when publishing a lab version without maxTries; other settings apply within 60 seconds after saving."
+    },
+    "columns": {
+      "name": "Setting",
+      "value": "Value",
+      "default": "Default",
+      "range": "Range",
+      "lastChange": "Last change",
+      "old": "Old",
+      "new": "New",
+      "changedAt": "Time",
+      "changedBy": "Changed by"
+    },
+    "unit": {
+      "MINUTES": "minutes",
+      "DAYS": "days",
+      "RATIO": "ratio",
+      "COUNT": "times",
+      "SLOT_HOURS": "slot × hours",
+      "SESSIONS": "sessions"
+    },
+    "errors": {
+      "required": "Enter a number.",
+      "integer": "The value must be an integer.",
+      "range": "The value must be within {{min}}–{{max}}."
+    },
+    "changedFromDefault": "Not default",
+    "undo": "Undo change",
+    "history": "Change history",
+    "historyTitle": "Change history: {{name}}",
+    "noHistory": "No changes yet.",
+    "unavailable": "{{module}} does not provide settings yet. This group is read-only until the module has a settings API.",
+    "fixInvalid": "Fix the highlighted fields before saving.",
+    "discard": "Discard",
+    "save_one": "Save changes ({{count}})",
+    "save_other": "Save changes ({{count}})",
+    "confirmTitle": "Confirm changes",
+    "confirm": "Save",
+    "cancel": "Back",
+    "close": "Close",
+    "prev": "Previous",
+    "next": "Next",
+    "keys": {
+      "queue": {
+        "timeoutMinutes": "Maximum queue wait of a session"
+      },
+      "reservation": {
+        "maxCapacityRatio": "Maximum share of capacity for reservations",
+        "leadMinutes": "Hold time before exam start"
+      },
+      "quota": {
+        "defaultWeeklyMinutes": "Weekly machine-time ceiling for new instructors",
+        "defaultMaxConcurrentSessions": "Concurrent session ceiling for new instructors",
+        "defaultReservationSlotHours": "Monthly reservation slot-hour budget for new instructors"
+      },
+      "cpuAbuse": {
+        "ratio": "CPU abuse threshold relative to the CPU limit",
+        "windowMinutes": "Averaging window for detection",
+        "graceMinutes": "Time from warning to termination of a practice session"
+      },
+      "recording": {
+        "examRetentionDays": "Retention of exam session recordings",
+        "retentionDays": "Retention of practice and assignment recordings"
+      },
+      "grading": {
+        "backgroundIntervalMinutes": "Background grading interval of exam attempts"
+      },
+      "publish": {
+        "memoryWarningRatio": "Memory warning threshold in publish tests"
+      },
+      "answer": {
+        "defaultMaxTries": "Default tries of free-text steps"
+      },
+      "choice": {
+        "defaultMaxTries": "Default tries of choice steps"
+      },
+      "exam": {
+        "maxDurationMinutes": "Maximum exam duration",
+        "autoCompensationMaxMinutes": "Automatic compensation ceiling",
+        "extraTimeMaxMinutes": "Instructor extra-time ceiling",
+        "waitingRoomMinutes": "Waiting room opening before exam start"
+      },
+      "regrade": {
+        "defaultWindowDays": "Default regrade window after publication"
+      }
+    }
   }
 }

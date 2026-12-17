@@ -45,7 +45,7 @@ services:
 
   seaweedfs:
     image: chrislusf/seaweedfs:4.48
-    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=8
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333 -volume.max=32
     ports:
       - "127.0.0.1:${S3_PORT:-8333}:8333"
     volumes:
@@ -99,6 +99,8 @@ services:
     profiles: [runtime]
     build: ../services/runtime
     image: crucible/runtime-api:dev
+    # Cần socket Docker của máy (chủ sở hữu root); image mặc định chạy bằng người dùng app.
+    user: root
     environment:
       RUNTIME_DRIVER: docker
       DB_URL: postgres://runtime:${RUNTIME_DB_PASSWORD:?}@postgres:5432/runtime?sslmode=disable

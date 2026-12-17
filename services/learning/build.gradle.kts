@@ -1,7 +1,7 @@
 // learning-service: M3 Lớp học, lộ trình và thi. Thiết kế tại docs/modules/m3-learning.md.
 plugins {
     java
-    id("org.springframework.boot") version "4.1.1"
+    id("org.springframework.boot") version "4.1.3"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.openapi.generator") version "7.26.0"
 }
@@ -17,6 +17,8 @@ java {
 }
 
 repositories {
+    // Dùng mirror Maven Central của Google trước để tránh lỗi 429 Too Many Requests từ repo.maven.apache.org trên GitHub Actions.
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     mavenCentral()
 }
 
@@ -24,6 +26,8 @@ dependencies {
     implementation("dev.crucible:crucible-platform:0.1.0")
     implementation("org.apache.commons:commons-csv:1.12.0")
     implementation("commons-io:commons-io:2.18.0")
+    implementation("net.javacrumbs.shedlock:shedlock-spring:6.3.0")
+    implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:6.3.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-amqp")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")

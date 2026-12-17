@@ -27,15 +27,28 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver/docker"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/httpapi"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/terminal"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/testenv"
 )
 
+// TestMain không chạy cùng lúc với gói kiểm thử khác tạo container phiên (testenv.LockSessionContainers).
+func TestMain(m *testing.M) {
+	unlock, err := testenv.LockSessionContainers()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	unlock()
+	os.Exit(code)
+}
+
 const (
-	labImage   = "ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0"
-	toolsImage = "ghcr.io/crucible-project/crucible/tools:1.0.0"
+	labImage   = "ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0"
+	toolsImage = "ghcr.io/nhatminh0311/crucible/tools:1.2.0"
 	m2         = "service-account-content-service"
 )
 
@@ -54,6 +67,8 @@ type env struct {
 	clock    *clock
 	events   <-chan amqp.Delivery
 	cancel   context.CancelFunc
+	// objects: kho bản ghi trong bộ nhớ (spec 009).
+	objects *recording.Memory
 }
 
 // testAuth thay xác thực JWT (đã kiểm thử ở package auth): header X-Sub, X-Scopes, X-Roles.
@@ -75,7 +90,7 @@ func setup(t *testing.T) *env {
 		t.Skip("SKIP_DOCKER_TESTS được đặt")
 	}
 	ctx := context.Background()
-	drv, err := docker.New(ctx, toolsImage, slog.Default())
+	drv, err := docker.New(ctx, docker.Options{ToolsImage: toolsImage}, slog.Default())
 	if err != nil {
 		t.Skipf("không có Docker Engine: %v", err)
 	}
@@ -98,11 +113,14 @@ func setup(t *testing.T) *env {
 	clk := &clock{}
 	sessions := session.New(st, drv, slog.Default(), session.Options{
 		SetupTimeout: 20 * time.Second, ProvisionTimeout: 2 * time.Minute, EventsSource: "/crucible/runtime-api",
-		ImagePrefixes: []string{"ghcr.io/crucible-project/crucible-labs/"},
+		ImagePrefixes: []string{"ghcr.io/nhatminh0311/crucible-labs/"},
 		Now:           clk.now,
 	})
+	objects := recording.NewMemory()
+	recorder := &recording.Recorder{Objects: objects, Store: st, Events: events.Writer{Source: "/crucible/runtime-api"},
+		Log: slog.Default()}
 	term := &terminal.Handler{Store: st, Sessions: sessions, Driver: drv, Events: events.Writer{Source: "/crucible/runtime-api"},
-		OriginPatterns: []string{"*"}, Log: slog.Default()}
+		OriginPatterns: []string{"*"}, Log: slog.Default(), Recorder: recorder}
 	sessions.SetNotifier(term)
 	srv := httptest.NewUnstartedServer(nil)
 	handler, err := httpapi.NewHandler(&httpapi.Server{Sessions: sessions, TerminalURL: "ws://" + srv.Listener.Addr().String() + "/v1/terminal"},
@@ -118,6 +136,7 @@ func setup(t *testing.T) *env {
 	relay := &events.Relay{Pool: st.Pool, URL: amqpURL, Exchange: "crucible.events", Interval: 200 * time.Millisecond, Log: slog.Default()}
 	wg.Go(func() { relay.Run(bg) })
 	wg.Go(func() { _ = sessions.Run(bg) })
+	wg.Go(func() { recorder.Run(bg) })
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
@@ -132,7 +151,8 @@ func setup(t *testing.T) *env {
 		st.Close()
 		_ = drv.Close()
 	})
-	return &env{t: t, srv: srv, store: st, sessions: sessions, drv: drv, clock: clk, events: msgs, cancel: cancel}
+	return &env{t: t, srv: srv, store: st, sessions: sessions, drv: drv, clock: clk, events: msgs, cancel: cancel,
+		objects: objects}
 }
 
 func mustActive(t *testing.T, st *store.Store) []*store.Session {
@@ -285,8 +305,9 @@ func TestSessionLifecycle(t *testing.T) {
 		if code, _ := e.do(caller{sub: uuid.NewString()}, http.MethodPost, "/v1/sessions/"+id+"/terminal-tickets", nil); code != http.StatusNotFound {
 			t.Errorf("người khác không lấy được vé: %d", code)
 		}
-		if code, body := e.do(service, http.MethodGet, "/v1/capacity?from=2026-10-18T00:00:00Z&to=2026-10-18T01:00:00Z&profile=small", nil); code != http.StatusNotImplemented {
-			t.Errorf("operation ngoài phạm vi trả 501: %d %v", code, body)
+		// Mọi operation của hợp đồng đã hiện thực (spec 013); operation chỉ dành cho ADMIN từ chối tài khoản dịch vụ.
+		if code, body := e.do(service, http.MethodGet, "/v1/resource-violations", nil); code != http.StatusForbidden {
+			t.Errorf("AC-R5.3 tài khoản dịch vụ xem lần phát hiện: %d %v", code, body)
 		}
 	})
 
@@ -333,6 +354,9 @@ func TestSessionLifecycle(t *testing.T) {
 		if !strings.Contains(out, `"phase":"READY"`) {
 			t.Errorf("khung status đầu tiên: %q", out)
 		}
+		// Gõ trước khi shell hiện dấu nhắc thì dòng lệnh có thể bị mất khi shell khởi tạo terminal; chờ dấu nhắc như
+		// kiểm thử terminal của trình điều khiển.
+		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "root@") })
 		_ = c1.Write(context.Background(), websocket.MessageText, []byte(`{"type":"resize","cols":100,"rows":30}`))
 		_ = c1.Write(context.Background(), websocket.MessageBinary, []byte("echo ket-qua-$((6*7)); stty size\n"))
 		readUntil(t, c1, func(b string) bool { return strings.Contains(b, "ket-qua-42") && strings.Contains(b, "30 100") })

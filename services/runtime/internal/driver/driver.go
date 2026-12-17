@@ -48,9 +48,12 @@ type ExecSpec struct {
 type ExecResult struct {
 	ExitCode int
 	TimedOut bool
-	Stdout   string
-	Stderr   string
-	Duration time.Duration
+	// InvalidCommand: lệnh gọi chương trình không có hoặc không chạy được (mã 126, 127), là lỗi của đặc tả bài lab chứ
+	// không phải kết quả của học viên (BR-M1.30, CR-DOC-03 mục 7).
+	InvalidCommand bool
+	Stdout         string
+	Stderr         string
+	Duration       time.Duration
 }
 
 // MaxOutput là số byte tối đa giữ lại của mỗi luồng đầu ra.
@@ -74,6 +77,8 @@ type Instance struct {
 	SessionID uuid.UUID
 	Handle    string
 	Running   bool
+	// OOMKilled: môi trường đã dừng vì vượt giới hạn bộ nhớ (BR-M1.17); chỉ có nghĩa khi Running là false.
+	OOMKilled bool
 }
 
 // ProvisionError là lỗi dựng môi trường do bài lab (setup lỗi, quá hạn, image không có); Detail hiển thị cho bên gọi.
@@ -83,6 +88,13 @@ type ProvisionError struct {
 
 func (e *ProvisionError) Error() string { return e.Detail }
 
+// Stats là số đo của môi trường: bộ nhớ làm việc (không gồm page cache thu hồi được) và tổng thời gian CPU đã dùng từ
+// khi khởi động (ns), dùng tính tỉ lệ CPU theo hiệu giữa hai lần đo.
+type Stats struct {
+	MemoryBytes int64
+	CPUNanos    uint64
+}
+
 // Driver dựng và điều khiển môi trường của phiên. Handle là mã của môi trường ở nơi chạy (mã container).
 type Driver interface {
 	// Provision dựng môi trường, ghi tệp, chạy setup. Khi lỗi, handle (nếu khác rỗng) vẫn cần được Destroy.
@@ -90,8 +102,13 @@ type Driver interface {
 	Exec(ctx context.Context, handle string, e ExecSpec) (ExecResult, error)
 	Attach(ctx context.Context, handle string, cols, rows uint) (Stream, error)
 	Destroy(ctx context.Context, handle string) error
-	MemoryUsage(ctx context.Context, handle string) (int64, error)
+	// Stats đọc số đo hiện tại của môi trường trong một lần gọi (CR-MOD-M1 mục 5.5).
+	Stats(ctx context.Context, handle string) (Stats, error)
 	// Watch phát Exit khi môi trường dừng hoặc bị hết bộ nhớ; kênh đóng khi ctx kết thúc.
 	Watch(ctx context.Context) <-chan Exit
 	List(ctx context.Context) ([]Instance, error)
+	// MemoryTotal trả tổng bộ nhớ của máy phiên, dùng tính sức chứa (CR-MOD-M1 mục 5.1).
+	MemoryTotal(ctx context.Context) (int64, error)
+	// Pull kéo image lên máy phiên nếu chưa có (ADR-0007).
+	Pull(ctx context.Context, image string) error
 }

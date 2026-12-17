@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-01 |
-| Phiên bản | 1.1 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.3 |
+| Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-02 Kiến trúc hệ thống, CR-DOC-03 Hợp đồng giữa các module, CR-DOC-04 Vận hành, CR-DOC-05 Cách ly và bảo mật |
 
 ## 1. Bài toán
@@ -224,6 +224,8 @@ tiến trình của container) thuộc cấu hình triển khai, không có trê
 | `cpuAbuse.ratio` | Ngưỡng dùng CPU bất thường so với giới hạn CPU | 0,9 | 0,5–1,0 | M1 | AC-R5.1 |
 | `cpuAbuse.windowMinutes` | Cửa sổ tính trung bình để phát hiện (phút) | 10 | 5–60 | M1 | AC-R5.1 |
 | `cpuAbuse.graceMinutes` | Thời gian từ cảnh báo tới khi kết thúc phiên luyện tập (phút) | 5 | 1–30 | M1 | AC-R5.1 |
+| `recording.examRetentionDays` | Thời hạn giữ bản ghi phiên thi tính từ khi phiên kết thúc (ngày) | 60 | 30–365 | M1 | R10, L08, L13 |
+| `recording.retentionDays` | Thời hạn giữ bản ghi phiên luyện tập, bài tập (ngày) | 15 | 1–180 | M1 | R10, L08 |
 | `grading.backgroundIntervalMinutes` | Chu kỳ chấm ngầm lượt thi (phút) | 2 | 1–10 | M2 | C15 |
 | `publish.memoryWarningRatio` | Ngưỡng cảnh báo bộ nhớ cao nhất so với giới hạn khi kiểm thử xuất bản | 0,8 | 0,5–0,95 | M2 | AC-C1.8 |
 | `answer.defaultMaxTries` | Số lần trả lời mặc định của bước tự luận | 3 | 1–10 | M2 | AC-C2.10 |
@@ -243,6 +245,9 @@ Thời điểm có hiệu lực:
 | `quota.default*` | Khi tạo tài khoản hạn mức mới của giảng viên |
 | `answer.defaultMaxTries`, `choice.defaultMaxTries` | Khi xuất bản phiên bản bài lab không khai báo `maxTries`; phiên bản đã xuất bản không đổi |
 | `reservation.maxCapacityRatio` | Với đặt trước mới; đặt trước đã tạo được giữ |
+| `reservation.leadMinutes` | Chốt vào đặt trước khi tạo; đặt trước đã tạo giữ thời gian giữ chỗ đã chốt |
+| `queue.timeoutMinutes` | Với cả phiên đang chờ, ở lượt xếp hàng kế tiếp |
+| `recording.*` | Ở lần xóa bản ghi định kỳ kế tiếp, áp dụng cho cả bản ghi đã có; giảm giá trị xóa ngay bản ghi đã quá hạn mới, không hoàn tác được. Cận dưới 30 ngày của `recording.examRetentionDays` bảo đảm bản ghi thi còn trong thời hạn phúc khảo (`regrade.defaultWindowDays` tối đa 30 ngày sau công bố) |
 | Tham số còn lại | Với thao tác mới trong vòng 60 giây sau khi sửa |
 
 ## 6. Ngoài phạm vi
@@ -407,3 +412,5 @@ CR-DOC-04 (máy ảo nền tảng `cr-server`, máy ảo chạy phiên `cr-lab`)
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
 | 1.1 | 09/12/2026 | Kết quả thử nghiệm S4: dạng bài mạng trong một máy gồm địa chỉ và tuyến; tường lửa cục bộ và `ping` chuyển sang mở rộng; AC-C1.9 kiểm tra bằng `ip addr`, `ip route` |
+| 1.2 | 16/12/2026 | Mục 5.6: tham số thời hạn giữ bản ghi phiên `recording.examRetentionDays`, `recording.retentionDays` (spec 009) |
+| 1.3 | 17/12/2026 | Mục 5.6 bảng "Có hiệu lực": `reservation.leadMinutes` chốt vào đặt trước khi tạo, `queue.timeoutMinutes` áp dụng cả phiên đang chờ (trưởng nhóm chốt, spec 012) |

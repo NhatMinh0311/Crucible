@@ -72,6 +72,34 @@ jobs:
           shopt -s nullglob
           python3 contracts/lab-spec/validate.py contracts/lab-spec/examples/*.yaml labs/*/lab.yaml
 
+  deploy:
+    name: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cấu hình Compose của môi trường chuẩn hợp lệ
+        run: |
+          sed 's/=$/=ci/' deploy/.env.example > "$RUNNER_TEMP/ci.env"
+          docker compose -f deploy/compose.yaml --env-file "$RUNNER_TEMP/ci.env" config -q
+      - name: Caddyfile hợp lệ
+        run: |
+          docker run --rm -e CRUCIBLE_DOMAIN=crucible.local -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Realm sau khi thay biến là JSON hợp lệ
+        run: |
+          CRUCIBLE_DOMAIN=crucible.local CONTENT_CLIENT_SECRET=c LEARNING_CLIENT_SECRET=l RUNTIME_CLIENT_SECRET=r \
+            DEMO_USERS_PASSWORD=p envsubst '${CRUCIBLE_DOMAIN} ${CONTENT_CLIENT_SECRET} ${LEARNING_CLIENT_SECRET} ${RUNTIME_CLIENT_SECRET} ${DEMO_USERS_PASSWORD}' \
+            < deploy/keycloak/realm-crucible.json | jq empty
+      - name: Cấu hình Prometheus, luật cảnh báo và kiểm thử luật (spec 011)
+        run: |
+          docker run --rm --entrypoint /bin/sh -v "$PWD/deploy/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 \
+            -c 'cd /etc/prometheus && promtool check config prometheus.yml && promtool test rules alerts_test.yml'
+      - name: Dashboard Grafana là JSON hợp lệ
+        run: for f in deploy/grafana/dashboards/*.json; do jq -e '.uid and .title and (.panels | length > 0)' "$f" > /dev/null; done
+      - name: shellcheck
+        run: shellcheck deploy/*.sh infra/*.sh images/crucible-backup/backup.sh
+
   dev-env:
     name: dev-env
     needs: changes
@@ -114,13 +142,46 @@ jobs:
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Kiểm thử crucible-relay của image bộ công cụ
+        working-directory: images/crucible-tools/relay
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./... && go test -race -count=1 ./...
       - name: Build image bộ công cụ và image nền bài lab
+        id: images
         working-directory: .
         run: |
-          docker build -t ghcr.io/crucible-project/crucible/tools:1.0.0 images/crucible-tools
-          docker build -t ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
+          docker build -t ghcr.io/nhatminh0311/crucible/tools:1.2.0 images/crucible-tools
+          docker build -t ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0 images/lab-ubuntu-nginx
       - name: Kiểm thử (PostgreSQL, RabbitMQ qua Testcontainers; Docker Engine của runner)
         run: go test -race -count=1 -timeout 15m ./...
+      - name: Cài gVisor cho Docker của runner (tham số runtime như infra/cloud-init/cr-lab.yaml)
+        id: gvisor
+        working-directory: .
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q runsc
+          f=/etc/docker/daemon.json
+          [ -s "$f" ] || echo '{}' | sudo tee "$f" > /dev/null
+          sudo jq '.runtimes.runsc = {"path": "/usr/bin/runsc", "runtimeArgs": ["--platform=systrap", "--overlay2=root:self,size=1g"]}' "$f" \
+            | sudo tee "$f.new" > /dev/null && sudo mv "$f.new" "$f"
+          sudo systemctl restart docker
+          runsc --version
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+      - name: Kiểm thử trình điều khiển với gVisor (spec 005, SC-003)
+        env:
+          TEST_SESSION_RUNTIME: runsc
+        run: go test -race -count=1 -timeout 10m ./internal/driver/...
+      - name: Bộ kiểm thử cách ly với gVisor (spec 010; mục cần hạ tầng thật bỏ qua)
+        # Chạy cả khi bước kiểm thử trước đỏ vì lỗi chập chờn có sẵn (#78), miễn là image và gVisor đã dựng xong.
+        if: ${{ !cancelled() && steps.images.outcome == 'success' && steps.gvisor.outcome == 'success' }}
+        env:
+          TEST_SESSION_RUNTIME: runsc
+        run: |
+          go vet -tags isolation ./internal/isolation/
+          go test -tags isolation -count=1 -timeout 10m -v ./internal/isolation/
 
   content:
     name: content

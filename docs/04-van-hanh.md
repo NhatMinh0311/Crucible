@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.3 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.10 |
+| Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
 ## 1. Phạm vi
@@ -44,7 +44,9 @@ phiên bằng Docker với runtime `runc` (CR-DOC-03 mục 2.3).
 
 Ngân sách bộ nhớ ước tính của `cr-server`: hệ điều hành và Docker 0,5 GB; PostgreSQL 1,0 GB; Keycloak 0,8 GB;
 RabbitMQ, SeaweedFS 0,7 GB; Prometheus, Grafana 0,6 GB; dịch vụ M1–M3 và giao diện 1,6 GB; Caddy, Dozzle 0,1 GB; tổng
-khoảng 5,3 GB. Số đo thực tế được xác định ở thử nghiệm S5.
+khoảng 5,3 GB. Số đo thực tế (thử nghiệm S5): các dịch vụ ứng dụng và nền tảng dùng khoảng 1,3 GiB khi chạy kiểm tra
+sau triển khai; `deploy/compose.yaml` đặt giới hạn bộ nhớ cho từng dịch vụ, tổng 6,62 GiB (Prometheus 512 MiB, Grafana
+512 MiB, dịch vụ `backup` 256 MiB, node-exporter, Dozzle mỗi dịch vụ 64 MiB; spec 011 SC-003).
 
 Trên `cr-lab`, hệ điều hành, Docker Engine và máy chủ gói nội bộ chiếm khoảng 1,5 GB; `LAB_RESERVED_MEMORY` đặt 2 GiB.
 Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
@@ -58,7 +60,8 @@ Tổng 26 GB bộ nhớ cho máy ảo, máy vật lý giữ khoảng 12 GB.
 | Lối vào | Caddy tại `cr-server`, cổng 443; định tuyến `/api/<module>`, `/auth`, terminal WebSocket, giao diện |
 | Chứng chỉ | CA nội bộ của Caddy (`tls internal`); chứng chỉ CA được nhập vào trình duyệt của người dùng |
 | Truy cập từ xa | Tailscale trên `cr-server`; thành viên trong tailnet truy cập giao diện, Grafana, Dozzle qua tên MagicDNS |
-| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP |
+| `cr-lab` | Tường lửa (`ufw`) chỉ nhận SSH từ `cr-server` và máy vật lý; Docker Engine không mở cổng TCP; `sshd` nhận tới 200 kết nối đang bắt tay (`MaxStartups 200:30:400`) vì mỗi exec, terminal của `runtime-api` mở một kết nối SSH mới (thử nghiệm S3). Máy đã dựng trước thay đổi này: ghi `/etc/ssh/sshd_config.d/50-crucible.conf` như cloud-init rồi `systemctl reload ssh` |
+| Đĩa ảo | Khai báo `discard=unmap`; trong hai máy ảo `fstrim.timer` chạy hằng ngày (drop-in `/etc/systemd/system/fstrim.timer.d/crucible.conf` của cloud-init) để trả khối đã xóa, nhất là lớp ghi của container phiên trên `/var/lib/containerd`, về cho tệp qcow2 trên máy chủ. Lần chạy đầu 17/12/2026 trả khoảng 4,5 GiB (`cr-lab-1.qcow2` từ 5,66 GiB còn 1,32 GiB). Máy đã dựng trước thay đổi này: ghi drop-in như cloud-init rồi `systemctl daemon-reload && systemctl restart fstrim.timer` |
 | Mạng của phiên | Mạng Docker trên `cr-lab`; `default-address-pools` dải `172.30.0.0/16`, mỗi mạng một khối `/28` (CR-MOD-M1 mục 3.2) |
 
 ### 3.4. Dựng môi trường chuẩn
@@ -77,10 +80,23 @@ Hạ tầng được mô tả bằng mã trong `infra/`:
 Trình tự dựng lại toàn bộ môi trường (Q12):
 
 ```bash
-./infra/create-vms.sh                       # dựng hai máy ảo; cloud-init cài Docker, gVisor, Tailscale
-scp deploy/.env cr-server:/opt/crucible/    # bí mật lấy từ bản sao lưu (mục 8)
-ssh cr-server /opt/crucible/deploy.sh <tag> # kéo image, khởi động toàn bộ dịch vụ
+./infra/create-vms.sh                            # dựng hai máy ảo; cloud-init cài Docker, gVisor, Tailscale
+scp .env ops@10.77.0.10:/opt/crucible/.env       # bí mật lấy từ bản sao lưu (mục 8), quyền 600
+./infra/push-deploy.sh main-<sha>                # đưa deploy/ của commit lên cr-server, chạy deploy.sh
 ```
+
+`create-vms.sh` nhận `TAILSCALE_AUTHKEY` (tùy chọn) và kích thước máy ảo qua biến (`LAB_MEMORY_MIB` mặc định 16 GiB,
+có thể nâng khi máy vật lý còn đủ bộ nhớ). Đổi bộ nhớ của máy ảo đã dựng không cần dựng lại:
+
+```bash
+virsh -c qemu:///system shutdown cr-lab
+virsh -c qemu:///system setmaxmem cr-lab 20G --config && virsh -c qemu:///system setmem cr-lab 20G --config
+virsh -c qemu:///system start cr-lab
+```
+
+`runtime-api` đọc lại bộ nhớ của máy phiên mỗi 10 giây, sức chứa thay đổi theo. Máy vật lý của người dùng thêm dòng
+`10.77.0.10 crucible.local` vào `/etc/hosts` và nhập chứng chỉ gốc của Caddy (`/opt/crucible/caddy-root.crt` trên
+`cr-server`, do `deploy.sh` chép ra) vào trình duyệt.
 
 Cấu hình Docker của `cr-lab` (`/etc/docker/daemon.json`) do cloud-init ghi:
 
@@ -122,7 +138,28 @@ Mọi dịch vụ chạy trong một dự án Docker Compose `crucible` (`deploy
 | Tác vụ | `backup` (sao lưu theo lịch, mục 8) |
 
 Trên `cr-lab`, ngoài container phiên chỉ có `crucible-mirror` (apt-cacher-ng chỉ phục vụ kho gói đã khai báo, không
-chuyển tiếp `CONNECT`; CR-DOC-05 T3) và `node-exporter`.
+chuyển tiếp `CONNECT`; CR-DOC-05 T3), bộ chuyển tiếp của từng phiên `mirror` (CR-MOD-M1 mục 3.2) và `node-exporter`.
+`crucible-mirror` chạy bằng dịch vụ systemd `crucible-mirror.service`: container được tạo mới mỗi lần dịch vụ khởi động,
+image ghi trong `/etc/crucible/mirror.env`, cache trong volume `crucible-mirror-cache`. Dịch vụ
+`crucible-gvisor-cleanup.service` xóa tệp `.gvisor.filestore.*` còn sót trước khi Docker khởi động, vì container gVisor
+có tệp này từ lần chạy trước không khởi động lại được (thử nghiệm S5).
+
+Định tuyến của Caddy (`deploy/caddy/Caddyfile`):
+
+| Đường dẫn công khai | Dịch vụ | Ghi chú |
+|---|---|---|
+| `/auth/*` | `keycloak:8080` | Keycloak chạy với `KC_HTTP_RELATIVE_PATH=/auth`, `KC_HOSTNAME=https://<tên miền>/auth`; token mang `iss` công khai |
+| `/api/runtime/*` | `runtime-api:8081` | Bỏ tiền tố; gồm WebSocket terminal |
+| `/api/content/*`, `/api/learning/*` | `content-service:8082`, `learning-service:8083` | Bỏ tiền tố |
+| `/grafana/*` | `grafana:3000` | Grafana phục vụ từ đường dẫn con (`GF_SERVER_SERVE_FROM_SUB_PATH`), đăng nhập bằng tài khoản `admin` |
+| `/dozzle/*` | `dozzle:8080` | `DOZZLE_BASE=/dozzle`, đăng nhập bằng tài khoản `admin` trong `secrets/dozzle/users.yml` |
+| Còn lại | `web:8080` | Ứng dụng một trang |
+
+Dịch vụ không gọi địa chỉ công khai từ bên trong (CA nội bộ của Caddy không được Java và Go tin): khóa công khai và token
+được lấy qua `http://keycloak:8080/auth/realms/crucible/...` (`OIDC_JWKS_URL` của `runtime-api`;
+`SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI`, `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI` của
+M2, M3), còn `iss` vẫn được kiểm tra theo địa chỉ công khai. `runtime-api` điều khiển Docker Engine của `cr-lab` qua
+`DOCKER_HOST=ssh://crucible@cr-lab` bằng khóa và `known_hosts` do `deploy.sh` chép vào `/opt/crucible/secrets/ssh`.
 
 ## 4. Máy của thành viên
 
@@ -188,22 +225,25 @@ flowchart LR
 
 | Thành phần | Vai trò | Lưu giữ |
 |---|---|---|
-| Prometheus | Metric của dịch vụ và hai máy ảo (`node-exporter`); đánh giá luật cảnh báo | 7 ngày |
-| Grafana | Dashboard; đăng nhập qua Keycloak; gửi cảnh báo tới kênh chat của nhóm | |
-| Dozzle | Xem log của container trên `cr-server` (chỉ đọc) | Theo `log-opts` của Docker |
+| Prometheus | Metric của dịch vụ và hai máy ảo (`node-exporter`); đánh giá luật cảnh báo (`deploy/prometheus/alerts.yml`, kiểm thử luật trong `alerts_test.yml` chạy ở CI) | 7 ngày, volume `prometheus-data` |
+| Grafana | Dashboard lưu trong kho mã (`deploy/grafana/`); đăng nhập bằng tài khoản `admin`, mật khẩu `GRAFANA_ADMIN_PASSWORD` trong `.env`; hiện cảnh báo của Prometheus. Đăng nhập qua Keycloak và gửi cảnh báo tới kênh chat của nhóm là hướng phát triển | Volume `grafana-data` |
+| Dozzle | Xem log của container trên `cr-server` (chỉ đọc: thao tác dừng, khởi động lại, shell để mặc định tắt); socket Docker gắn chỉ đọc vẫn cho gọi mọi API nên Dozzle chỉ mở qua Caddy với tài khoản `admin`, mật khẩu `DOZZLE_PASSWORD` (`deploy.sh` băm bcrypt vào `secrets/dozzle/users.yml`) | Theo `log-opts` của Docker |
+| node-exporter | Chỉ số máy của `cr-server` (container `network_mode: host`, nghe trên gateway Docker `DOCKER_GATEWAY_IP`, mặc định `172.17.0.1`, để chỉ container trên máy đọc được) và `cr-lab` (gói của Ubuntu, `ufw` chỉ nhận 9100 từ `cr-server`); textfile collector trên `cr-server` đọc `/opt/crucible/backup-metrics` | |
 
 ### 7.2. Chỉ số nghiệp vụ
 
 | Chỉ số | Loại | Nhãn | Dùng cho |
 |---|---|---|---|
-| `crucible_session_ready_seconds` | Histogram | `priority` | Q1, Q2 |
+| `crucible_session_ready_seconds` | Histogram | `priority`; từ lúc cấp chỗ tới khi dựng xong môi trường | Q1, Q2 |
+| `crucible_session_provision_failed_total` | Counter | `priority`; phiên dựng lỗi hoặc quá hạn, tính vào phần lỗi của SLO sẵn sàng | Q1 |
 | `crucible_sessions` | Gauge | `phase`, `priority`, `profile` | Sức chứa |
 | `crucible_session_queue_length` | Gauge | `priority` | Q2, AC-R2.1 |
-| `crucible_capacity_slots` | Gauge | `profile`, `state` (`total`, `used`, `reserved`) | Q3, AC-R2.2 |
+| `crucible_capacity_bytes` | Gauge | `state` (`total`: bộ nhớ dành cho phiên; `used`: đã cấp cho phiên đang chạy; `reserved`: đặt trước đang giữ mà chưa có phiên dùng) | Q3, AC-R2.2 |
+| `crucible_capacity_slots` | Gauge | `profile`, `state` (`total`, `free`), quy từ `crucible_capacity_bytes` theo chi phí phiên `network: none`; số chỗ đã dùng đọc từ `crucible_sessions`. `free` chỉ trừ đặt trước đang trong khung giữ chỗ, trong khi việc cấp phiên còn xét đặt trước sắp tới trong thời gian dự kiến của phiên (BR-M1.6), nên phiên vẫn có thể phải chờ khi `free` lớn hơn 0 | Q3, AC-R2.2 |
 | `crucible_lab_up` | Gauge | | Q4 |
 | `crucible_prepull_pending` | Gauge | | Image cần kéo sẵn chưa có trên máy phiên |
 | `crucible_orphan_resources` | Gauge | `kind` (`container`, `network`) | Q5 |
-| `crucible_exec_duration_seconds` | Histogram | `result` | AC-C2.3 |
+| `crucible_exec_duration_seconds` | Histogram | `purpose`, `result` (`ok`, `failed`, `timeout`, `error`) | AC-C2.3 |
 | `crucible_terminal_connections` | Gauge | `mode` | Q3 |
 | `crucible_terminal_rtt_seconds` | Histogram | | Q3 |
 | `crucible_session_cpu_ratio` | Histogram | `priority` | CPU dùng của phiên so với giới hạn, phục vụ chỉnh ngưỡng BR-M1.22 |
@@ -211,6 +251,7 @@ flowchart LR
 | `crucible_outbox_lag_seconds` | Gauge | `service` | Q8 |
 | `crucible_events_dead_lettered_total` | Counter | `queue` | Q8 |
 | `crucible_backup_last_success_timestamp` | Gauge | `target` | Q11 |
+| `crucible_http_requests_total`, `crucible_http_request_duration_seconds` | Counter, Histogram | `operation` (`operationId` của hợp đồng), `code` | SLO yêu cầu API của `runtime-api` |
 
 ### 7.3. Mục tiêu mức dịch vụ và cảnh báo
 
@@ -255,6 +296,77 @@ flowchart LR
 Diễn tập khôi phục PostgreSQL từ bản `pg_dump` gần nhất vào một máy chủ PostgreSQL mới được thực hiện ít nhất một lần
 trước khi bảo vệ, có biên bản ghi thời gian thực tế.
 
+
+### 8.1. Dịch vụ `backup`
+
+Image `ghcr.io/nhatminh0311/crucible/backup` (`images/crucible-backup/`) chạy `pg_dump -Fc` cho các CSDL `runtime`,
+`content`, `learning`, `keycloak` mỗi giờ (lượt đầu khi khởi động) và tải lên SeaweedFS:
+
+| Loại | Đường dẫn trong bucket `backups` | Giữ |
+|---|---|---|
+| Theo giờ | `hourly/<csdl>/<yyyymmddThhmmssZ>.dump` (giờ UTC) | 48 bản mới nhất |
+| Theo ngày | `daily/<csdl>/<yyyymmdd>.dump`, chép từ lượt thành công đầu tiên của mỗi ngày UTC | 14 bản mới nhất |
+
+Mỗi CSDL sao lưu thành công ghi `crucible_backup_last_success_timestamp{target="<csdl>"}` vào
+`/opt/crucible/backup-metrics`, node-exporter của `cr-server` đọc qua textfile collector; cảnh báo "Sao lưu thất bại"
+dựa trên chỉ số này; lượt lỗi được thử lại sau 5 phút, chỉ với các CSDL bị lỗi. Chạy một lượt ngay: `docker compose run --rm backup once`.
+
+SeaweedFS chạy với `-volume.max=32`: mỗi bộ sưu tập (bucket) chiếm 7 volume khi ghi lần đầu, ba bộ sưu tập (siêu dữ liệu
+của filer, `recordings`, `backups`) cần 21 volume; giới hạn 8 trước đây làm bộ sưu tập tới sau không ghi được. Thêm
+bucket mới thì tăng giới hạn tương ứng (còn trống 11 volume, đủ cho một bucket).
+
+Đổi mật khẩu giám sát: `GRAFANA_ADMIN_PASSWORD` chỉ áp dụng khi volume `grafana-data` khởi tạo lần đầu, về sau đổi bằng
+`docker compose exec grafana grafana cli admin reset-admin-password <mật khẩu>`; đổi `DOZZLE_PASSWORD` rồi chạy lại
+`deploy.sh` và `docker compose restart dozzle`.
+
+### 8.2. Khôi phục PostgreSQL
+
+Khôi phục một CSDL từ bản theo giờ mới nhất vào máy chủ PostgreSQL đích (ví dụ `postgres` mới sau khi mất volume),
+chạy trên `cr-server` trong `/opt/crucible`:
+
+```bash
+DB=runtime                                   # runtime, content, learning hoặc keycloak
+docker compose stop runtime-api              # dịch vụ dùng CSDL đó
+docker compose run --rm --entrypoint sh -e DB="$DB" backup -c '
+  export MC_HOST_crucible="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@seaweedfs:8333"
+  key=$(mcli ls "crucible/backups/hourly/$DB/" | awk "{print \$NF}" | sort | tail -1)
+  mcli cp --quiet "crucible/backups/hourly/$DB/$key" /tmp/db.dump >/dev/null
+  pg_restore -h postgres -U postgres -d "$DB" --clean --if-exists /tmp/db.dump && echo "đã khôi phục $key"'
+docker compose start runtime-api
+```
+
+CSDL và vai trò đích phải tồn tại (`deploy/postgres/` tạo khi khởi tạo volume mới). Không dùng `--no-owner`: bảng phải
+giữ chủ sở hữu là vai trò của dịch vụ, nếu không dịch vụ bị từ chối quyền sau khi khôi phục.
+
+Bản sao lưu nằm trên SeaweedFS của chính `cr-server` (cổng S3 không mở ra ngoài máy), nên bản theo ngày phải được chép ra
+máy vật lý để còn dùng được khi mất cả máy ảo: trên `cr-server` xuất ra thư mục (thuộc người dùng `postgres` của image,
+uid 70), rồi từ máy vật lý lấy về bằng `sudo tar` của tài khoản `ops`.
+
+```bash
+sudo install -d -m 700 -o 70 -g 70 backup-export
+docker compose run --rm --entrypoint sh -v "$PWD/backup-export:/out" backup -c '
+  export MC_HOST_crucible="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@seaweedfs:8333"
+  mcli mirror --overwrite crucible/backups/daily /out'
+# trên máy vật lý:
+ssh ops@10.77.0.10 'sudo tar -C /opt/crucible/backup-export -c .' > "crucible-backup-daily-$(date +%F).tar"
+```
+
+Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu, PostgreSQL khởi tạo bằng `deploy/postgres/`): sao
+lưu, xoay vòng (giữ 2 bản theo giờ khi đặt `KEEP_HOURLY=2`), khôi phục bằng lệnh trên vào máy chủ PostgreSQL mới; vai trò
+của dịch vụ đọc được đủ dữ liệu.
+
+Biên bản diễn tập trên môi trường chuẩn (17/12/2026, `cr-server`, triển khai `main-80ef508`):
+
+| Bước | Kết quả |
+|---|---|
+| Sao lưu | Dịch vụ `backup` chạy lượt đầu khi khởi động: `runtime` 17 551 byte, `content` 7 084 byte, `learning` 30 558 byte, `keycloak` 262 407 byte; bốn tệp chỉ số được node-exporter đọc |
+| Khôi phục | Bản theo giờ mới nhất của bốn CSDL vào một máy chủ PostgreSQL 18.6 mới (khởi tạo bằng `deploy/postgres/`) theo lệnh trên, đổi máy chủ đích: tổng 5,1 giây; riêng `runtime` từ bản vừa tạo: 0,85 giây |
+| So sánh | Số dòng từng bảng khớp với CSDL đang chạy: `runtime` 13 bảng, `content` 5, `learning` 14, `keycloak` 101 |
+| Quyền | Vai trò `runtime` đọc được bảng `sessions` sau khôi phục |
+
+Thời gian khôi phục thực tế thấp hơn nhiều so với mục tiêu RTO ≤ 30 phút (Q11); phần lớn thời gian khi có sự cố là dựng lại máy và dịch
+vụ.
+
 ## 9. Đo yêu cầu chất lượng
 
 Chương trình đo tại `tests/load/` (Go) chạy từ máy vật lý, giả lập học viên qua HTTP và WebSocket bằng token của tài
@@ -273,17 +385,21 @@ Kết quả mỗi lần chạy (phiên bản dịch vụ, cấu hình máy ảo,
 
 | Mức tài nguyên | Bộ nhớ của học viên | CPU tối đa | Chi phí gVisor | Giới hạn bộ nhớ của container |
 |---|---|---|---|---|
-| `small` | 256 MiB | 1 CPU | 64 MiB | 320 MiB |
-| `medium` | 512 MiB | 2 CPU | 64 MiB | 576 MiB |
+| `small` | 256 MiB | 1 CPU | 80 MiB | 336 MiB |
+| `medium` | 512 MiB | 2 CPU | 80 MiB | 592 MiB |
 
 Với gVisor, giới hạn bộ nhớ của container áp dụng cho cả sandbox, nên `runtime-api` đặt giới hạn bằng bộ nhớ của mức
-tài nguyên cộng chi phí gVisor (`SANDBOX_OVERHEAD_MEMORY`, đo ở S5). Bộ nhớ đặt `MemorySwap` bằng `Memory` để không dùng
+tài nguyên cộng chi phí gVisor (`SANDBOX_OVERHEAD_MEMORY` = 80 MiB, theo số đo của thử nghiệm S5). Bộ nhớ đặt `MemorySwap` bằng `Memory` để không dùng
 swap; CPU chỉ đặt giới hạn trên vì phiên thực hành phần lớn thời gian chờ thao tác.
 
 | Cấu hình máy phiên | Bộ nhớ dành cho phiên | Số phiên `small` ước tính | Số phiên `medium` ước tính |
 |---|---|---|---|
-| `cr-lab` 16 GB | Khoảng 14 GB | Khoảng 44 | Khoảng 24 |
-| `cr-lab` 12 GB (khi máy vật lý cần thêm bộ nhớ) | Khoảng 10 GB | Khoảng 31 | Khoảng 17 |
+| `cr-lab` 20 GB (khi máy vật lý còn đủ bộ nhớ) | Khoảng 18 GB | Khoảng 54 | Khoảng 31 |
+| `cr-lab` 16 GB | Khoảng 14 GB | Khoảng 42 | Khoảng 24 |
+| `cr-lab` 12 GB (khi máy vật lý cần thêm bộ nhớ) | Khoảng 10 GB | Khoảng 30 | Khoảng 17 |
+
+Phiên `network: mirror` cộng thêm bộ chuyển tiếp 32 MiB + 80 MiB, nên `cr-lab` 16 GB chứa khoảng 32 phiên `small` dùng
+`mirror`.
 
 Số ước tính dùng để lập kế hoạch. Số phiên cam kết được xác định bằng kịch bản `capacity-search` (mục 9) và ghi vào
 báo cáo sức chứa. `runtime-api` tính sức chứa theo bộ nhớ thực tế của máy phiên (CR-MOD-M1 mục 5.1), không theo bảng trên.
@@ -322,3 +438,10 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.1 | 27/10/2026 | Kết quả thử nghiệm S1: đĩa riêng của `cr-lab` gắn tại `/var/lib/containerd` (60 GB), giới hạn lớp ghi 1 GiB mỗi phiên, đường dẫn `runsc`, script `destroy-vms.sh`, khóa máy của `cr-lab` |
 | 1.2 | 28/10/2026 | Cách đếm tác vụ của `PidsLimit` và tiến trình khởi tạo của container phiên |
 | 1.3 | 09/12/2026 | Kết quả thử nghiệm S4: số tiến trình tương ứng với `PidsLimit` dưới gVisor, hành vi khi chạm giới hạn |
+| 1.4 | 11/12/2026 | Mục 3: bộ chuyển tiếp của phiên `mirror` trên `cr-lab` |
+| 1.5 | 16/12/2026 | Triển khai (spec 008): `infra/push-deploy.sh`, định tuyến của Caddy, Keycloak tại `/auth`, máy chủ gói chạy bằng systemd trên `cr-lab`, đổi bộ nhớ máy ảo đã dựng; số đo thử nghiệm S5: chi phí gVisor 80 MiB, sức chứa, bộ nhớ của `cr-server` |
+| 1.6 | 16/12/2026 | Mục 3: `sshd` của `cr-lab` dùng `MaxStartups 200:30:400` theo thử nghiệm S3 |
+| 1.7 | 16/12/2026 | Mục 7.2: `crucible_capacity_bytes`, trạng thái `free` của `crucible_capacity_slots`, nhãn `purpose` của `crucible_exec_duration_seconds`, chỉ số yêu cầu API của `runtime-api` (spec 011) |
+| 1.8 | 17/12/2026 | Giám sát và sao lưu (spec 011, #17): ngân sách bộ nhớ của `cr-server`, mục 3.5 định tuyến `/grafana`, `/dozzle`; mục 7.1 thành phần; mục 8.1 dịch vụ `backup`, mục 8.2 khôi phục |
+| 1.9 | 17/12/2026 | Mục 8.2: biên bản diễn tập khôi phục trên môi trường chuẩn |
+| 1.10 | 17/12/2026 | Mục 3: đĩa ảo `discard=unmap`, `fstrim` hằng ngày trong hai máy ảo |

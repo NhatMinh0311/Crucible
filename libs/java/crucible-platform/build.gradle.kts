@@ -16,12 +16,14 @@ java {
 }
 
 repositories {
+    // Dùng mirror Maven Central của Google trước để tránh lỗi 429 Too Many Requests từ repo.maven.apache.org trên GitHub Actions.
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     mavenCentral()
 }
 
 dependencyManagement {
     imports {
-        mavenBom("org.springframework.boot:spring-boot-dependencies:4.1.1")
+        mavenBom("org.springframework.boot:spring-boot-dependencies:4.1.3")
     }
 }
 

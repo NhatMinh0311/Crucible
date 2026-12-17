@@ -18,15 +18,19 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/driver"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/events"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/metrics"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
@@ -47,6 +51,8 @@ const (
 	checkMaxTimeout  = 15 * time.Second
 	sampleInterval   = 15 * time.Second
 	activityFlushGap = 30 * time.Second
+	// sampleCallTimeout là thời hạn của một lời gọi lấy mẫu bộ nhớ tới máy phiên.
+	sampleCallTimeout = 5 * time.Second
 )
 
 // Lỗi nghiệp vụ (CR-DOC-03 mục 3.4).
@@ -56,6 +62,10 @@ var (
 	errExecBusy         = problem.New(http.StatusConflict, "EXEC_BUSY", "Phiên đang chạy một lệnh khác")
 	errIdempotencyReuse = problem.New(http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", "Khóa lặp lại an toàn đã dùng cho nội dung khác hoặc đang được xử lý")
 )
+
+func errQuota(detail string) error {
+	return problem.New(http.StatusPaymentRequired, "QUOTA_EXHAUSTED", detail)
+}
 
 // Notifier gửi khung trạng thái tới terminal đang mở của phiên.
 type Notifier interface {
@@ -70,6 +80,17 @@ type Options struct {
 	AllowedCapabilities []string
 	ImagePrefixes       []string
 	EventsSource        string
+	// Costs: chi phí sandbox và có máy chủ gói hay không; Profiles được điền từ bảng mức tài nguyên khi để trống.
+	Costs capacity.Costs
+	// LabReservedMemory là bộ nhớ của máy phiên không dùng cho phiên (CR-MOD-M1 mục 5.1).
+	LabReservedMemory int64
+	// LabLostAfter: Docker Engine của máy phiên không phản hồi liên tục quá thời gian này thì coi là mất kết nối
+	// (BR-M1.11); mặc định 45 giây.
+	LabLostAfter time.Duration
+	// SessionRuntime: runtime cách ly của container phiên, báo trong getLabStatus.
+	SessionRuntime string
+	// Settings là nguồn tham số nghiệp vụ; mặc định settings.Defaults.
+	Settings settings.Source
 	// Now thay đồng hồ trong kiểm thử; mặc định time.Now theo UTC.
 	Now func() time.Time
 }
@@ -83,12 +104,38 @@ type Service struct {
 	opts     Options
 	notifier Notifier
 	now      func() time.Time
+	costs    capacity.Costs
+	settings settings.Source
+	kick     chan struct{}
+	memTotal atomic.Int64
+	// labUp: lần đọc bộ nhớ gần nhất của máy phiên thành công (crucible_lab_up).
+	labUp atomic.Bool
+	// labOKAt: lần đọc máy phiên thành công gần nhất (UnixNano); labLost: đang coi máy phiên mất kết nối (BR-M1.11).
+	labOKAt     atomic.Int64
+	labLost     atomic.Bool
+	recovering  atomic.Bool
+	reconciling atomic.Bool
+	// lostPending: còn phiên LOST chờ dọn (đặt lúc mất kết nối và lúc khởi động), tách khỏi labLost để môi trường xóa lỗi
+	// không khóa hàng đợi.
+	lostPending atomic.Bool
+	// labLostAt: thời điểm coi máy phiên mất kết nối (UnixNano), cho getLabStatus.
+	labLostAt atomic.Int64
+	ready     chan struct{}
+	readyOne  sync.Once
+	sampling  atomic.Bool
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc
 	busy       map[uuid.UUID]bool
 	activity   map[uuid.UUID]time.Time
-	wg         sync.WaitGroup
+	// cpu: chuỗi mẫu CPU và trạng thái cảnh báo của từng phiên (spec 013), giữ dưới sampleMu.
+	sampleMu sync.Mutex
+	cpu      map[uuid.UUID]*cpuState
+	// live: mẫu tài nguyên gần nhất của từng phiên đang chạy cho listSessions (spec 015), giữ dưới liveMu để đọc không
+	// phải chờ một lượt lấy mẫu.
+	liveMu sync.Mutex
+	live   map[uuid.UUID]liveStat
+	wg     sync.WaitGroup
 }
 
 // New tạo Service.
@@ -97,12 +144,31 @@ func New(st *store.Store, drv driver.Driver, log *slog.Logger, opts Options) *Se
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
+	costs := opts.Costs
+	if costs.Profiles == nil {
+		costs.Profiles = map[string]int64{}
+		for name, p := range profiles {
+			costs.Profiles[string(name)] = p.memory
+		}
+	}
+	src := opts.Settings
+	if src == nil {
+		src = settings.Defaults{}
+	}
 	return &Service{
 		store: st, drv: drv, log: log, opts: opts, events: events.Writer{Source: opts.EventsSource},
-		notifier: nopNotifier{}, now: now,
+		notifier: nopNotifier{}, now: now, costs: costs, settings: src, kick: make(chan struct{}, 1), ready: make(chan struct{}),
 		provisions: map[uuid.UUID]context.CancelFunc{}, busy: map[uuid.UUID]bool{}, activity: map[uuid.UUID]time.Time{},
+		cpu: map[uuid.UUID]*cpuState{}, live: map[uuid.UUID]liveStat{},
 	}
 }
+
+// Store trả kho dữ liệu của dịch vụ, cho các operation chỉ đọc của httpapi.
+func (s *Service) Store() *store.Store { return s.store }
+
+// Ready đóng khi Run đã đối soát xong sau khởi động. Phiên PROVISIONING có trước thời điểm này bị coi là còn sót từ lần
+// chạy trước và chuyển FAILED, nên mọi việc cấp phiên ngoài vòng Run phải chờ Ready.
+func (s *Service) Ready() <-chan struct{} { return s.ready }
 
 // SetNotifier gắn bộ phát khung trạng thái của terminal.
 func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
@@ -127,28 +193,33 @@ type CreateResult struct {
 	Replayed bool
 }
 
-// Create ghi phiên PENDING và bắt đầu dựng môi trường (AC-R1.1, BR-M1.1, BR-M1.26, CR-DOC-03 mục 3.3).
-func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
-	env := req.Environment
-	prof, ok := profiles[env.Profile]
-	if !ok {
-		return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED", "Mức tài nguyên không tồn tại")
+// validateEnvironment kiểm tra môi trường của yêu cầu tạo phiên theo cấu hình của bản cài đặt.
+func (s *Service) validateEnvironment(env api.RenderedEnvironment) error {
+	if _, ok := profiles[env.Profile]; !ok {
+		return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED", "Mức tài nguyên không tồn tại")
 	}
 	if !slices.ContainsFunc(s.opts.ImagePrefixes, func(p string) bool { return strings.HasPrefix(env.Image, p) }) {
-		return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
+		return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
 			fmt.Sprintf("Image %s ngoài danh sách cho phép (SESSION_IMAGE_PREFIXES)", env.Image))
 	}
 	if env.Capabilities != nil {
 		for _, c := range *env.Capabilities {
 			if !slices.Contains(s.opts.AllowedCapabilities, c) {
-				return CreateResult{}, problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
+				return problem.New(http.StatusUnprocessableEntity, "ENVIRONMENT_NOT_ALLOWED",
 					fmt.Sprintf("Capability %s không được cấp ở môi trường này (SESSION_ALLOWED_CAPABILITIES)", c))
 			}
 		}
 	}
 	if _, err := files(env); err != nil {
-		return CreateResult{}, problem.Validation(err.Error())
+		return problem.Validation(err.Error())
 	}
+	return nil
+}
+
+// Create ghi phiên PENDING và báo vòng xếp hàng; môi trường được dựng khi phiên được cấp (AC-R1.1, BR-M1.1, BR-M1.26,
+// CR-DOC-03 mục 3.3, CR-MOD-M1 mục 5.2).
+func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req api.SessionCreate) (CreateResult, error) {
+	env := req.Environment
 	body, err := json.Marshal(req)
 	if err != nil {
 		return CreateResult{}, err
@@ -162,7 +233,7 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 		Image: env.Image, QuotaAccountRef: req.QuotaAccountRef, ReservationRef: req.ReservationRef,
 		RecordInput: req.RecordInput != nil && *req.RecordInput, Labels: map[string]string{}, Environment: envJSON,
 		Phase: store.PhasePending, CreatedAt: now, TTLMinutes: env.TtlMinutes, IdleMinutes: env.IdleMinutes,
-		MaxExtensionMinutes: env.MaxExtensionMinutes, MemoryLimitBytes: prof.memory,
+		MaxExtensionMinutes: env.MaxExtensionMinutes, MemoryLimitBytes: profiles[env.Profile].memory,
 	}
 	if req.Labels != nil {
 		sess.Labels = *req.Labels
@@ -181,6 +252,14 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 			result.Replayed = true
 			return json.Unmarshal(prev.Response, &result.Session)
 		}
+		// Kiểm tra sau khi tra khóa: gửi lại sau khi danh sách image, capability của bản cài đặt đổi vẫn nhận phản hồi đã
+		// lưu (CR-DOC-03 mục 3.3, review PR #73).
+		if err := s.validateEnvironment(env); err != nil {
+			return err
+		}
+		if err := s.checkQuota(ctx, tx, sess); err != nil {
+			return err
+		}
 		if err := store.InsertSession(ctx, tx, sess); err != nil {
 			if errors.Is(err, store.ErrActiveSessionExists) {
 				return errSessionLimit
@@ -194,14 +273,30 @@ func (s *Service) Create(ctx context.Context, caller string, key uuid.UUID, req 
 		return CreateResult{}, err
 	}
 	if !result.Replayed {
-		s.startProvision(sess)
+		s.Kick()
 	}
 	return result, nil
 }
 
+// maxEnvironmentBytes là giới hạn tổng kích thước tệp và setup của RenderedEnvironment (hợp đồng runtime-api).
+const maxEnvironmentBytes = 256 << 10
+
 func files(env api.RenderedEnvironment) ([]driver.File, error) {
+	total := 0
+	if env.Setup != nil {
+		total = len(*env.Setup)
+	}
 	if env.Files == nil {
+		if total > maxEnvironmentBytes {
+			return nil, fmt.Errorf("tổng kích thước tệp và setup %d byte vượt 256 KiB", total)
+		}
 		return nil, nil
+	}
+	for _, f := range *env.Files {
+		total += len(f.Content)
+	}
+	if total > maxEnvironmentBytes {
+		return nil, fmt.Errorf("tổng kích thước tệp và setup %d byte vượt 256 KiB", total)
 	}
 	out := make([]driver.File, 0, len(*env.Files))
 	for _, f := range *env.Files {
@@ -236,10 +331,9 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 	log := s.log.With("session", id)
 	var env api.RenderedEnvironment
 	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
-		if sess.Phase != store.PhasePending {
+		if sess.Phase != store.PhaseProvisioning {
 			return errSkip
 		}
-		sess.Phase = store.PhaseProvisioning
 		return json.Unmarshal(sess.Environment, &env)
 	})
 	if err != nil {
@@ -261,6 +355,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 	}
 	start := s.now()
 	handle, perr := s.drv.Provision(ctx, spec)
+	provisioned := s.now()
 
 	cleanup := func() {
 		if handle != "" {
@@ -275,6 +370,7 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			cleanup()
 			return
 		}
+		metrics.ProvisionFailed.WithLabelValues(sess.Priority).Inc()
 		detail := "Lỗi hệ thống khi dựng môi trường"
 		var pe *driver.ProvisionError
 		switch {
@@ -285,6 +381,61 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 		default:
 			log.Error("dựng môi trường", "err", perr)
 		}
+		s.failProvision(id, detail)
+		cleanup()
+		s.Kick()
+		return
+	}
+
+	err = retry(func() error {
+		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
+			if sess.Phase != store.PhaseProvisioning {
+				return errSkip
+			}
+			ready := s.now()
+			expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
+			sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
+			_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
+				"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
+			})
+			return err
+		})
+		return err
+	})
+	if err != nil {
+		if !errors.Is(err, errSkip) {
+			// Không ghi được READY dù đã thử lại: chuyển FAILED để phiên không kẹt PROVISIONING, giữ chỗ và chặn
+			// học viên (review M1, SES-S2).
+			log.Error("ghi READY", "err", err)
+			metrics.ProvisionFailed.WithLabelValues(sess.Priority).Inc()
+			s.failProvision(id, "Lỗi hệ thống khi ghi trạng thái phiên")
+			s.Kick()
+		}
+		cleanup()
+		return
+	}
+	metrics.SessionReady.WithLabelValues(sess.Priority).Observe(provisioned.Sub(admittedAt(sess, start)).Seconds())
+	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
+}
+
+// retry chạy fn tối đa ba lần, cách nhau 200 ms, 1 s; errSkip và lỗi nghiệp vụ không thử lại.
+func retry(fn func() error) error {
+	var err error
+	for i, wait := range []time.Duration{0, 200 * time.Millisecond, time.Second} {
+		if i > 0 {
+			time.Sleep(wait)
+		}
+		if err = fn(); err == nil || errors.Is(err, errSkip) {
+			return err
+		}
+	}
+	return err
+}
+
+// failProvision chuyển phiên đang PROVISIONING sang FAILED với lý do PROVISION_FAILED, ghi sổ giờ máy và sự kiện; thử
+// lại khi lỗi ghi CSDL. Tick dọn phiên còn kẹt nếu mọi lần thử đều lỗi.
+func (s *Service) failProvision(id uuid.UUID, detail string) {
+	err := retry(func() error {
 		_, err := s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
 			if sess.Phase != store.PhaseProvisioning {
 				return errSkip
@@ -293,41 +444,101 @@ func (s *Service) provision(ctx context.Context, id uuid.UUID) {
 			sess.Phase, sess.EndReason, sess.FailureDetail = store.PhaseFailed, &reason, &detail
 			ended := s.now()
 			sess.EndedAt = &ended
+			if err := s.finish(context.Background(), tx, sess); err != nil {
+				return err
+			}
 			_, err := s.events.Write(context.Background(), tx, events.SessionFailed, id.String(), map[string]any{
 				"sessionId": id, "endReason": reason, "detail": detail, "labels": sess.Labels,
 			})
 			return err
 		})
-		if err != nil && !errors.Is(err, errSkip) {
-			log.Error("ghi FAILED", "err", err)
-		}
-		cleanup()
-		return
-	}
-
-	_, err = s.transition(context.Background(), id, func(tx pgx.Tx, sess *store.Session) error {
-		if sess.Phase != store.PhaseProvisioning {
-			return errSkip
-		}
-		ready := s.now()
-		expires := ready.Add(time.Duration(sess.TTLMinutes) * time.Minute)
-		sess.Phase, sess.ReadyAt, sess.ExpiresAt, sess.LastActivityAt, sess.ContainerID = store.PhaseReady, &ready, &expires, &ready, &handle
-		_, err := s.events.Write(context.Background(), tx, events.SessionReady, id.String(), map[string]any{
-			"sessionId": id, "ownerUserId": sess.OwnerUserID, "readyAt": ready, "expiresAt": expires, "labels": sess.Labels,
-		})
 		return err
 	})
-	if err != nil {
-		if !errors.Is(err, errSkip) {
-			log.Error("ghi READY", "err", err)
-		}
-		cleanup()
-		return
+	if err != nil && !errors.Is(err, errSkip) {
+		s.log.Error("ghi FAILED", "session", id, "err", err)
 	}
-	log.Info("phiên sẵn sàng", "provisionMs", s.now().Sub(start).Milliseconds())
 }
 
 var errSkip = errors.New("bỏ qua: pha đã thay đổi")
+
+// QuotaDefaults trả giá trị quota.default* hiện hành.
+func (s *Service) QuotaDefaults(ctx context.Context) store.QuotaDefaults {
+	v := s.settings.Get(ctx)
+	return store.QuotaDefaults{WeeklyMinutes: v.QuotaDefaultWeeklyMinutes, MaxConcurrentSessions: v.QuotaDefaultMaxConcurrent,
+		MonthlyReservationSlotHours: v.QuotaDefaultReservationSlotHrs}
+}
+
+// checkQuota tạo tài khoản nếu chưa có, khóa tài khoản rồi tài khoản gốc, xét hạn mức của phiên PRACTICE (BR-M1.2, BR-M1.19).
+// Phiên EXAM không bị kiểm tra giờ máy; phiên LAB_CI chỉ được ghi sổ.
+func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
+	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
+		return err
+	}
+	// Khóa tài khoản rồi tới tài khoản gốc, cùng thứ tự con trước cha với putQuotaAccount: đọc parent_ref không khóa thì
+	// một lần chuyển tài khoản sang cha khác chen vào làm phép kiểm tra dùng tài khoản gốc cũ (review M1).
+	acct, err := store.LockQuotaAccount(ctx, tx, sess.QuotaAccountRef)
+	if err != nil {
+		return err
+	}
+	root := acct
+	if acct.ParentRef != nil {
+		if root, err = store.LockQuotaAccount(ctx, tx, *acct.ParentRef); err != nil {
+			return err
+		}
+	}
+	if sess.Priority != string(api.PRACTICE) {
+		return nil
+	}
+	used, err := store.UsedMinutes(ctx, tx, acct.Ref, capacity.WeekStart(sess.CreatedAt))
+	if err != nil {
+		return err
+	}
+	// BR-M1.18: tài khoản gốc chỉ tự dùng phần trần chưa chia cho tài khoản con, để tổng tiêu thụ của giảng viên và các
+	// lớp không vượt trần (quyết định 16/12/2026).
+	limit := acct.WeeklyMinutes
+	if acct.ParentRef == nil {
+		_, allocated, err := store.ChildrenSummary(ctx, tx, acct.Ref, "")
+		if err != nil {
+			return err
+		}
+		limit = max(0, acct.WeeklyMinutes-allocated)
+	}
+	if used >= limit {
+		return errQuota(fmt.Sprintf("Tài khoản %s đã dùng %d/%d phút giờ máy của tuần dành cho chính nó", acct.Ref, used, limit))
+	}
+	own, err := store.ActiveSessionsOf(ctx, tx, acct.Ref, false)
+	if err != nil {
+		return err
+	}
+	if own >= acct.MaxConcurrentSessions {
+		return errQuota(fmt.Sprintf("Tài khoản %s đã có %d/%d phiên đồng thời", acct.Ref, own, acct.MaxConcurrentSessions))
+	}
+	total, err := store.ActiveSessionsOf(ctx, tx, root.Ref, true)
+	if err != nil {
+		return err
+	}
+	if total >= root.MaxConcurrentSessions {
+		return errQuota(fmt.Sprintf("Các lớp của %s đã có %d/%d phiên đồng thời", root.Ref, total, root.MaxConcurrentSessions))
+	}
+	return nil
+}
+
+// finish ghi sổ giờ máy trong transaction chuyển phiên sang pha kết thúc (BR-M1.3): số phút làm tròn lên từ readyAt
+// tới endedAt, 0 nếu chưa từng sẵn sàng, tính vào tuần chứa endedAt.
+func (s *Service) finish(ctx context.Context, tx pgx.Tx, sess *store.Session) error {
+	ended := s.now()
+	if sess.EndedAt != nil {
+		ended = *sess.EndedAt
+	}
+	used := 0
+	if sess.ReadyAt != nil {
+		used = capacity.UsedMinutes(*sess.ReadyAt, ended)
+	}
+	if err := store.EnsureQuotaAccount(ctx, tx, sess.QuotaAccountRef, s.QuotaDefaults(ctx)); err != nil {
+		return err
+	}
+	return store.InsertLedger(ctx, tx, sess.QuotaAccountRef, sess.ID, capacity.WeekStart(ended), used, sess.Priority)
+}
 
 // transition khóa dòng phiên, áp fn rồi ghi lại trong cùng transaction.
 func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, *store.Session) error) (*store.Session, error) {
@@ -348,22 +559,41 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, fn func(pgx.Tx, 
 
 // Terminate kết thúc phiên; phiên đã kết thúc trả trạng thái hiện tại (idempotent).
 func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndReason) (*store.Session, error) {
+	return s.terminateIf(ctx, id, reason, nil)
+}
+
+// terminateIf kết thúc phiên khi guard (xét trên dòng đã khóa) đúng; guard nil là luôn kết thúc. Vòng Tick dùng guard
+// để xét lại hết hạn, không hoạt động trên dữ liệu mới nhất: gia hạn hoặc hoạt động chen vào giữa lượt Tick không làm
+// phiên bị kết thúc nhầm (review M1, SES-S1).
+func (s *Service) terminateIf(ctx context.Context, id uuid.UUID, reason api.EndReason, guard func(*store.Session, time.Time) bool) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(tx pgx.Tx, sess *store.Session) error {
 		if !store.Active(sess.Phase) {
 			return errSkip
 		}
 		now := s.now()
+		if guard != nil && !guard(sess, now) {
+			return errSkip
+		}
 		r := string(reason)
-		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &now
+		// Phiên đã quá giờ hết hạn kết thúc tại giờ hết hạn, với mọi lý do (Tick xử lý trễ, đối soát sau khi runtime-api
+		// ngừng chạy, container chết sau giờ hết hạn), để sổ giờ máy không tính thừa (review M1, SES-M1).
+		end := now
+		if sess.ExpiresAt != nil && sess.ExpiresAt.Before(now) {
+			end = *sess.ExpiresAt
+		}
+		sess.Phase, sess.EndReason, sess.EndedAt = store.PhaseTerminated, &r, &end
 		used := 0
 		if sess.ReadyAt != nil {
-			used = int(math.Ceil(now.Sub(*sess.ReadyAt).Minutes()))
+			used = int(math.Ceil(end.Sub(*sess.ReadyAt).Minutes()))
 		}
 		sess.UsedMinutes = &used
 		if reason == api.EndReasonOUTOFMEMORY {
 			sess.OOMKilled = true
 		}
-		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": now, "usedMinutes": used, "labels": sess.Labels}
+		if err := s.finish(ctx, tx, sess); err != nil {
+			return err
+		}
+		data := map[string]any{"sessionId": id, "endReason": r, "endedAt": end, "usedMinutes": used, "labels": sess.Labels}
 		if sess.ReadyAt != nil {
 			data["resourceUsage"] = usage(sess)
 		}
@@ -391,6 +621,7 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 			s.log.Warn("xóa môi trường", "session", id, "err", err)
 		}
 	}
+	s.Kick()
 	return sess, nil
 }
 
@@ -398,6 +629,11 @@ func (s *Service) Terminate(ctx context.Context, id uuid.UUID, reason api.EndRea
 func (s *Service) Extend(ctx context.Context, id uuid.UUID, minutes int) (*store.Session, error) {
 	sess, err := s.transition(ctx, id, func(_ pgx.Tx, sess *store.Session) error {
 		if sess.Phase != store.PhaseReady && sess.Phase != store.PhaseExpiring {
+			return errNotActive
+		}
+		// Phiên đã quá giờ nhưng Tick chưa xử lý: gia hạn cộng vào giờ cũ vẫn ở quá khứ, phiên bị kết thúc và mất phút
+		// gia hạn (review M1).
+		if sess.ExpiresAt != nil && !s.now().Before(*sess.ExpiresAt) {
 			return errNotActive
 		}
 		if sess.Priority != string(api.PRACTICE) || sess.ExtensionMinutes+minutes > sess.MaxExtensionMinutes {
@@ -447,7 +683,11 @@ func (s *Service) Exec(ctx context.Context, id uuid.UUID, req api.ExecRequest) (
 		delete(s.busy, id)
 		s.mu.Unlock()
 	}()
-	return s.drv.Exec(ctx, *sess.ContainerID, driver.ExecSpec{Purpose: string(req.Purpose), Script: req.Script, Timeout: timeout})
+	start := time.Now()
+	res, err := s.drv.Exec(ctx, *sess.ContainerID, driver.ExecSpec{Purpose: string(req.Purpose), Script: req.Script, Timeout: timeout})
+	metrics.ExecDuration.WithLabelValues(string(req.Purpose), metrics.ExecResult(res.ExitCode, res.TimedOut, err)).
+		Observe(time.Since(start).Seconds())
+	return res, err
 }
 
 // IssueTicket cấp vé terminal cho phiên đang chạy (BR-M1.13); vé chỉ trả về một lần, CSDL lưu mã băm.
@@ -522,5 +762,14 @@ func StatusFrame(sess *store.Session) map[string]any {
 	return f
 }
 
-// Wait chờ các goroutine dựng môi trường kết thúc; dùng khi dừng dịch vụ.
-func (s *Service) Wait() { s.wg.Wait() }
+// Wait hủy các lần dựng môi trường đang chạy rồi chờ goroutine của dịch vụ kết thúc; dùng khi dừng dịch vụ. Không hủy
+// thì dừng có kiểm soát chờ lần dựng tới PROVISION_TIMEOUT (5 phút) trong khi Docker chỉ cho 20 giây (review M1, P2);
+// phiên còn PROVISIONING được đối soát chuyển FAILED khi khởi động lại.
+func (s *Service) Wait() {
+	s.mu.Lock()
+	for _, cancel := range s.provisions {
+		cancel()
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+}

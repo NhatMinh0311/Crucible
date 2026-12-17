@@ -1,0 +1,15 @@
+# Phục vụ bản build tĩnh của giao diện bên trong image web; lối vào HTTPS là Caddy của deploy/ (CR-DOC-04 mục 3.3).
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	header /index.html Cache-Control "no-cache"
+	try_files {path} /index.html
+	file_server
+}

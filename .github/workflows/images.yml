@@ -1,0 +1,118 @@
+name: Images
+
+# Build, quét và đẩy image lên GHCR (CR-DOC-04 mục 5.1; ADR-0008; spec 008 FR-002).
+# - Image dịch vụ: tag main-<sha 7 ký tự> mỗi lần merge vào main.
+# - Image bộ công cụ, máy chủ gói, image nền bài lab: tag theo tệp VERSION trong thư mục; tag đã có trên GHCR không bị
+#   ghi đè, muốn đổi nội dung thì tăng VERSION.
+# Tên job có tiền tố "image" để không trùng tên với job của ci.yml nằm trong required checks (web, runtime...).
+# Pull request và chạy tay (workflow_dispatch, mặc định) chỉ build và quét, không đẩy.
+
+on:
+  push:
+    branches: [main]
+  # Pull request đổi Dockerfile hoặc image: chỉ build và quét để phát hiện lỗi trước khi merge.
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/images.yml'
+      - '.dockerignore'
+      - '**/Dockerfile'
+      - 'images/**'
+      - 'web/docker/**'
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Đẩy image lên GHCR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/nhatminh0311
+  PUSH: ${{ github.event_name == 'push' || inputs.push }}
+
+jobs:
+  services:
+    name: image ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: runtime-api, context: services/runtime, file: services/runtime/Dockerfile }
+          - { name: content-service, context: ., file: services/content/Dockerfile }
+          - { name: learning-service, context: ., file: services/learning/Dockerfile }
+          - { name: web, context: ., file: web/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        id: build
+        run: |
+          ref="$REGISTRY/crucible/${{ matrix.name }}:main-${GITHUB_SHA::7}"
+          docker build -f "${{ matrix.file }}" -t "$ref" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" "${{ matrix.context }}"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Quét lỗ hổng (chặn CRITICAL có bản sửa)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.build.outputs.ref }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Đẩy lên GHCR
+        if: env.PUSH == 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${{ steps.build.outputs.ref }}"
+
+  versioned:
+    name: image ${{ matrix.dir }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { dir: crucible-tools, image: crucible/tools }
+          - { dir: crucible-mirror, image: crucible/mirror }
+          - { dir: crucible-backup, image: crucible/backup }
+          - { dir: lab-ubuntu-nginx, image: crucible-labs/ubuntu-nginx }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm tra tag đã có trên GHCR
+        id: check
+        run: |
+          ref="$REGISTRY/${{ matrix.image }}:$(cat images/${{ matrix.dir }}/VERSION)"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker manifest inspect "$ref" >/dev/null 2>&1; then
+            echo "$ref đã có, bỏ qua"; echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          docker build -t "${{ steps.check.outputs.ref }}" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" "images/${{ matrix.dir }}"
+      - name: Quét lỗ hổng (chặn CRITICAL có bản sửa)
+        if: steps.check.outputs.exists == 'false'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.check.outputs.ref }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Đẩy lên GHCR
+        if: steps.check.outputs.exists == 'false' && env.PUSH == 'true'
+        run: docker push "${{ steps.check.outputs.ref }}"

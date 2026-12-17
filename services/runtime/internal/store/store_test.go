@@ -30,6 +30,28 @@ func TestStore(t *testing.T) {
 	}
 	defer s.Close()
 
+	t.Run("migration mới nhất lên, xuống, lên", func(t *testing.T) {
+		if err := s.MigrateDownOne(); err != nil {
+			t.Fatalf("down: %v", err)
+		}
+		if err := s.MigrateUp(); err != nil {
+			t.Fatalf("up lại: %v", err)
+		}
+		sess := newSession(uuid.New(), "PRACTICE")
+		if err := store.InsertSession(ctx, s.Pool, sess); err != nil {
+			t.Fatal(err)
+		}
+		admitted := time.Now().UTC().Truncate(time.Microsecond)
+		sess.Phase, sess.AdmittedAt, sess.CapacityBytes, sess.ReservedSlot = store.PhaseProvisioning, &admitted, 320<<20, true
+		if err := store.UpdateSession(ctx, s.Pool, sess); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.GetSession(ctx, s.Pool, sess.ID)
+		if err != nil || got.AdmittedAt == nil || !got.AdmittedAt.Equal(admitted) || got.CapacityBytes != 320<<20 || !got.ReservedSlot {
+			t.Fatalf("cột mới đọc lại sai: %+v %v", got, err)
+		}
+	})
+
 	t.Run("BR-M1.1 một phiên PRACTICE chưa kết thúc", func(t *testing.T) {
 		owner := uuid.New()
 		first := newSession(owner, "PRACTICE")

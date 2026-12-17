@@ -10,15 +10,27 @@ import (
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/auth"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/quota"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/recording"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/reservation"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/session"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/settings"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
 // Server hiện thực các operation đã có; operation khác trả 501 qua Unimplemented.
 type Server struct {
 	Unimplemented
-	Sessions    *session.Service
-	TerminalURL string
+	Sessions *session.Service
+	Quotas   *quota.Service
+	// Reservations hiện thực đặt trước và sức chứa.
+	Reservations *reservation.Service
+	TerminalURL  string
+	// Recordings, Signer: ghi phiên (spec 009); nil thì getRecording trả 404.
+	Recordings *recording.Recorder
+	Signer     *recording.Signer
+	// Settings: tham số hệ thống (spec 012); nil thì ba operation tham số trả 501.
+	Settings *settings.Store
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
@@ -29,6 +41,12 @@ func principal(ctx context.Context) (auth.Principal, error) {
 		return p, problem.ErrUnauthenticated
 	}
 	return p, nil
+}
+
+// isSelf: người gọi là người dùng id (không mạo danh người khác khi dùng quyền ADMIN).
+func isSelf(p auth.Principal, id uuid.UUID) bool {
+	uid, ok := p.UserID()
+	return ok && uid == id
 }
 
 func isOwner(p auth.Principal, sess *store.Session) bool {
@@ -68,13 +86,22 @@ func requireScope(ctx context.Context, scope string) (auth.Principal, error) {
 	return p, nil
 }
 
-// CreateSession tạo phiên (scope runtime.sessions.write).
+// CreateSession tạo phiên: scope runtime.sessions.write, hoặc vai trò ADMIN tạo phiên thử cho chính mình (spec 015 FR-004).
 func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
-	p, err := requireScope(ctx, auth.ScopeSessionsWrite)
+	p, err := principal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, *req.Body)
+	body := *req.Body
+	if !p.HasScope(auth.ScopeSessionsWrite) {
+		if !p.HasRole(auth.RoleAdmin) || !isSelf(p, body.OwnerUserId) {
+			return nil, problem.ErrForbidden
+		}
+		// Phiên thử của ADMIN: nhãn cố định, không ghi dòng lệnh, để sự kiện không bị gắn vào lượt làm bài (spec 015 mục 5).
+		labels, off := map[string]string{"sandbox": "admin"}, false
+		body.Labels, body.RecordInput = &labels, &off
+	}
+	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -82,13 +109,17 @@ func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequest
 	return api.CreateSession202JSONResponse{Body: res.Session, Headers: api.CreateSession202ResponseHeaders{Location: &loc}}, nil
 }
 
-// GetSession đọc phiên: chủ phiên hoặc scope runtime.sessions.read.
+// GetSession đọc phiên: chủ phiên hoặc scope runtime.sessions.read; phiên đang chờ có vị trí hàng đợi (R04).
 func (s *Server) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
 	sess, _, err := s.readable(ctx, req.SessionId, auth.ScopeSessionsRead, auth.ScopeSessionsWrite)
 	if err != nil {
 		return nil, err
 	}
-	return api.GetSession200JSONResponse(session.ToAPI(sess)), nil
+	view, err := s.Sessions.View(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetSession200JSONResponse(view), nil
 }
 
 // ExtendSession gia hạn phiên: chủ phiên hoặc scope runtime.sessions.write (BR-M1.10).
@@ -112,6 +143,10 @@ func (s *Server) TerminateSession(ctx context.Context, req api.TerminateSessionR
 	if !p.HasScope(auth.ScopeSessionsWrite) && !p.HasRole(auth.RoleAdmin) {
 		return nil, problem.ErrForbidden
 	}
+	// Lý do ADMIN ghi nhận quản trị viên kết thúc phiên; tài khoản dịch vụ dùng COMPLETED, CANCELLED (runtime-api 1.2.3).
+	if api.EndReason(req.Body.Reason) == api.EndReasonADMIN && !p.HasRole(auth.RoleAdmin) {
+		return nil, problem.New(http.StatusForbidden, "FORBIDDEN", "Lý do ADMIN chỉ dành cho vai trò ADMIN")
+	}
 	sess, err := s.Sessions.Terminate(ctx, req.SessionId, api.EndReason(req.Body.Reason))
 	if err != nil {
 		return nil, err
@@ -129,8 +164,8 @@ func (s *Server) ExecInSession(ctx context.Context, req api.ExecInSessionRequest
 		return nil, err
 	}
 	return api.ExecInSession200JSONResponse{
-		ExitCode: res.ExitCode, TimedOut: res.TimedOut, Stdout: res.Stdout, Stderr: res.Stderr,
-		DurationMs: int(res.Duration.Milliseconds()),
+		ExitCode: res.ExitCode, TimedOut: res.TimedOut, InvalidCommand: res.InvalidCommand, Stdout: res.Stdout,
+		Stderr: res.Stderr, DurationMs: int(res.Duration.Milliseconds()),
 	}, nil
 }
 
@@ -155,10 +190,14 @@ func (s *Server) CreateTerminalTicket(ctx context.Context, req api.CreateTermina
 		Url: s.TerminalURL + "?ticket=" + token}, nil
 }
 
-// CreateViewTicket cấp vé xem cho giảng viên qua M3 (scope runtime.view).
+// CreateViewTicket cấp vé xem cho giảng viên qua M3 (scope runtime.view), hoặc cho chính quản trị viên (spec 015 FR-005).
 func (s *Server) CreateViewTicket(ctx context.Context, req api.CreateViewTicketRequestObject) (api.CreateViewTicketResponseObject, error) {
-	if _, err := requireScope(ctx, auth.ScopeView); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !p.HasScope(auth.ScopeView) && !(p.HasRole(auth.RoleAdmin) && isSelf(p, req.Body.ViewerUserId)) {
+		return nil, problem.ErrForbidden
 	}
 	token, expires, err := s.Sessions.IssueTicket(ctx, req.SessionId, string(api.VIEW), req.Body.ViewerUserId)
 	if err != nil {

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-08 |
-| Phiên bản | 1.21 |
-| Ngày ban hành | 09/12/2026 |
+| Phiên bản | 1.27 |
+| Ngày ban hành | 16/12/2026 |
 
 ## 1. Mục đích
 
@@ -427,20 +427,20 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 
 ### 7.1. Bối cảnh và mục tiêu
 
-- **Mã tính năng:** M3-01 (Issue #40 — Quản lý lớp học, hạn mức lớp và nhập danh sách sinh viên CSV).
-- **Yêu cầu:** `specs/003-m3-lop-hoc/spec.md`, `plan.md`, `tasks.md`, CR-MOD-M3 mục 3, 4, 5.
+- **Mã tính năng:** M3-01 (Issue #40 — Quản lý lớp học, hạn mức lớp và nhập danh sách sinh viên CSV); M3-02 (Issue #41 — Lộ trình luyện tập, điều kiện tiên quyết và bắt đầu bài qua `content-api`).
+- **Yêu cầu:** `specs/003-m3-lop-hoc/`, `specs/004-m3-lo-trinh/`, CR-MOD-M3 mục 3, 4, 5, 6.
 - **Phạm vi mã:** `services/learning`, `web/src/modules/learning`.
 
 ### 7.2. Phần việc của công cụ
 
 | Hạng mục | Nội dung | Loại |
 |---|---|---|
-| Đặc tả & Sinh mã | Viết `services/learning/api/openapi.yaml` và cấu hình sinh interface controller (`ClassesApi`) cùng kiểu dữ liệu frontend (`learning.ts`, `learningApi`) | AI-TH |
-| CSDL Flyway | Viết migration `V2__classes_and_members.sql` tạo bảng `classes` (`lead_instructor_id`, `quota_account_ref`, `weekly_minutes`, `max_concurrent_sessions`) và `class_members` (`locale`, `joined_at`, chỉ mục `LOWER(email)`) | AI-TH |
-| Miền & Ứng dụng | Hiện thực `ClassEntity`, `ClassMemberEntity`, `ClassService` (tích hợp `putQuotaAccount` bên M1 theo `BR-M3.26`), `CsvImportService` (hỗ trợ `BOMInputStream` cho CSV UTF-8 từ Excel), `UserAutoEnrollFilter` & `UserAutoEnrollService` | AI-TH |
-| REST API | Hiện thực `ClassController` theo `ClassesApi`, kiểm tra quyền trên mọi endpoint, trả lỗi RFC 9457 kèm `traceId`, bắt `DataIntegrityViolationException` trả 409 | AI-TH |
-| Kiểm thử Backend | Viết kiểm thử `ClassControllerTest` (đầy đủ ca 2xx và 401/403/409/422), `ClassServiceTest` (HTTP stub server cho `putQuotaAccount`), `CsvImportServiceTest` (gồm ca UTF-8 BOM), `UserAutoEnrollServiceTest` | AI-TH |
-| Giao diện Web | Xây dựng `ClassListPage`, `ClassDetailPage`, `CsvImportModal` thuộc `SCR-21` (giảng viên) và `SCR-11` (sinh viên) theo `DESIGN.md`, dùng `learningApi` và `ProblemAlert` | AI-TH |
+| Đặc tả & Sinh mã | Viết `services/learning/api/openapi.yaml` và cấu hình sinh interface controller (`ClassesApi`, `LearningPathsApi`) cùng kiểu dữ liệu frontend (`learning.ts`, `learningApi`) | AI-TH |
+| CSDL Flyway | Viết migration `V2__classes_and_members.sql` (`classes`, `class_members`) và `V3__learning_paths_and_attempts.sql` (`published_labs`, `learning_paths`, `learning_path_items`, `learning_attempts`) | AI-TH |
+| Miền & Ứng dụng | Hiện thực `ClassService` (tích hợp `putQuotaAccount` bên M1 theo `BR-M3.26`), `CsvImportService` (`BOMInputStream`), `UserAutoEnrollFilter`, `LearningPathService` (kiểm tra tiên quyết `BR-M3.01` trả `403 PREREQUISITE_NOT_MET`, gọi `AttemptsApi.createAttempt` sang M2), `ContentEventHandlerService` & `ContentEventsListener` (`InboxGuard`) | AI-TH |
+| REST API | Hiện thực `ClassController`, `LearningPathController` và `AssignmentController`, kiểm tra quyền trên mọi endpoint, trả lỗi RFC 9457 kèm `traceId`, bắt `DataIntegrityViolationException` trả 409 | AI-TH |
+| Kiểm thử Backend | Viết kiểm thử `ClassControllerTest`, `ClassServiceTest`, `CsvImportServiceTest`, `UserAutoEnrollServiceTest`, `ClassIntegrationTest`, `LearningPathServiceTest`, `LearningPathControllerTest`, `ContentEventHandlerServiceTest`, `LearningPathIntegrationTest`, `AssignmentScoringTest`, `AssignmentControllerTest`, `AssignmentDeadlineTest`, `AssignmentConcurrencyTest`, `AssignmentCapacityWarningTest` | AI-TH |
+| Giao diện Web | Xây dựng `ClassListPage`, `ClassDetailPage`, `CsvImportModal`, `LearningPathTab`, `AssignmentsTab` thuộc `SCR-21`, `SCR-22` (giảng viên) và `SCR-11` (sinh viên) theo `DESIGN.md`, dùng `learningApi` và `ProblemAlert` | AI-TH |
 | Bản địa hóa | Chuẩn hóa toàn bộ nhãn, thông báo và mã lỗi sang `web/src/locales/{vi,en}/learning.json`, vượt qua kiểm tra AST tĩnh của `locales.test.ts` | AI-TH |
 
 ### 7.3. Quá trình làm việc
@@ -450,7 +450,97 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 44 | Hiện thực Issue #40 trên nhánh `feat/m3-lop-hoc-csv` theo danh sách việc `specs/003-m3-lop-hoc/tasks.md` | Viết mã backend và frontend bản đầu, kiểm thử đơn vị, sửa đường dẫn `/v1/classes`, sửa vi phạm văn bản thô theo AST của Vitest `locales.test.ts` | Trưởng nhóm review PR yêu cầu bổ sung `putQuotaAccount`, `openapi.yaml`, phân quyền tạo lớp/xem trước CSV, xử lý BOM UTF-8, `UserAutoEnrollFilter`, `traceId` và `learningApi` |
 | 45 | Gửi nhận xét review PR của trưởng nhóm (6 mục: phân quyền, `putQuotaAccount` & `lead_instructor_id`, khớp thiết kế CR-MOD-M3 & `openapi.yaml`, xử lý BOM UTF-8 / filter tự gắn lớp / `traceId` / 409 khi trùng đồng thời, dùng `learningApi` & sửa mã màn hình `SCR-21`/`SCR-11`, đổi tên Giai đoạn 5) | Viết `services/learning/api/openapi.yaml`, sinh `ClassesApi` và `learningApi`; cập nhật `V2__classes_and_members.sql`; tích hợp `QuotaApi.putQuotaAccount`; bọc `BOMInputStream`; thêm `UserAutoEnrollFilter`; bổ sung `traceId` và các ca kiểm thử 403/422/BOM; cập nhật giao diện và tài liệu | Trưởng nhóm chạy kiểm thử tích hợp với PostgreSQL 18.6 và gửi nhận xét vòng 2 |
 | 46 | Gửi nhận xét review vòng 2 của trưởng nhóm: trả `404` cho người ngoài lớp; bỏ cache tự gắn lớp, đồng bộ `locale` và thêm chỉ mục `uk_class_member_user`; kế thừa `ResponseEntityExceptionHandler`, cấu hình multipart 2 MB (`413 PAYLOAD_TOO_LARGE`), tách `TraceContextFilter` theo W3C `traceparent`; cập nhật dòng trùng mã SV, hỗ trợ `skipErrors`, dấu `;`, mã lỗi theo dòng; hiển thị trần hạn mức giảng viên (`getQuotaAccount`), kiểm thử tích hợp `TestcontainersConfiguration` và hộp thoại xác nhận trên giao diện | Bổ sung `TraceContextFilter`, bỏ cache trong `UserAutoEnrollService`, thêm `uk_class_member_user` vào `V2__classes_and_members.sql`; nâng cấp `GlobalExceptionHandler` kế thừa `ResponseEntityExceptionHandler`; cập nhật `ClassService` (`404` người ngoài lớp, `getQuotaAccount`, lọc mã lỗi M1 qua `JsonMapper`, truy vấn đếm thành viên) và `CsvImportService` (cập nhật dòng trùng `student_id`, `skipErrors`, dấu `;`, mã lỗi theo dòng); cập nhật `ClassListPage`, `ClassDetailPage`, `CsvImportModal`, khóa dịch `vi`/`en` và viết `ClassIntegrationTest` với Testcontainers PostgreSQL 18.6 | Toàn bộ nhận xét vòng 2 đạt (47/47 kiểm thử trên CI), trưởng nhóm phát hiện `countNewlinesBefore` có độ phức tạp bậc hai khi tệp gần 2 MB |
-| 47 | Gửi nhận xét review vòng 3 của trưởng nhóm: tối ưu đếm số dòng CSV tuyến tính $O(N)$ cho tệp gần 2 MB; tách mã lỗi cấp tệp (`CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED`, `CSV_HAS_ROW_ERRORS`); kiểm tra kích thước tệp trước khi gửi và dịch tên trường lỗi trong `CsvImportModal`; đổi log `getQuotaAccount` sang `WARN` | Đổi `countNewlinesBefore` sang `countNewlinesBetween` đếm tăng dần từ vị trí bản ghi trước ($O(N)$); bổ sung các mã lỗi CSV cấp tệp vào `CsvImportService`, `ClassController`, `CR-DOC-03` mục 3.4 và khóa dịch `vi`/`en`; cập nhật `CsvImportModal` kiểm tra giới hạn 2 MB phía trình duyệt và dịch tên cột lỗi; đổi log `populateInstructorQuota` sang `WARN`; thêm kiểm thử hiệu năng tệp CSV ~1,9 MB (65.000 dòng) chạy trong < 1,5 giây | Đạt toàn bộ nhận xét, kiểm thử đơn vị và tích hợp xanh |
+| 48 | Gửi nhận xét review vòng 3 của trưởng nhóm: tối ưu đếm số dòng CSV tuyến tính $O(N)$ cho tệp gần 2 MB; tách mã lỗi cấp tệp (`CSV_EMPTY`, `CSV_HEADER_INVALID`, `CSV_MALFORMED`, `CSV_HAS_ROW_ERRORS`); kiểm tra kích thước tệp trước khi gửi và dịch tên trường lỗi trong `CsvImportModal`; đổi log `getQuotaAccount` sang `WARN` | Đổi `countNewlinesBefore` sang `countNewlinesBetween` đếm tăng dần từ vị trí bản ghi trước ($O(N)$); bổ sung các mã lỗi CSV cấp tệp vào `CsvImportService`, `ClassController`, `CR-DOC-03` mục 3.4 và khóa dịch `vi`/`en`; cập nhật `CsvImportModal` kiểm tra giới hạn 2 MB phía trình duyệt và dịch tên cột lỗi; đổi log `populateInstructorQuota` sang `WARN`; thêm kiểm thử hiệu năng tệp CSV ~1,9 MB (65.000 dòng) chạy trong < 1,5 giây | Đạt toàn bộ nhận xét, kiểm thử đơn vị và tích hợp xanh |
+| 49 | Hiện thực Issue #41 (Lộ trình luyện tập, điều kiện tiên quyết, bắt đầu bài qua `content-api`) trên nhánh `feat/m3-lo-trinh` và rà soát theo chuẩn review PR #56 trước khi mở PR | Soạn `specs/004-m3-lo-trinh/` (`spec.md`, `plan.md`, `tasks.md`); tạo `V3__learning_paths_and_attempts.sql`; mở rộng `openapi.yaml` thêm tag `learning-paths`; hiện thực `LearningPathService` (`BR-M3.01`, `AC-L1.1`, khóa dòng `FOR UPDATE`, bảo toàn `id` chặng khi cập nhật/đổi thứ tự, gọi `AttemptsApi.createAttempt`), `ContentEventHandlerService`, `ContentEventsListener` (`InboxGuard`), `LearningPathController`, giao diện `LearningPathTab` (kèm `ProblemAlert`, quyền xem tiến độ cho trợ giảng, sắp xếp chặng), kiểm thử `LearningPathTab.test.tsx` và kiểm thử tích hợp `LearningPathIntegrationTest` (Testcontainers PostgreSQL 18.6 & RabbitMQ 4.3) | Trưởng nhóm gửi nhận xét PR #57 gồm 3 điểm cần sửa và 6 khuyến nghị |
+| 50 | Gửi nhận xét review PR #57 (9 điểm: đếm `steps_passed` theo `stepId` JSONB, chặn `ADMIN` tạo lượt luyện tập, từ chối 422 bài lab không tồn tại/tách gọi M2 ngoài transaction, chuyển tiếp `Idempotency-Key`, không đoán mã lỗi M2 thiếu `code`, ghi `WARN` kèm `attemptId` để đối soát, ẩn tiến độ lớp với sinh viên, kiểm tra `minScore <= maxScore`, không sinh UUID giả khi thiếu `attemptId`) | Rebase `feat/m3-lo-trinh` lên `origin/main` sau PR #58; bổ sung cột `step_results JSONB` vào `V3__learning_paths_and_attempts.sql` và `LearningAttemptEntity`; cập nhật `openapi.yaml`, `ContentEventHandlerService`, `LearningPathService`, `LearningPathController`, `learningPathApi.ts`, `LearningPathTab.tsx` và bổ sung bộ kiểm thử đơn vị, tích hợp và Vitest phủ đủ 9 điểm nhận xét | PR #57 đã duyệt và merge vào `main` |
+| 55 | Hiện thực Issue #42 (Bài tập có thời hạn, chính sách nộp muộn, gia hạn riêng, cảnh báo tải cao điểm) trên nhánh `feat/m3-bai-tap`; xác nhận 3 điểm làm rõ nghiệp vụ về công thức trừ bài tập chồng lấn, mã HTTP `202 Accepted` cho cảnh báo tải và cơ chế cập nhật gia hạn + `effective_deadline`; rà soát trước PR theo toàn bộ tiêu chí review PR #57 | Soạn `specs/007-m3-bai-tap/` (`spec.md`, `plan.md`, `tasks.md`); tạo `V4__assignments_and_extensions.sql` (kèm `shedlock`); bổ sung ShedLock và 5 endpoint tag `assignments` trong `openapi.yaml`; hiện thực `AssignmentScoringPolicy`, `AssignmentService` (`BR-M3.02`–`BR-M3.04`, `BR-M3.06`, chặn `ADMIN` tạo lượt 403, tách gọi M1/M2 ngoài giao dịch ghi và trả 422 cho `labId` không tồn tại, chuyển tiếp `Idempotency-Key`, không đoán mã lỗi M2 thiếu `code`, ghi `WARN` đối soát, ẩn tiến độ lớp với sinh viên), `AutoSubmitAssignmentsTask`, mở rộng `ContentEventHandlerService`, giao diện `AssignmentsTab` (`SCR-11`, `SCR-22`) và bộ kiểm thử đơn vị, tích hợp đồng thời 10 luồng, tích hợp cảnh báo tải và Vitest | Trưởng nhóm review PR #61 gồm 3 điểm cần sửa và 3 điểm nên sửa |
+| 56 | Gửi nhận xét review PR #61 vòng 1 (6 điểm, chọn phương án A `max(extended_due_at, due_at)`) và vòng 2 (2 điểm: lưu `idempotency_key` tra cứu trước `max_attempts`/hạn cuối cho `maxAttempts = 1`, chặn `min(submitted_at ?? graded_at, effective_deadline)` khi `content.attempt.graded` đến trước `AutoSubmitAssignmentsTask`) | Rebase lên `origin/main` sau PR #60, #63, #64; đổi `specs/005-m3-bai-tap` thành `specs/007-m3-bai-tap`; thêm cột `idempotency_key` (chỉ mục duy nhất một phần theo `user_id`) vào `V4__assignments_and_extensions.sql`, `LearningAttemptEntity`, `LearningAttemptRepository`; tra cứu `idempotency_key` trước kiểm tra hạn/lượt trong `AssignmentService` và `LearningPathService` (trả `422 IDEMPOTENCY_KEY_REUSED` khi khác ngữ cảnh); chặn `min(submitted_at ?? graded_at, effective_deadline)` trong `ContentEventHandlerService.applyAssignmentLatePenalty`; đổi `computeBaseDueAt` sang `max(extended_due_at, due_at)` và cập nhật `CR-MOD-M3` bản 1.5; bổ sung ghi chú trên `AssignmentsTab` (`vi`/`en`) và bộ kiểm thử đơn vị, tích hợp đầy đủ | Đạt toàn bộ kiểm thử cục bộ, đẩy cập nhật vòng 2 PR #61 |
+
+### 7.4. M1: phiên chạy bằng gVisor (Issue #13)
+
+- **Yêu cầu:** `specs/005-runtime-gvisor/`; CR-MOD-M1 mục 3, 5.3, 6; BR-M1.15, BR-M1.29, BR-M1.30; thử nghiệm S1, S4.
+- **Phạm vi mã:** `services/runtime`, `images/crucible-mirror`, `.github/workflows/ci.yml`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Giao việc | Giao công cụ viết toàn bộ mã M1 còn lại, thành viên đọc và học theo sau; chọn làm #13 trước | TV-QĐ |
+| Điểm làm rõ | Chọn đưa image `crucible-mirror` vào #13 (chạy trên `cr-lab` ở #15); chọn chạy kiểm thử `runsc` trong CI cộng thủ công trên `cr-lab` | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` trước khi viết mã | TV-QĐ |
+| Kiểm chứng trên máy phiên | Yêu cầu bật máy ảo `cr-lab` để kiểm chứng ngay thay vì chờ #15; chọn bộ chuyển tiếp chạy gVisor cho mỗi phiên `mirror` khi máy chủ gói không nối động được vào mạng phiên; giao công cụ tự quyết các vấn đề kỹ thuật còn lại | TV-QĐ |
+| Đặc tả | Soạn spec, plan, tasks; phát hiện BR-M1.29 dùng lý do `PROVISION_TIMEOUT` không có trong hợp đồng và `invalidCommand` chưa được hiện thực | AI-TH |
+| Mã | Kết nối SSH qua `docker system dial-stdio`; `SESSION_RUNTIME`, chi phí sandbox; ghi tệp qua exec `tar`; lớp bọc `setup` và lớp bọc dọn nhóm tiến trình; `invalidCommand`; terminal qua `script -qc`; mạng `internal` của phiên `mirror`; image `crucible-mirror` | AI-TH |
+| Kiểm thử | Ca theo FR-001, BR-M1.15, BR-M1.29, BR-M1.30, FR-008, FR-009, I4, I5; kiểm thử SSH bằng lệnh `ssh` giả; khóa tệp giữa gói kiểm thử trình điều khiển và e2e; bước CI cài gVisor | AI-TH |
+| Kiểm chứng trên `cr-lab` | Chạy kiểm thử trình điều khiển qua SSH thật với `runsc`, kiểm thử xuất bản 4 bài mẫu × 5 seed, I5, I6, I11, I13 với máy chủ gói thật; tìm và sửa: DNS nhúng không chạy dưới gVisor, mạng không nối được vào sandbox đang chạy, `nc` chuyển tiếp chậm (viết `crucible-relay`, image bộ công cụ 1.1.0), `timeout` của BusyBox để lại tiến trình mang nguyên script (viết lớp bọc exec tự canh thời hạn) | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 51 | Giao viết mã M1, bắt đầu #13; trả lời hai điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T020 trên nhánh `feat/m1-gvisor`, mỗi việc một commit, kiểm thử viết trước. Tìm ra nguyên nhân ca D10 chập chờn: `runtime-api` trong e2e đối soát và xóa container của kiểm thử trình điều khiển chạy song song | Bật `cr-lab` để kiểm chứng ngay; chọn bộ chuyển tiếp gVisor cho phiên `mirror`; giao tự quyết phần kỹ thuật còn lại. Kiểm chứng trên `cr-lab` đạt toàn bộ sau năm lần sửa; chờ CI và review pull request |
+
+Ước lượng đóng góp: thành viên khoảng 10% (giao việc, quyết định phạm vi, duyệt đặc tả, yêu cầu kiểm chứng trên máy
+phiên, chọn hướng cho máy chủ gói), công cụ khoảng 90% (đặc tả, mã, kiểm thử, kiểm chứng, tài liệu).
+
+### 7.5. M1: hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21)
+
+- **Yêu cầu:** `specs/006-runtime-hang-doi-han-muc/`; CR-MOD-M1 mục 5.1, 5.2, 7, 8, 10; BR-M1.2–BR-M1.8,
+  BR-M1.18–BR-M1.21, BR-M1.28, BR-M1.32; AC-R2.1–AC-R2.8, AC-L2.1, AC-L2.13.
+- **Phạm vi mã:** `services/runtime`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Thứ tự việc | Chọn làm #19 cùng #21 sau #13; nhờ thêm người review PR #60 | TV-QĐ |
+| Điểm làm rõ | Tài khoản hạn mức chưa có được tự tạo với giá trị mặc định; chỗ đặt trước tính chi phí bộ chuyển tiếp `mirror`; cấp phiên xét đặt trước sắp giữ chỗ trong thời gian dự kiến của phiên | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` cùng sáu quyết định kỹ thuật của công cụ trước khi viết mã | TV-QĐ |
+| Đặc tả | Soạn spec, plan, tasks; phát hiện các điểm tài liệu chưa trả lời (tài khoản chưa tồn tại, chi phí bộ chuyển tiếp, phiên luyện tập chồng khung giữ chỗ) và khóa dòng không chặn được đặt trước mới | AI-TH |
+| Mã | Gói `capacity` (chi phí, dòng thời gian, quyết định cấp phiên, tìm khung giờ); vòng xếp hàng; hạn mức và sổ giờ máy; tài khoản hạn mức phân cấp; đặt trước và sức chứa; nhận sự kiện với thử lại và DLQ; trình điều khiển giả | AI-TH |
+| Kiểm thử | Đơn vị cho `capacity`; tích hợp với CSDL thật và trình điều khiển giả cho hàng đợi, hạn mức, đặt trước qua HTTP; tích hợp với RabbitMQ cho bộ nhận sự kiện; kiểm thử tải SC-002, SC-004 | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 52 | Hỏi các đầu việc còn lại và tiến độ của M1; chọn làm #19, #21; trả lời ba điểm làm rõ; duyệt đặc tả | Soạn spec, plan, tasks; hiện thực T001–T025 trên nhánh `feat/m1-hang-doi-han-muc`, mỗi nhóm việc một commit, kiểm thử viết trước. Phát hiện hàng đợi quorum của RabbitMQ 4 không tăng `x-delivery-count` khi trả tin để giao lại, chuyển sang tự đếm số lần thử lại | Chờ CI và review pull request |
+
+Ước lượng đóng góp: thành viên khoảng 10% (chọn thứ tự việc, trả lời điểm làm rõ, duyệt đặc tả), công cụ khoảng 90%
+(đặc tả, mã, kiểm thử, tài liệu).
+### 7.6. M1: sửa lỗi an ninh sau review toàn bộ module
+
+- **Yêu cầu:** CR-DOC-05 T6, T7, I7; BR-M1.21; ADR-0011; danh sách lỗi của lượt review toàn bộ M1 ngày 16/12/2026.
+- **Phạm vi mã:** `services/runtime`, `images/crucible-tools`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Yêu cầu review | Yêu cầu một agent khác review lại sau khi sửa lỗi chặn của PR #64, rồi review toàn bộ logic M1 | TV-QĐ |
+| Review | Bốn agent độc lập theo mảng (hàng đợi và hạn mức, vòng đời và sự kiện, API và phân quyền, trình điều khiển và cách ly), mỗi phát hiện kèm kiểm thử thăm dò; tổng hợp thành P0, P1, P2 | AI-TH |
+| Thứ tự sửa | Chọn sửa P0 ngay, P1 trước các chức năng của mốc MC; chọn gắn bộ công cụ ngay dưới `/` và đổi hợp đồng | TV-QĐ |
+| Sửa P1 vòng đời, sự kiện | Tick xét lại điều kiện trên dòng đã khóa; phiên không kẹt `PROVISIONING`; lấy mẫu bộ nhớ ngoài vòng `Run`; relay giữ sự kiện bị broker trả về và gửi theo thứ tự ghi (migration 0003); nhận sự kiện container dừng trước khi đối soát; sổ giờ máy không tính thừa phút; mỗi lỗi có kiểm thử hồi quy hỏng với mã cũ | AI-TH |
+| Sửa P0 | Gắn bộ công cụ tại `/.crucible-bin`; phát hiện thêm liên kết mềm tuyệt đối của BusyBox cũng bị chiếm được, đổi sang liên kết cứng (bộ công cụ 1.2.0); script của exec đi qua stdin; giới hạn chuẩn hóa số JSON; chặn ghi tài khoản gốc; kiểm chứng trên gVisor của `cr-lab` | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 53 | Yêu cầu review toàn bộ M1 và chọn thứ tự sửa, cách sửa lỗi làm giả kết quả chấm | Bốn lượt review độc lập; xác nhận lại các lỗi P0; sửa bốn lỗi P0 kèm kiểm thử hồi quy; pull request hợp đồng riêng cho đường dẫn bộ công cụ; cập nhật CR-DOC-05 1.4, ADR-0011, CR-MOD-M1 1.8 | Chờ review |
+
+Ước lượng đóng góp: thành viên khoảng 10% (yêu cầu review, quyết định thứ tự và cách sửa), công cụ khoảng 90% (review,
+kiểm thử thăm dò, mã, tài liệu).
+
+### 7.7. Triển khai lên môi trường chuẩn (Issue #15, #16) và thử nghiệm S5
+
+- **Yêu cầu:** `specs/008-trien-khai/`; CR-DOC-04 mục 3, 5; CR-DOC-06 mục 3 (S5), mục 6; ADR-0008, ADR-0009.
+- **Phạm vi mã:** `deploy/`, `infra/`, `.github/workflows/`, `web/Dockerfile`, `services/runtime/Dockerfile`, `images/`.
+
+| Hạng mục | Nội dung | Loại |
+|---|---|---|
+| Giao việc | Yêu cầu thực hiện S5; chọn làm #15, #16 trước các chức năng còn lại của M1 | TV-QĐ |
+| Điểm làm rõ | Chọn đổi image sang `ghcr.io/nhatminh0311`; giữ kiến trúc hai máy ảo, `cr-lab` mặc định 16 GB và nâng khi demo; Tailscale tùy chọn; `SANDBOX_OVERHEAD_MEMORY` 80 MiB từ ba phương án kèm số đo | TV-QĐ |
+| Duyệt đặc tả | Duyệt `spec.md`, `plan.md`, `tasks.md` trước khi viết mã | TV-QĐ |
+| Thử nghiệm S5 | Thiết kế phép đo (so sánh `runc`/`runsc`, tìm ngưỡng, tải kết hợp), 176 lần đo và 66 lần đo bổ sung trên `cr-lab`; phát hiện 64 MiB không đủ cho phiên `medium` nhiều tiến trình; phát hiện máy chủ gói không chạy lại sau khi `cr-lab` khởi động lại do tệp filestore của gVisor | AI-TH |
+| Rủi ro tên image | Phát hiện tổ chức `crucible-project` không tồn tại trên GitHub: CI không đẩy được và tên có thể bị chiếm | AI-TH |
+| Mã | Workflow `images.yml` (Trivy, action ghim theo commit), image `web`, image `runtime-api` có SSH, `deploy/` (Compose, Caddy, realm, `deploy.sh`, `smoke.sh`), `push-deploy.sh`, cloud-init (Tailscale, dịch vụ systemd của máy chủ gói và dọn filestore), job CI kiểm tra cấu hình | AI-TH |
+| Kiểm chứng | Triển khai thật lên hai máy ảo: chín dịch vụ healthy, kiểm tra sau triển khai tạo phiên `runsc` trên `cr-lab`; đăng nhập `sv1` và gõ terminal qua `wss://crucible.local` bằng Chrome không giao diện; triển khai lại cùng tag, quay lui, lỗi kéo image; khởi động lại và tắt đột ngột `cr-lab`; tìm và sửa: lỗi 503 thoáng qua sau khi Caddy nạp lại, ghi tag vào `.env` trước khi kéo image, secret có ký tự làm hỏng JSON | AI-TH |
+
+| Vòng | Thành viên đặt ra | Công cụ thực hiện | Kết quả đánh giá của thành viên |
+|---|---|---|---|
+| 54 | Yêu cầu thực hiện S5, chọn làm #15, #16; trả lời bốn điểm làm rõ; duyệt đặc tả | Đo chi phí gVisor trên `cr-lab`; soạn spec 008; pull request #65 đổi tên image trong `contracts/`; hiện thực T002–T014 mỗi việc một commit; triển khai thật, đo bộ nhớ `cr-server`, viết `docs/spikes/S5.md`; cập nhật CR-DOC-04 1.5, CR-MOD-M1 1.7 | Chờ review |
+
+Ước lượng đóng góp: thành viên khoảng 10% (chọn việc, quyết định tên image, kích thước máy ảo, giá trị chi phí sandbox,
+duyệt đặc tả), công cụ khoảng 90% (thiết kế và thực hiện phép đo, đặc tả, mã, triển khai thử, tài liệu).
 
 ## Lịch sử thay đổi
 
@@ -480,3 +570,9 @@ Giai đoạn hiện thực các tính năng của từng module theo đặc tả
 | 1.21 | 09/12/2026 | Vòng 47: thử nghiệm S4 |
 | 1.22 | 10/12/2026 | Giai đoạn 4, vòng 48–50: thiết kế module M2 và ghi nhận quá trình sử dụng Copilot |
 | 1.23 | 10/12/2026 | Giai đoạn 4, vòng 51: hiệu đính thiết kế M2 theo nhận xét code owner |
+| 1.22 | 10/12/2026 | Giai đoạn 5, vòng 48–50: Hoàn tất PR #56 (Issue #40) và hiện thực, hiệu đính Lộ trình luyện tập theo nhận xét PR #57 (Issue #41) |
+| 1.23 | 11/12/2026 | Giai đoạn 5, vòng 51: M1 phiên chạy bằng gVisor (Issue #13) |
+| 1.24 | 12/12/2026 | Giai đoạn 5, vòng 52: M1 hàng đợi, hạn mức giờ máy và đặt trước tài nguyên (Issue #19, #21) |
+| 1.25 | 16/12/2026 | Giai đoạn 5, vòng 53: M1 sửa lỗi an ninh sau review toàn bộ module |
+| 1.26 | 16/12/2026 | Giai đoạn 5, vòng 54: triển khai lên môi trường chuẩn (Issue #15, #16) và thử nghiệm S5 |
+| 1.27 | 16/12/2026 | Giai đoạn 5, vòng 55–56: Hiện thực và hiệu đính Bài tập có thời hạn, chính sách nộp muộn, gia hạn riêng và cảnh báo tải cao điểm theo nhận xét PR #61 (Issue #42) |

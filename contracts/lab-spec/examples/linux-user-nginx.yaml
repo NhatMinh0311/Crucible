@@ -19,7 +19,7 @@ params:
     pattern: { charset: lower-digit, length: 10, prefix: page }
 
 environment:
-  image: ghcr.io/crucible-project/crucible-labs/ubuntu-nginx:1.1.0
+  image: ghcr.io/nhatminh0311/crucible-labs/ubuntu-nginx:1.1.0
   profile: small
   ttlMinutes: 60
   idleMinutes: 15
@@ -38,7 +38,12 @@ steps:
     description: Tạo người dùng `{{username}}` có thư mục home `/home/{{username}}` và shell `/bin/bash`.
     points: 20
     check:
-      run: grep -q '^{{username}}:[^:]*:[0-9]*:[0-9]*:[^:]*:/home/{{username}}:/bin/bash$' /etc/passwd
+      run: |
+        ok=1
+        while IFS=: read -r n _ _ _ _ h s; do
+          [ "$n" = '{{username}}' ] && [ "$h" = '/home/{{username}}' ] && [ "$s" = /bin/bash ] && ok=0
+        done < /etc/passwd
+        [ "$ok" = 0 ]
       failureMessage: Chưa có người dùng {{username}} với đúng thư mục home và shell.
     hints:
       - text: Xem tùy chọn `-m` và `-s` của lệnh `useradd`.
@@ -49,7 +54,10 @@ steps:
     description: Tạo nhóm `{{group}}` và thêm `{{username}}` vào nhóm này.
     points: 20
     check:
-      run: id -Gn {{username}} | tr ' ' '\n' | grep -qx '{{group}}'
+      run: |
+        ok=1
+        for g in $(id -Gn {{username}}); do [ "$g" = '{{group}}' ] && ok=0; done
+        [ "$ok" = 0 ]
     hints:
       - text: Dùng `groupadd` rồi `usermod -aG`.
         penalty: 0.25
@@ -60,8 +68,10 @@ steps:
     points: 20
     check:
       run: |
-        test "$(stat -c '%U:%G' /srv/site/index.html)" = '{{username}}:{{group}}' &&
-        grep -qx '{{token}}' /srv/site/index.html
+        [ "$(stat -c '%U:%G' /srv/site/index.html)" = '{{username}}:{{group}}' ] || exit 1
+        ok=1
+        while IFS= read -r l; do [ "$l" = '{{token}}' ] && ok=0; done < /srv/site/index.html
+        [ "$ok" = 0 ]
 
   - id: nginxPort
     title: Cấu hình nginx

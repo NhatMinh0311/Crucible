@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.1.0
+  version: 0.3.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -16,6 +16,10 @@ security:
 tags:
   - name: classes
     description: Quản lý lớp học, hạn mức lớp, thành viên và nhập danh sách sinh viên CSV
+  - name: learning-paths
+    description: Lộ trình luyện tập, điều kiện tiên quyết và tạo lượt làm bài luyện tập
+  - name: assignments
+    description: Bài tập có thời hạn, chính sách nộp muộn, gia hạn riêng và cảnh báo tải cao điểm
 
 paths:
   /v1/classes:
@@ -282,6 +286,256 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
 
+  /v1/classes/{classId}/learning-paths:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [learning-paths]
+      operationId: getClassLearningPath
+      summary: Lấy lộ trình luyện tập kèm trạng thái mở khóa/điểm của sinh viên hoặc tiến độ cả lớp
+      responses:
+        '200':
+          description: Lộ trình luyện tập của lớp học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningPathResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    put:
+      tags: [learning-paths]
+      operationId: putClassLearningPath
+      summary: Tạo hoặc cập nhật lộ trình luyện tập và điều kiện tiên quyết
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (L02).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveLearningPathRequest'
+      responses:
+        '200':
+          description: Lộ trình luyện tập sau khi lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningPathResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/learning-path-items/{itemId}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    post:
+      tags: [learning-paths]
+      operationId: startLearningPathAttempt
+      summary: Kiểm tra điều kiện tiên quyết và tạo lượt làm bài luyện tập qua M2
+      description: Quyền sinh viên của lớp đã đạt ngưỡng điểm bài tiên quyết (BR-M3.01, AC-L1.1). Người ngoài lớp nhận 404 NOT_FOUND; giảng viên, trợ giảng và quản trị viên nhận 403 FORBIDDEN; chưa đạt tiên quyết nhận 403 PREREQUISITE_NOT_MET.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Lượt làm bài luyện tập vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningAttemptResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/published-labs:
+    get:
+      tags: [learning-paths]
+      operationId: listAvailableLabs
+      summary: Danh sách bài lab đã xuất bản để giảng viên chọn vào lộ trình
+      responses:
+        '200':
+          description: Danh sách bài lab đã xuất bản
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublishedLabSummary'
+        '401':
+          $ref: '#/components/responses/Problem'
+
+  /v1/classes/{classId}/assignments:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [assignments]
+      operationId: listClassAssignments
+      summary: Danh sách bài tập, hạn nộp, số lượt và điểm cao nhất của lớp học
+      description: Quyền thành viên lớp (hoặc `ADMIN`). Người ngoài lớp nhận 404 NOT_FOUND. Danh sách gia hạn riêng của cả lớp chỉ trả cho giảng viên/trợ giảng.
+      responses:
+        '200':
+          description: Danh sách bài tập của lớp học
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssignmentItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [assignments]
+      operationId: createClassAssignment
+      summary: Giao bài tập mới kèm kiểm tra cảnh báo tải 3 giờ trước hạn nộp
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (BR-M3.06, AC-L1.6). Nếu tải ước tính vượt ngưỡng và chưa gửi `confirmCapacityWarning = true`, trả 202 Accepted kèm `capacityWarning` và chưa lưu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAssignmentRequest'
+      responses:
+        '201':
+          description: Đã giao bài tập mới
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentMutationResponse'
+        '202':
+          description: Cảnh báo tải cao điểm cần giảng viên xác nhận trước khi lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentMutationResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/assignments/{assignmentId}:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    patch:
+      tags: [assignments]
+      operationId: updateAssignment
+      summary: Sửa bài tập hoặc đổi hạn nộp (kèm kiểm tra cảnh báo tải cao điểm)
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (BR-M3.06, AC-L1.6).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAssignmentRequest'
+      responses:
+        '200':
+          description: Bài tập sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentMutationResponse'
+        '202':
+          description: Cảnh báo tải cao điểm khi đổi hạn nộp, cần xác nhận trước khi lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentMutationResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/assignments/{assignmentId}/extensions:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    post:
+      tags: [assignments]
+      operationId: grantAssignmentExtension
+      summary: Cấp hoặc cập nhật gia hạn riêng cho một sinh viên trong lớp kèm lý do
+      description: Quyền giảng viên phụ trách của lớp hoặc `ADMIN` (L03, BR-M3.02).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantAssignmentExtensionRequest'
+      responses:
+        '200':
+          description: Bản ghi gia hạn đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentExtensionItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /v1/assignments/{assignmentId}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    post:
+      tags: [assignments]
+      operationId: startAssignmentAttempt
+      summary: Kiểm tra hạn nộp, giới hạn lượt đồng thời và tạo lượt làm bài tập qua M2
+      description: Quyền sinh viên của lớp (BR-M3.02, BR-M3.03, AC-L1.2, AC-L1.3). Quá hạn trả 409 ASSIGNMENT_CLOSED; hết lượt trả 409 ATTEMPT_LIMIT; người ngoài lớp trả 404 NOT_FOUND; giảng viên, trợ giảng và quản trị viên trả 403 FORBIDDEN.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Lượt làm bài tập vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentAttemptResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '402':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
 components:
   securitySchemes:
     oidc:
@@ -298,6 +552,28 @@ components:
         format: uuid
     MemberId:
       name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Khóa lặp lại an toàn (UUID) do trình duyệt sinh cho mỗi lần bấm bắt đầu bài và được chuyển tiếp sang M2 (CR-DOC-03 mục 3.3).
+      schema:
+        type: string
+        format: uuid
+    AssignmentId:
+      name: assignmentId
       in: path
       required: true
       schema:
@@ -583,6 +859,457 @@ components:
         updatedCount:
           type: integer
           minimum: 0
+
+    PublishedLabSummary:
+      type: object
+      required: [labId, versionId, version, slug, title, maxScore, stepCount, profile]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        slug:
+          type: string
+        title:
+          type: string
+        maxScore:
+          type: number
+        stepCount:
+          type: integer
+        profile:
+          type: string
+
+    SaveLearningPathItemInput:
+      type: object
+      additionalProperties: false
+      required: [labId, minScore]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        minScore:
+          type: number
+          minimum: 0
+          maximum: 10000
+
+    SaveLearningPathRequest:
+      type: object
+      additionalProperties: false
+      required: [title, items]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaveLearningPathItemInput'
+
+    LearningPathItemView:
+      type: object
+      required:
+        - id
+        - labId
+        - labTitle
+        - labSlug
+        - maxScore
+        - stepCount
+        - itemOrder
+        - minScore
+        - unlocked
+        - completed
+        - attemptCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        labTitle:
+          type: string
+        labSlug:
+          type: string
+        maxScore:
+          type: number
+        stepCount:
+          type: integer
+        itemOrder:
+          type: integer
+        minScore:
+          type: number
+        prerequisiteItemId:
+          type: string
+          format: uuid
+        unlocked:
+          type: boolean
+        completed:
+          type: boolean
+        bestScore:
+          type: number
+        attemptCount:
+          type: integer
+        activeAttemptId:
+          type: string
+          format: uuid
+        completedStudentCount:
+          type: integer
+        totalStudentCount:
+          type: integer
+
+    LearningPathResponse:
+      type: object
+      required: [classId, title, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LearningPathItemView'
+        updatedAt:
+          type: string
+          format: date-time
+
+    LearningAttemptResponse:
+      type: object
+      required: [attemptId, itemId, classId, labId, attemptNumber, state, startedAt]
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        attemptNumber:
+          type: integer
+        state:
+          type: string
+          enum: [ACTIVE, LOST, SUBMITTED, GRADED]
+        startedAt:
+          type: string
+          format: date-time
+
+    LatePolicy:
+      type: string
+      enum: [REJECT, ALLOW_LATE]
+
+    CreateAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [labId, title, dueAt, maxAttempts, latePolicy]
+      properties:
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        dueAt:
+          type: string
+          format: date-time
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 50
+        latePolicy:
+          $ref: '#/components/schemas/LatePolicy'
+        latePenaltyPerDay:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+        maxLateDays:
+          type: integer
+          minimum: 0
+          maximum: 30
+          default: 0
+        confirmCapacityWarning:
+          type: boolean
+          default: false
+
+    UpdateAssignmentRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        dueAt:
+          type: string
+          format: date-time
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 50
+        latePolicy:
+          $ref: '#/components/schemas/LatePolicy'
+        latePenaltyPerDay:
+          type: number
+          minimum: 0
+          maximum: 1
+        maxLateDays:
+          type: integer
+          minimum: 0
+          maximum: 30
+        confirmCapacityWarning:
+          type: boolean
+          default: false
+
+    GrantAssignmentExtensionRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, extendedDueAt, reason]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        extendedDueAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    AssignmentExtensionItem:
+      type: object
+      required: [id, assignmentId, userId, extendedDueAt, reason, grantedBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        assignmentId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentName:
+          type: string
+        studentIdNumber:
+          type: string
+        extendedDueAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        grantedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    AssignmentCapacityWarning:
+      type: object
+      required:
+        - estimatedSessions
+        - overlappingAssignmentSessions
+        - classMaxConcurrentSessions
+        - exceedsClusterCapacity
+        - exceedsClassLimit
+        - profile
+        - windowFrom
+        - windowTo
+      properties:
+        estimatedSessions:
+          type: integer
+        availableSlots:
+          type: integer
+        overlappingAssignmentSessions:
+          type: integer
+        effectiveAvailableSlots:
+          type: integer
+        classMaxConcurrentSessions:
+          type: integer
+        exceedsClusterCapacity:
+          type: boolean
+        exceedsClassLimit:
+          type: boolean
+        profile:
+          type: string
+        windowFrom:
+          type: string
+          format: date-time
+        windowTo:
+          type: string
+          format: date-time
+
+    AssignmentItem:
+      type: object
+      required:
+        - id
+        - classId
+        - labId
+        - labTitle
+        - labSlug
+        - maxScore
+        - profile
+        - title
+        - dueAt
+        - effectiveDueAt
+        - finalCutoffAt
+        - maxAttempts
+        - latePolicy
+        - latePenaltyPerDay
+        - maxLateDays
+        - usedAttempts
+        - canStart
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        labTitle:
+          type: string
+        labSlug:
+          type: string
+        maxScore:
+          type: number
+        profile:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        dueAt:
+          type: string
+          format: date-time
+        effectiveDueAt:
+          type: string
+          format: date-time
+        finalCutoffAt:
+          type: string
+          format: date-time
+        maxAttempts:
+          type: integer
+        latePolicy:
+          $ref: '#/components/schemas/LatePolicy'
+        latePenaltyPerDay:
+          type: number
+        maxLateDays:
+          type: integer
+        myExtension:
+          $ref: '#/components/schemas/AssignmentExtensionItem'
+        extensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentExtensionItem'
+        usedAttempts:
+          type: integer
+        bestScore:
+          type: number
+        activeAttemptId:
+          type: string
+          format: uuid
+        canStart:
+          type: boolean
+        submittedStudentCount:
+          type: integer
+        totalStudentCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AssignmentMutationResponse:
+      type: object
+      required: [saved]
+      properties:
+        saved:
+          type: boolean
+        assignment:
+          $ref: '#/components/schemas/AssignmentItem'
+        capacityWarning:
+          $ref: '#/components/schemas/AssignmentCapacityWarning'
+
+    AssignmentAttemptResponse:
+      type: object
+      required: [attemptId, assignmentId, classId, labId, attemptNumber, state, startedAt, effectiveDeadline]
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        assignmentId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        labId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        attemptNumber:
+          type: integer
+        state:
+          type: string
+          enum: [ACTIVE, LOST, SUBMITTED, GRADED]
+        startedAt:
+          type: string
+          format: date-time
+        effectiveDeadline:
+          type: string
+          format: date-time
 
     Problem:
       type: object

@@ -1,0 +1,33 @@
+# Prometheus của cr-server (CR-DOC-04 mục 7; spec 011 FR-005). Giữ dữ liệu 7 ngày (cờ trong compose.yaml).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  # Cổng chỉ số riêng của runtime-api (METRICS_PORT), không đi qua Caddy.
+  - job_name: runtime-api
+    static_configs:
+      - targets: ["runtime-api:9464"]
+  # M2, M3: Spring Boot Actuator, cần micrometer-registry-prometheus trong dịch vụ.
+  - job_name: content-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["content-service:8082"]
+  - job_name: learning-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["learning-service:8083"]
+  # node-exporter của cr-server nghe trên gateway của Docker (host-gateway), cr-lab nhận 9100 chỉ từ cr-server (ufw).
+  # Tệp crucible_backup_*.prom của dịch vụ backup đi qua textfile collector của node-exporter trên cr-server.
+  - job_name: node
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+        labels: { instance: cr-server }
+      - targets: ["cr-lab:9100"]
+        labels: { instance: cr-lab }

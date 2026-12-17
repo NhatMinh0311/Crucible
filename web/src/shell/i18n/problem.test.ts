@@ -30,6 +30,7 @@ describe('thông điệp lỗi API theo code (AC-P2.3, W4)', () => {
 
   it('không có phản hồi: lỗi kết nối', () => {
     expect(problemMessage(i18n, undefined, 'learning')).toMatch(/^Không kết nối được/)
+    expect(problemMessage(i18n, {}, 'runtime')).toMatch(/^Không kết nối được/)
   })
 
   it('mã tra cứu là 8 ký tự đầu của traceId', () => {
