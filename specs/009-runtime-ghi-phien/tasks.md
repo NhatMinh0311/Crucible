@@ -33,4 +33,9 @@
 
 - [x] T011 `deploy/compose.yaml`, `.env.example`, `deploy.sh` (sinh `RECORDING_URL_KEY`); CR-MOD-M1 mục 6, 7, 10, 12.
   Kiểm chứng: `deploy` CI, `smoke.sh`
-- [ ] T012 Đo SC-005 trên `cr-lab`; triển khai lên `cr-server`, xem bản ghi qua đường dẫn của `getRecording`
+- [x] T012 Đo SC-005 trên `cr-lab` (17/12/2026): chương trình đo S3 (20 kết nối terminal đồng thời qua Docker exec trên
+  SSH, gVisor, 1000 phím gõ mỗi lượt) thêm `Recorder.Output`, `Recorder.Input` thật (PostgreSQL 18.6, SeaweedFS 4.48) trên
+  đường đầu ra và phím gõ. Độ trễ khứ hồi p95 ba lượt: tắt ghi 9,0 / 8,6 / 7,9 ms, bật ghi 7,9 / 10,4 / 8,7 ms (chênh
+  lệch nằm trong nhiễu mạng). Thời gian `Recorder.Output` trên đường đầu ra p95 20–22 µs, p99 dưới 50 µs; lớn nhất 5–7 ms
+  ở sự kiện đầu của mỗi phiên (tạo dòng `recordings`). Đạt SC-005
+- [ ] T013 Trên `cr-server`: mở terminal thật, kết thúc phiên, tải bản ghi qua đường dẫn của `getRecording` và phát lại

@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-04 |
-| Phiên bản | 1.8 |
+| Phiên bản | 1.9 |
 | Ngày ban hành | 16/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 mục 8 (yêu cầu chất lượng), CR-DOC-02 Kiến trúc, CR-DOC-05 Cách ly và bảo mật, ADR-0003, ADR-0007, ADR-0008, ADR-0009, ADR-0012 |
 
@@ -352,8 +352,19 @@ ssh ops@10.77.0.10 'sudo tar -C /opt/crucible/backup-export -c .' > "crucible-ba
 
 Kết quả diễn tập trên môi trường thử nghiệm (17/12/2026, dữ liệu mẫu, PostgreSQL khởi tạo bằng `deploy/postgres/`): sao
 lưu, xoay vòng (giữ 2 bản theo giờ khi đặt `KEEP_HOURLY=2`), khôi phục bằng lệnh trên vào máy chủ PostgreSQL mới; vai trò
-của dịch vụ đọc được đủ dữ liệu. Biên bản diễn tập trên môi trường chuẩn
-với dữ liệu thật được ghi tại đây trước khi bảo vệ.
+của dịch vụ đọc được đủ dữ liệu.
+
+Biên bản diễn tập trên môi trường chuẩn (17/12/2026, `cr-server`, triển khai `main-80ef508`):
+
+| Bước | Kết quả |
+|---|---|
+| Sao lưu | Dịch vụ `backup` chạy lượt đầu khi khởi động: `runtime` 17 551 byte, `content` 7 084 byte, `learning` 30 558 byte, `keycloak` 262 407 byte; bốn tệp chỉ số được node-exporter đọc |
+| Khôi phục | Bản theo giờ mới nhất của bốn CSDL vào một máy chủ PostgreSQL 18.6 mới (khởi tạo bằng `deploy/postgres/`) theo lệnh trên: tổng 5,1 giây; riêng `runtime` từ bản vừa tạo: 0,85 giây |
+| So sánh | Số dòng từng bảng khớp với CSDL đang chạy: `runtime` 13 bảng, `content` 5, `learning` 14, `keycloak` 101 |
+| Quyền | Vai trò `runtime` đọc được bảng `sessions` sau khôi phục |
+
+Thời gian khôi phục thực tế cách xa mục tiêu RTO ≤ 30 phút (Q11); phần lớn thời gian khi có sự cố là dựng lại máy và dịch
+vụ.
 
 ## 9. Đo yêu cầu chất lượng
 
@@ -431,3 +442,4 @@ Sự cố được tạo bằng `virsh`, `docker` và `tc`.
 | 1.6 | 16/12/2026 | Mục 3: `sshd` của `cr-lab` dùng `MaxStartups 200:30:400` theo thử nghiệm S3 |
 | 1.7 | 16/12/2026 | Mục 7.2: `crucible_capacity_bytes`, trạng thái `free` của `crucible_capacity_slots`, nhãn `purpose` của `crucible_exec_duration_seconds`, chỉ số yêu cầu API của `runtime-api` (spec 011) |
 | 1.8 | 17/12/2026 | Giám sát và sao lưu (spec 011, #17): ngân sách bộ nhớ của `cr-server`, mục 3.5 định tuyến `/grafana`, `/dozzle`; mục 7.1 thành phần; mục 8.1 dịch vụ `backup`, mục 8.2 khôi phục |
+| 1.9 | 17/12/2026 | Mục 8.2: biên bản diễn tập khôi phục trên môi trường chuẩn |
