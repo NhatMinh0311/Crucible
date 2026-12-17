@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/api"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/capacity"
+	"github.com/NhatMinh0311/crucible/services/runtime/internal/problem"
 	"github.com/NhatMinh0311/crucible/services/runtime/internal/store"
 )
 
@@ -78,6 +80,11 @@ const sortCap = 5000
 func (s *Service) AdminList(ctx context.Context, f store.SessionFilter, sort ListSort, page, size int) ([]api.AdminSession, int, error) {
 	if len(f.Phases) == 0 {
 		f.Phases = []string{store.PhasePending, store.PhaseProvisioning, store.PhaseReady, store.PhaseExpiring}
+	}
+	if sort != SortCreatedAt && sort != "" &&
+		(slices.Contains(f.Phases, store.PhaseTerminated) || slices.Contains(f.Phases, store.PhaseFailed)) {
+		// Sắp trong bộ nhớ chỉ cho phiên chưa kết thúc, vốn bị giới hạn bởi sức chứa (hợp đồng listSessions).
+		return nil, 0, problem.Validation("sort cpu, queuePosition chỉ dùng với pha chưa kết thúc và LOST")
 	}
 	positions, err := s.queuePositions(ctx)
 	if err != nil {
@@ -218,16 +225,16 @@ func (s *Service) LabStatus(ctx context.Context) (api.LabStatus, error) {
 			out.LostSince = &t
 		}
 	}
-	var err error
-	if out.PendingSessions, out.RunningSessions, err = store.CountSessions(ctx, s.store.Pool); err != nil {
-		return out, err
-	}
-	tx, err := s.store.Pool.Begin(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	st, err := s.capacityState(ctx, tx, now)
+	// Số phiên và sức chứa đọc trong cùng một ảnh chụp, như Snapshot của chỉ số.
+	var st capacity.State
+	err := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		var err error
+		if out.PendingSessions, out.RunningSessions, err = store.CountSessions(ctx, tx); err != nil {
+			return err
+		}
+		st, err = s.capacityState(ctx, tx, now)
+		return err
+	})
 	if err != nil {
 		return out, err
 	}

@@ -61,7 +61,8 @@ func ListSessionsAll(ctx context.Context, q Querier, f SessionFilter, limit int)
 // ListReservationsBetween trả đặt trước chưa hủy có khung giờ giao với [from, to), sắp theo giờ bắt đầu.
 func ListReservationsBetween(ctx context.Context, q Querier, from, to time.Time) ([]*Reservation, error) {
 	rows, err := q.Query(ctx, `SELECT `+reservationColumns+` FROM reservations
-		WHERE cancelled_at IS NULL AND starts_at < $2 AND ends_at > $1 ORDER BY starts_at, id`, from, to)
+		WHERE cancelled_at IS NULL AND starts_at < $2 AND LEAST(ends_at, COALESCE(closed_at, ends_at)) > $1
+		ORDER BY starts_at, id`, from, to)
 	if err != nil {
 		return nil, err
 	}

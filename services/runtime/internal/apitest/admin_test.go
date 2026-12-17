@@ -118,13 +118,13 @@ func TestAdminAPI(t *testing.T) {
 	t.Run("FR-001 lọc, sắp theo hàng đợi và CPU, phân trang, UTC", func(t *testing.T) {
 		h := newHarness(t, pg, 4*slot)
 		var ids []string
-		for i := range 5 {
+		for i := range 6 {
 			// Mỗi người một phiên chưa kết thúc cho mỗi độ ưu tiên, trừ LAB_CI: phòng thử tạo nhiều phiên bằng LAB_CI.
 			extra := map[string]any{"priority": "LAB_CI"}
 			switch i {
 			case 0:
 				extra["priority"] = "PRACTICE"
-			case 4:
+			case 5:
 				extra["priority"] = "EXAM"
 			}
 			code, b := h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, extra), "Idempotency-Key", newKey())
@@ -135,18 +135,43 @@ func TestAdminAPI(t *testing.T) {
 			h.clock.advance(time.Second)
 		}
 		_, b := h.do(admin, http.MethodGet, "/v1/sessions?size=100", nil)
-		if num(b, "total") != 5 {
+		if num(b, "total") != 6 {
 			t.Fatalf("mặc định trả phiên chưa kết thúc: %v", b)
 		}
 
 		code, b := h.do(admin, http.MethodGet, "/v1/sessions?sort=queuePosition&size=2", nil)
 		items, _ := b["items"].([]any)
-		if code != http.StatusOK || num(b, "total") != 5 || len(items) != 2 {
+		if code != http.StatusOK || num(b, "total") != 6 || len(items) != 2 {
 			t.Fatalf("trang đầu: %d %v", code, b)
 		}
-		first := items[0].(map[string]any)
-		if first["queuePosition"] == nil && first["phase"] == "PENDING" {
-			t.Errorf("phiên chờ thiếu vị trí: %v", first)
+		// Hai phiên chờ: EXAM trước LAB_CI (BR-M1.4); phiên không chờ xếp sau.
+		first, second := items[0].(map[string]any), items[1].(map[string]any)
+		if first["id"] != ids[5] || num(first, "queuePosition") != 1 || second["id"] != ids[4] || num(second, "queuePosition") != 2 {
+			t.Errorf("sắp theo hàng đợi: %v", items)
+		}
+		_, b3 := h.do(admin, http.MethodGet, "/v1/sessions?sort=queuePosition&size=2&page=1", nil)
+		if it := b3["items"].([]any); len(it) != 2 || it[0].(map[string]any)["queuePosition"] != nil {
+			t.Errorf("phiên không chờ xếp sau: %v", it)
+		}
+		// Trang sau nối tiếp trang trước theo createdAt giảm dần, không trùng, không sót.
+		seen := map[string]bool{}
+		var order []string
+		for page := 0; page < 3; page++ {
+			_, pb := h.do(admin, http.MethodGet, fmt.Sprintf("/v1/sessions?size=2&page=%d", page), nil)
+			for _, it := range pb["items"].([]any) {
+				id := it.(map[string]any)["id"].(string)
+				if seen[id] {
+					t.Errorf("phiên %s lặp lại ở trang %d", id, page)
+				}
+				seen[id] = true
+				order = append(order, id)
+			}
+		}
+		if len(order) != 6 || order[0] != ids[5] || order[5] != ids[0] {
+			t.Errorf("phân trang createdAt giảm dần: %v, tạo theo thứ tự %v", order, ids)
+		}
+		if code, _ := h.do(admin, http.MethodGet, "/v1/sessions?sort=cpu&phase=TERMINATED", nil); code != http.StatusBadRequest {
+			t.Errorf("sắp CPU kèm pha đã kết thúc: %d", code)
 		}
 		if first["profile"] != "small" || first["image"] != "img/lab:1" || first["quotaAccountRef"] != "demo:admin" ||
 			!strings.HasSuffix(first["createdAt"].(string), "Z") {
@@ -155,7 +180,7 @@ func TestAdminAPI(t *testing.T) {
 
 		code, b = h.do(admin, http.MethodGet, "/v1/sessions?phase=PENDING&phase=READY&priority=EXAM", nil)
 		items, _ = b["items"].([]any)
-		if code != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != ids[4] {
+		if code != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != ids[5] {
 			t.Errorf("lọc pha, độ ưu tiên: %d %v", code, b)
 		}
 		if code, b := h.do(admin, http.MethodGet, "/v1/sessions?ownerUserId="+student.sub, nil); code != http.StatusOK || num(b, "total") != 0 {
@@ -205,7 +230,18 @@ func TestAdminAPI(t *testing.T) {
 			h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, map[string]any{"priority": "LAB_CI"}), "Idempotency-Key", newKey())
 		}
 		h.waitPhases(map[string]int{"READY": 2})
+		// Phiên đang dựng thuộc danh sách mặc định và được đếm là đang chạy.
+		h.drv.SetProvisionDelay(time.Hour)
+		h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, map[string]any{"priority": "LAB_CI"}), "Idempotency-Key", newKey())
+		h.waitPhases(map[string]int{"READY": 2, "PROVISIONING": 1})
 		code, b := h.do(admin, http.MethodGet, "/v1/lab", nil)
+		if num(b, "runningSessions") != 3 {
+			t.Errorf("runningSessions gồm PROVISIONING: %v", b)
+		}
+		h.do(admin, http.MethodPost, "/v1/sessions/"+h.waitPhases(map[string]int{"READY": 2, "PROVISIONING": 1})["items"].([]any)[0].(map[string]any)["id"].(string)+"/terminate", map[string]any{"reason": "ADMIN"})
+		h.drv.SetProvisionDelay(0)
+		h.waitPhases(map[string]int{"READY": 2})
+		code, b = h.do(admin, http.MethodGet, "/v1/lab", nil)
 		if code != http.StatusOK || b["connected"] != true || num(b, "runningSessions") != 2 || num(b, "pendingSessions") != 0 ||
 			num(b, "memoryTotalBytes") != 4*slot || b["lostSince"] != nil || !strings.HasSuffix(fmt.Sprint(b["lastSeenAt"]), "Z") {
 			t.Fatalf("getLabStatus: %d %v", code, b)
@@ -281,6 +317,17 @@ func TestAdminAPI(t *testing.T) {
 		}
 		if code, _ := h.do(learning, http.MethodGet, "/v1/reservations?from="+base.Format(time.RFC3339)+"&to="+base.Add(time.Hour).Format(time.RFC3339), nil); code != http.StatusOK {
 			t.Errorf("scope runtime.reservations.write: %d", code)
+		}
+		// Biên: kết thúc đúng lúc from, bắt đầu đúng lúc to đều không giao.
+		if _, b := q(base.Add(time.Hour), base.Add(48*time.Hour)); len(b["items"].([]any)) != 0 {
+			t.Errorf("biên khoảng: %v", b)
+		}
+		// Kỳ thi đóng sớm: khung giờ tính tới lúc đóng.
+		if _, err := h.store.Pool.Exec(ctx, `UPDATE reservations SET closed_at = $1 WHERE reservation_ref = 'exam:a'`, base.Add(10*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, b := q(base.Add(30*time.Minute), base.Add(24*time.Hour)); len(b["items"].([]any)) != 0 {
+			t.Errorf("đặt trước đóng sớm: %v", b)
 		}
 		for _, r := range [][2]time.Time{{base, base}, {base, base.Add(93 * 24 * time.Hour)}} {
 			if code, _ := q(r[0], r[1]); code != http.StatusBadRequest {
