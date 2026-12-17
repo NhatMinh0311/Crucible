@@ -84,6 +84,9 @@ type Options struct {
 	Costs capacity.Costs
 	// LabReservedMemory là bộ nhớ của máy phiên không dùng cho phiên (CR-MOD-M1 mục 5.1).
 	LabReservedMemory int64
+	// LabLostAfter: Docker Engine của máy phiên không phản hồi liên tục quá thời gian này thì coi là mất kết nối
+	// (BR-M1.11); mặc định 45 giây.
+	LabLostAfter time.Duration
 	// Settings là nguồn tham số nghiệp vụ; mặc định settings.Defaults.
 	Settings settings.Source
 	// Now thay đồng hồ trong kiểm thử; mặc định time.Now theo UTC.
@@ -104,10 +107,18 @@ type Service struct {
 	kick     chan struct{}
 	memTotal atomic.Int64
 	// labUp: lần đọc bộ nhớ gần nhất của máy phiên thành công (crucible_lab_up).
-	labUp    atomic.Bool
-	ready    chan struct{}
-	readyOne sync.Once
-	sampling atomic.Bool
+	labUp atomic.Bool
+	// labOKAt: lần đọc máy phiên thành công gần nhất (UnixNano); labLost: đang coi máy phiên mất kết nối (BR-M1.11).
+	labOKAt     atomic.Int64
+	labLost     atomic.Bool
+	recovering  atomic.Bool
+	reconciling atomic.Bool
+	// lostPending: còn phiên LOST chờ dọn (đặt lúc mất kết nối và lúc khởi động), tách khỏi labLost để môi trường xóa lỗi
+	// không khóa hàng đợi.
+	lostPending atomic.Bool
+	ready       chan struct{}
+	readyOne    sync.Once
+	sampling    atomic.Bool
 
 	mu         sync.Mutex
 	provisions map[uuid.UUID]context.CancelFunc

@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-02 |
-| Phiên bản | 1.0 |
-| Ngày ban hành | 26/10/2026 |
+| Phiên bản | 1.1 |
+| Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01 Bài toán và phạm vi, CR-DOC-03 Hợp đồng giữa các module, CR-DOC-04 Vận hành, CR-DOC-05 Cách ly và bảo mật, ADR-0001 đến ADR-0016 |
 
 ## 1. Phạm vi
@@ -194,14 +194,14 @@ stateDiagram-v2
     PENDING --> PROVISIONING: đủ sức chứa và hạn mức
     PENDING --> FAILED: QUEUE_TIMEOUT
     PROVISIONING --> READY: container chạy, setup thành công
-    PROVISIONING --> FAILED: lỗi image, lỗi setup
+    PROVISIONING --> FAILED: lỗi image, lỗi setup, máy phiên mất kết nối
     READY --> EXPIRING: còn ≤ 5 phút
     EXPIRING --> READY: gia hạn
     READY --> TERMINATED: kết thúc, IDLE, ADMIN, OUT_OF_MEMORY, ENVIRONMENT_FAILED, RESOURCE_ABUSE
     EXPIRING --> TERMINATED: EXPIRED
     READY --> LOST: máy phiên mất kết nối
     EXPIRING --> LOST: máy phiên mất kết nối
-    LOST --> TERMINATED: dọn dẹp
+    LOST --> TERMINATED: máy phiên kết nối lại, xóa môi trường (NODE_LOST)
     FAILED --> [*]
     TERMINATED --> [*]
 ```
@@ -408,3 +408,4 @@ sequenceDiagram
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
 | 1.0 | 26/10/2026 | Ban hành lần đầu |
+| 1.1 | 17/12/2026 | Mục 7.1: phiên đang dựng `FAILED` khi máy phiên mất kết nối; `LOST` thành `TERMINATED` (`NODE_LOST`) khi kết nối lại (spec 014) |

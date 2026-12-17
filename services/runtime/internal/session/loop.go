@@ -34,6 +34,8 @@ func (s *Service) Run(ctx context.Context) error {
 	defer sample.Stop()
 	cleanup := time.NewTicker(time.Hour)
 	defer cleanup.Stop()
+	orphans := time.NewTicker(time.Minute)
+	defer orphans.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -70,6 +72,15 @@ func (s *Service) Run(ctx context.Context) error {
 					s.SampleResources(ctx)
 				})
 			}
+		case <-orphans.C:
+			// Đối soát định kỳ (BR-M1.12) gọi Docker Engine của máy phiên: chạy ngoài vòng Run, bỏ lượt khi lượt trước
+			// chưa xong hoặc máy phiên đang mất kết nối.
+			if !s.labLost.Load() && s.reconciling.CompareAndSwap(false, true) {
+				s.wg.Go(func() {
+					defer s.reconciling.Store(false)
+					s.ReconcileOrphans(ctx)
+				})
+			}
 		case <-cleanup.C:
 			if err := s.store.Cleanup(ctx); err != nil {
 				s.log.Warn("dọn bảng", "err", err)
@@ -80,6 +91,7 @@ func (s *Service) Run(ctx context.Context) error {
 
 // Reconcile đối chiếu phiên chưa kết thúc trong CSDL với môi trường đang có (D11, BR-M1.12).
 func (s *Service) Reconcile(ctx context.Context) error {
+	s.lostPending.Store(true) // phiên LOST còn lại từ lần chạy trước được dọn ở lần đọc máy phiên đầu tiên (FR-005)
 	instances, err := s.drv.List(ctx)
 	if err != nil {
 		return err

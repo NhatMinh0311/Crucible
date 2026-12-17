@@ -38,6 +38,8 @@ const (
 	PhaseExpiring     = "EXPIRING"
 	PhaseTerminated   = "TERMINATED"
 	PhaseFailed       = "FAILED"
+	// PhaseLost: máy phiên mất kết nối khi phiên đang chạy (BR-M1.11); chuyển TERMINATED khi kết nối lại.
+	PhaseLost = "LOST"
 )
 
 // Active cho biết pha chưa kết thúc.

@@ -35,6 +35,10 @@ var (
 	ResourceViolations = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crucible_resource_violations_total", Help: "Lần phát hiện dùng CPU bất thường theo cách xử lý.",
 	}, []string{"priority", "action"})
+	// OrphanResources: tài nguyên mồ côi lần đối soát gần nhất thấy (BR-M1.12, Q5); lớn hơn 0 lâu là xóa lỗi lặp lại.
+	OrphanResources = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "crucible_orphan_resources", Help: "Tài nguyên mồ côi lần đối soát gần nhất thấy.",
+	}, []string{"kind"})
 	// ExecDuration: thời gian lệnh chạy trong môi trường (AC-C2.3). Biên 3 giây trùng SLO của lệnh kiểm tra.
 	ExecDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "crucible_exec_duration_seconds", Help: "Thời gian chạy lệnh trong môi trường.",
@@ -60,10 +64,13 @@ var (
 
 func init() {
 	Registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		SessionReady, ProvisionFailed, SessionCPURatio, ResourceViolations, ExecDuration, TerminalConnections, DeadLettered, HTTPRequests, HTTPDuration)
+		SessionReady, ProvisionFailed, SessionCPURatio, ResourceViolations, OrphanResources, ExecDuration, TerminalConnections, DeadLettered, HTTPRequests, HTTPDuration)
 	// Tạo sẵn chuỗi với giá trị 0: rate(), increase() trong luật cảnh báo không bỏ sót mẫu đầu tiên sau khởi động.
 	for _, m := range []string{"INTERACTIVE", "VIEW"} {
 		TerminalConnections.WithLabelValues(m)
+	}
+	for _, k := range []string{"container", "network"} {
+		OrphanResources.WithLabelValues(k)
 	}
 	for _, p := range Priorities {
 		SessionReady.WithLabelValues(p)

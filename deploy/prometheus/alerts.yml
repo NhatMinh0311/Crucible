@@ -1,5 +1,5 @@
 # Luật cảnh báo theo CR-DOC-04 mục 7.3 (spec 011 FR-005). Cảnh báo được đánh giá tại Prometheus và hiện trên Grafana.
-# Chưa có luật cho crucible_orphan_resources (#23) và crucible_prepull_pending vì runtime-api chưa phát hai chỉ số này.
+# Chưa có luật cho crucible_prepull_pending vì runtime-api chưa phát chỉ số này.
 groups:
   - name: slo
     rules:
@@ -53,6 +53,12 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Sự kiện vào dead-letter ở hàng đợi {{ $labels.queue }}"
+      - alert: OrphanResources
+        expr: crucible_orphan_resources > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Đối soát liên tục thấy {{ $value }} tài nguyên mồ côi loại {{ $labels.kind }} (xóa lỗi lặp lại)"
       - alert: OutboxLagging
         expr: crucible_outbox_lag_seconds > 60
         labels: { severity: warning }

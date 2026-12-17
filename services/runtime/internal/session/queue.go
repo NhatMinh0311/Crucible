@@ -26,18 +26,27 @@ func (s *Service) Kick() {
 }
 
 // RefreshMemory đọc lại bộ nhớ của máy phiên; lỗi thì giữ giá trị trước (spec 006 mục 6).
+// Lần đọc cũng là lần theo dõi máy phiên (BR-M1.11): lỗi liên tục quá LabLostAfter thì đánh dấu mất kết nối, đọc được
+// lại thì dọn phiên LOST.
 func (s *Service) RefreshMemory(ctx context.Context) {
-	total, err := s.drv.MemoryTotal(ctx)
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second) // đứt mạng không chặn vòng Run quá lâu (AC-R4.1)
+	total, err := s.drv.MemoryTotal(rctx)
+	cancel()
 	s.labUp.Store(err == nil)
 	if err != nil {
 		s.log.Warn("đọc bộ nhớ của máy phiên", "err", err)
+		s.labFailed(ctx)
 		return
 	}
 	s.memTotal.Store(total)
+	s.labResponded(ctx)
 }
 
 // Available trả bộ nhớ dành cho phiên: tổng bộ nhớ của máy phiên trừ LAB_RESERVED_MEMORY; 0 khi chưa biết.
 func (s *Service) Available() int64 {
+	if s.labLost.Load() {
+		return 0 // FR-003: không cấp phiên khi máy phiên mất kết nối; phiên chờ ở PENDING
+	}
 	total := s.memTotal.Load()
 	if total == 0 {
 		return 0
