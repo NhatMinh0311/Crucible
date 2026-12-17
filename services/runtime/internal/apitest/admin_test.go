@@ -75,11 +75,19 @@ func TestAdminAPI(t *testing.T) {
 		if code, _ := h.do(student, http.MethodPost, "/v1/sessions", adminSessionBody(student.sub, nil), "Idempotency-Key", newKey()); code != http.StatusForbidden {
 			t.Errorf("học viên tự tạo phiên: %d", code)
 		}
-		code, b := h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, nil), "Idempotency-Key", newKey())
+		code, b := h.do(admin, http.MethodPost, "/v1/sessions", adminSessionBody(admin.sub, map[string]any{
+			"labels": map[string]any{"attemptId": "lượt-thi-thật"}, "recordInput": true}), "Idempotency-Key", newKey())
 		if code != http.StatusAccepted {
 			t.Fatalf("ADMIN tạo phiên thử: %d %v", code, b)
 		}
 		id := b["id"].(string)
+		// Spec 015 mục 5: nhãn của phiên thử cố định, không ghi dòng lệnh.
+		if labels, _ := b["labels"].(map[string]any); fmt.Sprint(labels) != "map[sandbox:admin]" {
+			t.Errorf("nhãn của phiên thử: %v", b["labels"])
+		}
+		if s, err := store.GetSession(ctx, h.store.Pool, uuid.MustParse(id)); err != nil || s.RecordInput {
+			t.Errorf("phiên thử ghi dòng lệnh: %v %v", s, err)
+		}
 		h.waitPhases(map[string]int{"READY": 1})
 		if code, b := h.do(admin, http.MethodPost, "/v1/sessions/"+id+"/terminal-tickets", nil); code != http.StatusCreated || b["mode"] != "INTERACTIVE" {
 			t.Errorf("vé tương tác của chủ phiên: %d %v", code, b)
@@ -203,6 +211,9 @@ func TestAdminAPI(t *testing.T) {
 			t.Fatalf("getLabStatus: %d %v", code, b)
 		}
 		profiles, _ := b["profiles"].([]any)
+		if len(profiles) != 2 || profiles[0].(map[string]any)["profile"] != "small" || profiles[1].(map[string]any)["profile"] != "medium" {
+			t.Errorf("profiles theo thứ tự enum: %v", profiles)
+		}
 		var small map[string]any
 		for _, p := range profiles {
 			if p.(map[string]any)["profile"] == "small" {
@@ -230,6 +241,19 @@ func TestAdminAPI(t *testing.T) {
 		_, b = h.do(admin, http.MethodGet, "/v1/lab", nil)
 		if b["connected"] != false || b["lostSince"] == nil || num(b, "availableMemoryBytes") != 0 {
 			t.Errorf("mất kết nối: %v", b)
+		}
+		// lostSince bằng lostAt (ended_at) của phiên chuyển LOST.
+		_, ls := h.do(admin, http.MethodGet, "/v1/sessions?phase=LOST", nil)
+		lostItems, _ := ls["items"].([]any)
+		lostSince, _ := time.Parse(time.RFC3339Nano, b["lostSince"].(string))
+		for _, it := range lostItems {
+			ended, _ := time.Parse(time.RFC3339Nano, it.(map[string]any)["endedAt"].(string))
+			if d := ended.Sub(lostSince); d > time.Millisecond || d < -time.Millisecond {
+				t.Errorf("lostSince %v khác lostAt của phiên %v", lostSince, ended)
+			}
+		}
+		if len(lostItems) != 2 {
+			t.Errorf("phiên LOST: %v", ls)
 		}
 	})
 

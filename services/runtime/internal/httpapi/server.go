@@ -92,10 +92,16 @@ func (s *Server) CreateSession(ctx context.Context, req api.CreateSessionRequest
 	if err != nil {
 		return nil, err
 	}
-	if !p.HasScope(auth.ScopeSessionsWrite) && !(p.HasRole(auth.RoleAdmin) && isSelf(p, req.Body.OwnerUserId)) {
-		return nil, problem.ErrForbidden
+	body := *req.Body
+	if !p.HasScope(auth.ScopeSessionsWrite) {
+		if !p.HasRole(auth.RoleAdmin) || !isSelf(p, body.OwnerUserId) {
+			return nil, problem.ErrForbidden
+		}
+		// Phiên thử của ADMIN: nhãn cố định, không ghi dòng lệnh, để sự kiện không bị gắn vào lượt làm bài (spec 015 mục 5).
+		labels, off := map[string]string{"sandbox": "admin"}, false
+		body.Labels, body.RecordInput = &labels, &off
 	}
-	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, *req.Body)
+	res, err := s.Sessions.Create(ctx, p.Subject, req.Params.IdempotencyKey, body)
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,9 @@ import (
 
 // Dữ liệu cho trang quản trị SCR-40 (spec 015).
 
+// profileOrder: thứ tự của enum Profile trong hợp đồng (LabStatus.profiles).
+var profileOrder = []api.Profile{api.Small, api.Medium}
+
 // liveStat là mẫu tài nguyên gần nhất của một phiên đang chạy.
 type liveStat struct {
 	at      time.Time
@@ -230,12 +233,7 @@ func (s *Service) LabStatus(ctx context.Context) (api.LabStatus, error) {
 	}
 	// Cùng cách tính với crucible_capacity_slots: một chỗ là chi phí phiên network none (hợp đồng ProfileCapacity).
 	used, reserved := st.Usage()
-	names := make([]api.Profile, 0, len(profiles))
-	for p := range profiles {
-		names = append(names, p)
-	}
-	slices.Sort(names)
-	for _, p := range names {
+	for _, p := range profileOrder {
 		slot := s.costs.Session(string(p), "none")
 		if slot <= 0 {
 			continue
