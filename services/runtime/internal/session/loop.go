@@ -274,7 +274,8 @@ func (s *Service) sampleMemory(ctx context.Context) {
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, sampleCallTimeout)
-		used, err := s.drv.MemoryUsage(callCtx, *sess.ContainerID)
+		st, err := s.drv.Stats(callCtx, *sess.ContainerID)
+		used := st.MemoryBytes
 		cancel()
 		if err != nil || (sess.MemoryPeakBytes != nil && used <= *sess.MemoryPeakBytes) {
 			continue

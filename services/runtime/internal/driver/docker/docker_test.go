@@ -129,6 +129,27 @@ func TestProvisionAndExec(t *testing.T) {
 		}
 	})
 
+	t.Run("CR-MOD-M1 mục 5.5 Stats đọc bộ nhớ và thời gian CPU tăng khi chạy tiến trình nặng", func(t *testing.T) {
+		ctx := context.Background()
+		before, err := d.Stats(ctx, h)
+		if err != nil || before.MemoryBytes <= 0 {
+			t.Fatalf("Stats: %+v %v", before, err)
+		}
+		// Vòng lặp bận trong 2 giây (sh của image), chạy như lệnh khôi phục để không bị dọn nhóm tiến trình giữa chừng.
+		if _, err := d.Exec(ctx, h, driver.ExecSpec{Purpose: driver.PurposeRestore,
+			Script: `end=$(( $(date +%s) + 2 )); while [ "$(date +%s)" -lt "$end" ]; do :; done`, Timeout: 10 * time.Second}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := d.Stats(ctx, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Giới hạn 1 CPU: 2 giây bận cho khoảng 2e9 ns; chấp nhận từ 0,5 giây để không chập chờn trên máy chậm.
+		if got := after.CPUNanos - before.CPUNanos; got < 5e8 {
+			t.Errorf("thời gian CPU chỉ tăng %d ns sau 2 giây bận", got)
+		}
+	})
+
 	t.Run("D3 BR-M1.31 PID 1 thu dọn tiến trình mồ côi", func(t *testing.T) {
 		// Zombie không xuất hiện trong cgroup.procs nhưng vẫn tính trong pids.current,
 		// nên PID 1 không thu dọn làm hạn mức tác vụ của phiên hao dần mà không báo lỗi.

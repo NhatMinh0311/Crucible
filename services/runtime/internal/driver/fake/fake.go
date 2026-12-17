@@ -23,6 +23,8 @@ type Driver struct {
 	exits          chan driver.Exit
 	// stopped: môi trường đã dừng nhưng chưa bị xóa; giá trị là cờ OOMKilled.
 	stopped map[string]bool
+	// cpu: tổng thời gian CPU (ns) của từng môi trường, kiểm thử đặt qua AddCPU.
+	cpu map[string]uint64
 }
 
 var _ driver.Driver = (*Driver)(nil)
@@ -103,8 +105,22 @@ func (d *Driver) Destroy(_ context.Context, handle string) error {
 	return nil
 }
 
-// MemoryUsage luôn trả 0.
-func (d *Driver) MemoryUsage(context.Context, string) (int64, error) { return 0, nil }
+// Stats trả bộ nhớ 0 và tổng thời gian CPU kiểm thử đã cộng.
+func (d *Driver) Stats(_ context.Context, handle string) (driver.Stats, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return driver.Stats{CPUNanos: d.cpu[handle]}, nil
+}
+
+// AddCPU cộng thời gian CPU đã dùng cho môi trường của phiên (giả lập tiến trình chạy).
+func (d *Driver) AddCPU(handle string, ns uint64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cpu == nil {
+		d.cpu = map[string]uint64{}
+	}
+	d.cpu[handle] += ns
+}
 
 // Watch trả kênh sự kiện môi trường dừng; kiểm thử gửi qua Stop.
 func (d *Driver) Watch(ctx context.Context) <-chan driver.Exit {
