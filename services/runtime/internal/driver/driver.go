@@ -88,6 +88,13 @@ type ProvisionError struct {
 
 func (e *ProvisionError) Error() string { return e.Detail }
 
+// Stats là số đo của môi trường: bộ nhớ làm việc (không gồm page cache thu hồi được) và tổng thời gian CPU đã dùng từ
+// khi khởi động (ns), dùng tính tỉ lệ CPU theo hiệu giữa hai lần đo.
+type Stats struct {
+	MemoryBytes int64
+	CPUNanos    uint64
+}
+
 // Driver dựng và điều khiển môi trường của phiên. Handle là mã của môi trường ở nơi chạy (mã container).
 type Driver interface {
 	// Provision dựng môi trường, ghi tệp, chạy setup. Khi lỗi, handle (nếu khác rỗng) vẫn cần được Destroy.
@@ -95,7 +102,8 @@ type Driver interface {
 	Exec(ctx context.Context, handle string, e ExecSpec) (ExecResult, error)
 	Attach(ctx context.Context, handle string, cols, rows uint) (Stream, error)
 	Destroy(ctx context.Context, handle string) error
-	MemoryUsage(ctx context.Context, handle string) (int64, error)
+	// Stats đọc số đo hiện tại của môi trường trong một lần gọi (CR-MOD-M1 mục 5.5).
+	Stats(ctx context.Context, handle string) (Stats, error)
 	// Watch phát Exit khi môi trường dừng hoặc bị hết bộ nhớ; kênh đóng khi ctx kết thúc.
 	Watch(ctx context.Context) <-chan Exit
 	List(ctx context.Context) ([]Instance, error)

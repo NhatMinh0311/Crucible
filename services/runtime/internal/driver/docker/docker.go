@@ -496,22 +496,22 @@ func (d *Driver) Destroy(ctx context.Context, handle string) error {
 	return nil
 }
 
-// MemoryUsage trả bộ nhớ làm việc của container (không gồm page cache có thể thu hồi).
-func (d *Driver) MemoryUsage(ctx context.Context, handle string) (int64, error) {
+// Stats đọc bộ nhớ làm việc (không gồm page cache có thể thu hồi) và tổng thời gian CPU của container trong một lần gọi.
+func (d *Driver) Stats(ctx context.Context, handle string) (driver.Stats, error) {
 	res, err := d.cli.ContainerStats(ctx, handle, client.ContainerStatsOptions{Stream: false})
 	if err != nil {
-		return 0, err
+		return driver.Stats{}, err
 	}
 	defer res.Body.Close()
 	var st container.StatsResponse
 	if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
-		return 0, err
+		return driver.Stats{}, err
 	}
 	usage := st.MemoryStats.Usage
 	if inactive, ok := st.MemoryStats.Stats["inactive_file"]; ok && inactive < usage {
 		usage -= inactive
 	}
-	return int64(usage), nil
+	return driver.Stats{MemoryBytes: int64(usage), CPUNanos: st.CPUStats.CPUUsage.TotalUsage}, nil
 }
 
 // Watch theo dõi sự kiện die và oom của container phiên; tự kết nối lại khi luồng sự kiện đứt.

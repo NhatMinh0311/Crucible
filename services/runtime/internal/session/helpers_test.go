@@ -106,6 +106,7 @@ type req struct {
 	profile     api.Profile
 	network     api.RenderedEnvironmentNetwork
 	ttl         int
+	cpuHeavy    bool
 }
 
 func (h *harness) create(r req) (api.Session, error) {
@@ -132,6 +133,9 @@ func (h *harness) create(r req) (api.Session, error) {
 	}
 	if r.reservation != "" {
 		body.ReservationRef = &r.reservation
+	}
+	if r.cpuHeavy {
+		body.Environment.CpuIntensive = &r.cpuHeavy
 	}
 	res, err := h.svc.Create(context.Background(), "test", uuid.New(), body)
 	return res.Session, err

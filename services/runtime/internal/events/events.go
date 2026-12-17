@@ -16,12 +16,13 @@ import (
 
 // Kiểu sự kiện của M1 (CR-DOC-03 mục 5.1).
 const (
-	SessionReady      = "runtime.session.ready"
-	SessionExpiring   = "runtime.session.expiring"
-	SessionTerminated = "runtime.session.terminated"
-	SessionFailed     = "runtime.session.failed"
-	TerminalConnected = "runtime.terminal.connected"
-	TerminalInputLine = "runtime.terminal.input-line"
+	SessionReady         = "runtime.session.ready"
+	SessionExpiring      = "runtime.session.expiring"
+	SessionTerminated    = "runtime.session.terminated"
+	SessionFailed        = "runtime.session.failed"
+	TerminalConnected    = "runtime.terminal.connected"
+	TerminalInputLine    = "runtime.terminal.input-line"
+	SessionResourceAlert = "runtime.session.resource-alert"
 )
 
 // Envelope là sự kiện theo CloudEvents 1.0 dạng JSON có cấu trúc, kèm thuộc tính mở rộng sequence và traceparent.

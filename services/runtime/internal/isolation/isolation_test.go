@@ -317,7 +317,7 @@ true`, 30*time.Second)
 	})
 
 	t.Run("I10 phiên dùng hết CPU bị cảnh báo rồi kết thúc RESOURCE_ABUSE", func(t *testing.T) {
-		t.Skip("phát hiện dùng CPU bất thường thuộc #22 (mốc MC); bật lại khi #22 xong")
+		t.Skip("cần runtime-api chạy thật (vòng lấy mẫu, tham số cpuAbuse.*): kiểm trên môi trường chuẩn theo spec 013 SC-002")
 	})
 
 	if mirror == "" {

@@ -305,8 +305,9 @@ func TestSessionLifecycle(t *testing.T) {
 		if code, _ := e.do(caller{sub: uuid.NewString()}, http.MethodPost, "/v1/sessions/"+id+"/terminal-tickets", nil); code != http.StatusNotFound {
 			t.Errorf("người khác không lấy được vé: %d", code)
 		}
-		if code, body := e.do(service, http.MethodGet, "/v1/resource-violations", nil); code != http.StatusNotImplemented {
-			t.Errorf("operation ngoài phạm vi trả 501: %d %v", code, body)
+		// Mọi operation của hợp đồng đã hiện thực (spec 013); operation chỉ dành cho ADMIN từ chối tài khoản dịch vụ.
+		if code, body := e.do(service, http.MethodGet, "/v1/resource-violations", nil); code != http.StatusForbidden {
+			t.Errorf("AC-R5.3 tài khoản dịch vụ xem lần phát hiện: %d %v", code, body)
 		}
 	})
 
