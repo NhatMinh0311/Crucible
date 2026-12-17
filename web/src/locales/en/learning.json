@@ -184,6 +184,80 @@
       "labUuid": "00000000-0000-0000-0000-000000000000"
     }
   },
+  "notifications": {
+    "screenCode": "SCR-02",
+    "title": "Notifications",
+    "subtitle": "Updates on assignments, extensions, exams, regrades, and capacity warnings.",
+    "filterAll": "All",
+    "filterUnread": "Unread",
+    "markAllRead": "Mark all as read",
+    "markRead": "Mark as read",
+    "unreadBadge": "{{count}} unread",
+    "empty": "You have no notifications yet.",
+    "emptyUnread": "No unread notifications.",
+    "readStatus": "Read",
+    "unreadStatus": "New",
+    "openLink": "Open details",
+    "markedAllSuccess": "Marked {{count}} notifications as read.",
+    "templates": {
+      "ASSIGNMENT_CREATED": {
+        "title": "New assignment: {{assignmentTitle}}",
+        "body": "Class {{className}} has a new assignment \"{{assignmentTitle}}\". Due: {{dueAt}} (Vietnam time)."
+      },
+      "ASSIGNMENT_DUE_SOON": {
+        "title": "Assignment due soon: {{assignmentTitle}}",
+        "body": "Assignment \"{{assignmentTitle}}\" in class {{className}} is due at {{dueAt}} (less than 24 hours left)."
+      },
+      "ASSIGNMENT_EXTENSION_GRANTED": {
+        "title": "Personal extension granted: {{assignmentTitle}}",
+        "body": "You were granted a personal extension for \"{{assignmentTitle}}\" (class {{className}}) until {{extendedDueAt}}. Reason: {{reason}}."
+      },
+      "EXAM_SCHEDULED": {
+        "title": "Exam scheduled: {{examTitle}}",
+        "body": "Class {{className}} scheduled exam \"{{examTitle}}\" from {{startTime}} to {{endTime}} (Vietnam time)."
+      },
+      "EXAM_STARTING_SOON": {
+        "title": "Exam starting within 24 hours: {{examTitle}}",
+        "body": "Exam \"{{examTitle}}\" in class {{className}} starts at {{startTime}} (Vietnam time)."
+      },
+      "EXAM_RESERVATION_SHORTFALL": {
+        "title": "Reservation shortfall warning: {{examTitle}}",
+        "body": "Exam \"{{examTitle}}\" (class {{className}}) is short {{shortfallSlots}} reserved slots after enrollment increased (reason: {{reason}})."
+      },
+      "EXAM_RESCHEDULE_SHORTFALL": {
+        "title": "Insufficient capacity for exam reschedule: {{examTitle}}",
+        "body": "Could not reschedule exam \"{{examTitle}}\" (class {{className}}) due to insufficient capacity in the new time window."
+      },
+      "EXAM_EXTRA_TIME_GRANTED": {
+        "title": "You received {{minutes}} extra exam minutes",
+        "body": "Your instructor granted {{minutes}} extra minutes for exam \"{{examTitle}}\". Reason: {{reason}}."
+      },
+      "EXAM_GRADES_PUBLISHED": {
+        "title": "Exam grades published: {{examTitle}}",
+        "body": "Grades for exam \"{{examTitle}}\" (class {{className}}) are published. You can view step scores, your recording, and submit a regrade request before {{regradeDeadline}}."
+      },
+      "INCIDENT_REPORT_DECIDED": {
+        "title": "Exam incident report decision: {{examTitle}}",
+        "body": "An incident report for exam \"{{examTitle}}\" has conclusion {{conclusion}}. Reason: {{reason}}."
+      },
+      "REGRADE_DECIDED": {
+        "title": "Exam regrade result: {{examTitle}}",
+        "body": "Your regrade request for exam \"{{examTitle}}\" has been resolved ({{status}}): new score {{newScore}}. Response: {{reason}}."
+      },
+      "REGRADE_SUBMITTED": {
+        "title": "New regrade request: {{examTitle}}",
+        "body": "Student {{studentName}} submitted a regrade request for exam \"{{examTitle}}\" (class {{className}})."
+      },
+      "INCIDENT_PROPOSED": {
+        "title": "Incident report proposed by TA: {{examTitle}}",
+        "body": "A teaching assistant proposed an incident report ({{conclusion}}) for student {{studentName}} in exam \"{{examTitle}}\"."
+      },
+      "EXTRA_TIME_PROPOSED": {
+        "title": "Extra time proposed by TA: {{examTitle}}",
+        "body": "A teaching assistant proposed {{minutes}} extra minutes for student {{studentName}} in exam \"{{examTitle}}\". Reason: {{reason}}."
+      }
+    }
+  },
   "errors": {
     "QUOTA_CEILING_EXCEEDED": "Total quota allocated to classes exceeds instructor ceiling.",
     "CLASS_CODE_ALREADY_EXISTS": "Class code already exists. Please choose another code.",

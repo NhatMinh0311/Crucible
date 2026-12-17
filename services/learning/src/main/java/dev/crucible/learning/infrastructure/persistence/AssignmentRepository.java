@@ -20,4 +20,6 @@ public interface AssignmentRepository extends JpaRepository<AssignmentEntity, UU
     @Query("SELECT a FROM AssignmentEntity a WHERE a.dueAt > :minDueAt AND a.dueAt < :maxDueAt")
     List<AssignmentEntity> findWithOverlappingPeakWindow(@Param("minDueAt") Instant minDueAt,
                                                          @Param("maxDueAt") Instant maxDueAt);
+
+    List<AssignmentEntity> findByDueAtBetween(Instant from, Instant to);
 }

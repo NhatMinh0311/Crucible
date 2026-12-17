@@ -184,6 +184,80 @@
       "labUuid": "00000000-0000-0000-0000-000000000000"
     }
   },
+  "notifications": {
+    "screenCode": "SCR-02",
+    "title": "Thông báo",
+    "subtitle": "Cập nhật bài tập, gia hạn, lịch thi, phúc khảo và cảnh báo sức chứa.",
+    "filterAll": "Tất cả",
+    "filterUnread": "Chưa đọc",
+    "markAllRead": "Đánh dấu tất cả đã đọc",
+    "markRead": "Đánh dấu đã đọc",
+    "unreadBadge": "{{count}} chưa đọc",
+    "empty": "Bạn chưa có thông báo nào.",
+    "emptyUnread": "Không có thông báo chưa đọc.",
+    "readStatus": "Đã đọc",
+    "unreadStatus": "Mới",
+    "openLink": "Mở chi tiết",
+    "markedAllSuccess": "Đã đánh dấu {{count}} thông báo là đã đọc.",
+    "templates": {
+      "ASSIGNMENT_CREATED": {
+        "title": "Bài tập mới: {{assignmentTitle}}",
+        "body": "Lớp {{className}} vừa có bài tập mới \"{{assignmentTitle}}\". Hạn nộp: {{dueAt}} (giờ Việt Nam)."
+      },
+      "ASSIGNMENT_DUE_SOON": {
+        "title": "Nhắc hạn nộp bài tập: {{assignmentTitle}}",
+        "body": "Bài tập \"{{assignmentTitle}}\" của lớp {{className}} sẽ hết hạn vào {{dueAt}} (còn dưới 24 giờ)."
+      },
+      "ASSIGNMENT_EXTENSION_GRANTED": {
+        "title": "Gia hạn riêng cho bài tập: {{assignmentTitle}}",
+        "body": "Bạn được gia hạn riêng cho bài tập \"{{assignmentTitle}}\" (lớp {{className}}) tới {{extendedDueAt}}. Lý do: {{reason}}."
+      },
+      "EXAM_SCHEDULED": {
+        "title": "Lịch thi mới: {{examTitle}}",
+        "body": "Lớp {{className}} đã lên lịch kỳ thi \"{{examTitle}}\" từ {{startTime}} đến {{endTime}} (giờ Việt Nam)."
+      },
+      "EXAM_STARTING_SOON": {
+        "title": "Nhắc lịch thi sau 24 giờ: {{examTitle}}",
+        "body": "Kỳ thi \"{{examTitle}}\" của lớp {{className}} sẽ bắt đầu lúc {{startTime}} (giờ Việt Nam)."
+      },
+      "EXAM_RESERVATION_SHORTFALL": {
+        "title": "Cảnh báo thiếu chỗ đặt trước: {{examTitle}}",
+        "body": "Kỳ thi \"{{examTitle}}\" (lớp {{className}}) thiếu {{shortfallSlots}} chỗ đặt trước sau khi sĩ số lớp tăng (lý do: {{reason}})."
+      },
+      "EXAM_RESCHEDULE_SHORTFALL": {
+        "title": "Kỳ thi không đủ sức chứa khi đổi giờ: {{examTitle}}",
+        "body": "Không thể đổi giờ kỳ thi \"{{examTitle}}\" (lớp {{className}}) do thiếu sức chứa trong khung giờ mới."
+      },
+      "EXAM_EXTRA_TIME_GRANTED": {
+        "title": "Bạn được cộng {{minutes}} phút thi",
+        "body": "Giảng viên đã cộng {{minutes}} phút cho lượt thi \"{{examTitle}}\" của bạn. Lý do: {{reason}}."
+      },
+      "EXAM_GRADES_PUBLISHED": {
+        "title": "Đã công bố điểm kỳ thi: {{examTitle}}",
+        "body": "Điểm kỳ thi \"{{examTitle}}\" (lớp {{className}}) đã được công bố. Bạn có thể xem điểm từng bước, bản ghi phiên và gửi phúc khảo trước {{regradeDeadline}}."
+      },
+      "INCIDENT_REPORT_DECIDED": {
+        "title": "Kết luận biên bản kỳ thi: {{examTitle}}",
+        "body": "Biên bản liên quan tới bài thi \"{{examTitle}}\" có kết luận {{conclusion}}. Lý do: {{reason}}."
+      },
+      "REGRADE_DECIDED": {
+        "title": "Kết quả phúc khảo kỳ thi: {{examTitle}}",
+        "body": "Yêu cầu phúc khảo kỳ thi \"{{examTitle}}\" đã có kết quả ({{status}}): điểm mới {{newScore}}. Phản hồi: {{reason}}."
+      },
+      "REGRADE_SUBMITTED": {
+        "title": "Yêu cầu phúc khảo mới: {{examTitle}}",
+        "body": "Sinh viên {{studentName}} vừa gửi yêu cầu phúc khảo cho kỳ thi \"{{examTitle}}\" (lớp {{className}})."
+      },
+      "INCIDENT_PROPOSED": {
+        "title": "Đề xuất biên bản từ trợ giảng: {{examTitle}}",
+        "body": "Trợ giảng đề xuất biên bản ({{conclusion}}) cho sinh viên {{studentName}} trong kỳ thi \"{{examTitle}}\"."
+      },
+      "EXTRA_TIME_PROPOSED": {
+        "title": "Đề xuất cộng giờ thi từ trợ giảng: {{examTitle}}",
+        "body": "Trợ giảng đề xuất cộng {{minutes}} phút cho sinh viên {{studentName}} trong kỳ thi \"{{examTitle}}\". Lý do: {{reason}}."
+      }
+    }
+  },
   "errors": {
     "QUOTA_CEILING_EXCEEDED": "Tổng hạn mức chia cho các lớp vượt trần của giảng viên.",
     "CLASS_CODE_ALREADY_EXISTS": "Mã lớp học đã tồn tại. Vui lòng chọn mã lớp khác.",
