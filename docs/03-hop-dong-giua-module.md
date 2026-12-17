@@ -273,11 +273,6 @@ bộ nhớ của bài lab. Số đo dựa trên lời giải mẫu nên chỉ l�
 
 Áp dụng cho `environment.setup`, script lỗi cài sẵn (`faults[].inject`) và lời giải mẫu chạy với `purpose = RESTORE`.
 
-`setup` chạy ở mỗi phiên và tính vào thời gian dựng (với phiên thi, thời gian dựng ở lần vào thi đầu được bù theo
-AC-L2.14 của CR-DOC-01). Việc giống nhau cho mọi học viên, như cài công cụ, đặt trong image nền có sẵn công cụ (thêm qua
-pull request vào `images/`, nằm trong `SESSION_IMAGE_PREFIXES`, kéo sẵn lên máy phiên khi xuất bản và khi đặt trước);
-`setup` chỉ làm phần phụ thuộc biến thể (tệp cấu hình theo seed, người dùng, lỗi cài sẵn).
-
 | Mục | Quy định |
 |---|---|
 | Hệ thống khởi tạo | Môi trường không có `systemd`. `systemctl` không dùng được; `service` và `/etc/init.d/*` dùng được vì chỉ gọi `start-stop-daemon`. Tiến trình `init` của môi trường do M1 đặt khi dựng phiên (BR-M1.31), có chuyển tiếp tín hiệu và thu dọn tiến trình mồ côi; đặc tả bài lab không cần và không được thay `ENTRYPOINT` để lấy bảo đảm này |
@@ -290,6 +285,11 @@ pull request vào `images/`, nằm trong `SESSION_IMAGE_PREFIXES`, kéo sẵn l�
 | Múi giờ | Môi trường chạy theo UTC. Bài lab có yếu tố thời gian (mốc giờ trong nhật ký, công việc định kỳ) phải tự đặt `TZ` trong script hoặc `CRON_TZ` trong `crontab`; giờ của môi trường không trùng giờ Việt Nam dùng ở giao diện và sổ giờ máy |
 | Số tiến trình | Môi trường giới hạn 512 tác vụ trên máy phiên. Dưới gVisor, phần cố định của sandbox khoảng 36 tác vụ và mỗi luồng đang chạy trong môi trường khoảng 2 tác vụ, nên môi trường chứa được khoảng 236 tiến trình đơn luồng chạy cùng lúc; tiến trình đã kết thúc không chiếm suất. Chạm giới hạn có thể làm dừng cả môi trường, phiên kết thúc với `ENVIRONMENT_FAILED` (thử nghiệm S4). Script tạo tiến trình trong vòng lặp phải chờ chúng kết thúc |
 | Mạng | Với `NET_ADMIN` (ADR-0016): `ip addr`, `ip route` dùng được; `iptables`, `nft` không dùng được. `ping` không dùng được. `netstat -ltnp`, `lsof -i`, `fuser` hiện PID của socket; `ss -ltnp` hiện PID nhưng in thêm cảnh báo `Cannot open netlink socket` |
+
+`setup` chạy ở mỗi phiên và tính vào thời gian dựng (với phiên thi, thời gian dựng ở lần vào thi đầu được bù theo
+AC-L2.14 của CR-DOC-01). Việc giống nhau cho mọi học viên, như cài công cụ, đặt trong image nền có sẵn công cụ (thêm qua
+pull request vào `images/`, nằm trong `SESSION_IMAGE_PREFIXES`, kéo sẵn lên máy phiên khi xuất bản và khi đặt trước);
+`setup` chỉ làm phần phụ thuộc biến thể (tệp cấu hình theo seed, người dùng, lỗi cài sẵn).
 
 ## 5. Sự kiện
 

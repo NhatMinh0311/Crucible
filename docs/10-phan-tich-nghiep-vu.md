@@ -194,7 +194,7 @@ Luồng chính:
 | Mục | Nội dung |
 |---|---|
 | Hậu điều kiện | Lượt làm bài có điểm cuối, chưa hiển thị cho sinh viên tới khi công bố |
-| Tiêu chí liên quan | AC-L2.2–AC-L2.9, AC-L2.11, AC-L2.12, AC-C2.5, AC-C2.9 |
+| Tiêu chí liên quan | AC-L2.2–AC-L2.9, AC-L2.11, AC-L2.12, AC-L2.14, AC-C2.5, AC-C2.9 |
 
 ### 3.4. UC07, UC08, UC09 — Soạn, chạy thử và xuất bản bài lab
 

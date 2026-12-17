@@ -114,7 +114,7 @@ tương thích.
     `mirror`, rồi lưu thành image dẫn xuất trên máy phiên theo bản bài lab và mã băm của `prepare`; phiên dùng image dẫn
     xuất và chỉ chạy `setup` theo biến thể. Với một máy phiên, image dẫn xuất nằm sẵn trên máy, không cần registry.
   - Cần thử nghiệm trước: với `--overlay2=root:self` hiện dùng, lớp ghi của sandbox là tệp `.gvisor.filestore.<id>` theo
-    định dạng riêng của gVisor (S1), nên `docker commit` không lấy được thay đổi; hướng thử là runtime `runsc` riêng với
+    định dạng riêng của gVisor (S1), nên `docker commit` dự kiến không lấy được thay đổi; hướng thử là runtime `runsc` riêng với
     `--overlay2=none` cho bước chuẩn bị, hoặc `runsc tar rootfs-upper`.
   - Cần bổ sung: hợp đồng chuẩn bị bất đồng bộ và sự kiện kết quả, M2 chờ chuẩn bị xong mới cho dùng bài, dọn image cũ,
     tên image dẫn xuất nằm trong `SESSION_IMAGE_PREFIXES`.
