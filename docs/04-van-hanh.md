@@ -359,11 +359,11 @@ Biên bản diễn tập trên môi trường chuẩn (17/12/2026, `cr-server`, 
 | Bước | Kết quả |
 |---|---|
 | Sao lưu | Dịch vụ `backup` chạy lượt đầu khi khởi động: `runtime` 17 551 byte, `content` 7 084 byte, `learning` 30 558 byte, `keycloak` 262 407 byte; bốn tệp chỉ số được node-exporter đọc |
-| Khôi phục | Bản theo giờ mới nhất của bốn CSDL vào một máy chủ PostgreSQL 18.6 mới (khởi tạo bằng `deploy/postgres/`) theo lệnh trên: tổng 5,1 giây; riêng `runtime` từ bản vừa tạo: 0,85 giây |
+| Khôi phục | Bản theo giờ mới nhất của bốn CSDL vào một máy chủ PostgreSQL 18.6 mới (khởi tạo bằng `deploy/postgres/`) theo lệnh trên, đổi máy chủ đích: tổng 5,1 giây; riêng `runtime` từ bản vừa tạo: 0,85 giây |
 | So sánh | Số dòng từng bảng khớp với CSDL đang chạy: `runtime` 13 bảng, `content` 5, `learning` 14, `keycloak` 101 |
 | Quyền | Vai trò `runtime` đọc được bảng `sessions` sau khôi phục |
 
-Thời gian khôi phục thực tế cách xa mục tiêu RTO ≤ 30 phút (Q11); phần lớn thời gian khi có sự cố là dựng lại máy và dịch
+Thời gian khôi phục thực tế thấp hơn nhiều so với mục tiêu RTO ≤ 30 phút (Q11); phần lớn thời gian khi có sự cố là dựng lại máy và dịch
 vụ.
 
 ## 9. Đo yêu cầu chất lượng
