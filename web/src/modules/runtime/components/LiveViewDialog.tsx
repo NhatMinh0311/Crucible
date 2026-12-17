@@ -5,7 +5,7 @@ import { Card, CardTitle } from '@/shell/ui/card'
 import type { AdminSession } from '../api/runtimeApi'
 import { RecordingPlayer } from './RecordingPlayer'
 import { Terminal } from './Terminal'
-import { useDialog } from './useDialog'
+import { useDialog } from '@/shell/ui/use-dialog'
 
 /** Xem trực tiếp (Terminal chế độ VIEW) hoặc xem lại bản ghi của một phiên. */
 export function LiveViewDialog({ session, me, kind, onClose }: {

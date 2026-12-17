@@ -6,7 +6,7 @@ import { Card, CardTitle } from '@/shell/ui/card'
 import { ProblemAlert } from '@/shell/ui/problem-alert'
 import { terminateSession, type AdminSession } from '../api/runtimeApi'
 import { ownerLabel, timeLeft } from './sessionText'
-import { useDialog } from './useDialog'
+import { useDialog } from '@/shell/ui/use-dialog'
 
 /** Hộp xác nhận kết thúc phiên với lý do ADMIN (spec 015 FR-012); không bắt nhập ghi chú. */
 export function TerminateDialog({ session, me, onClose }: { session: AdminSession; me: string | undefined; onClose: () => void }) {
