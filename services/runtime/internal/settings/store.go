@@ -45,7 +45,12 @@ type Store struct {
 	set        map[string]float64 // giá trị đã sửa đọc được gần nhất
 	loaded     time.Time          // lần đọc gần nhất (kể cả lỗi); 0: chưa đọc
 	refreshing bool
-	wg         sync.WaitGroup
+	// gen tăng mỗi lần apply; lượt làm mới bắt đầu trước một lần sửa thì bỏ kết quả, để giá trị cũ đọc từ trước khi sửa
+	// commit không ghi đè giá trị mới.
+	gen uint64
+	wg  sync.WaitGroup
+	// afterLoad chạy giữa lúc đọc xong CSDL và lúc ghi bộ nhớ đệm; chỉ kiểm thử đặt.
+	afterLoad func()
 }
 
 func (s *Store) now() time.Time {
@@ -64,6 +69,9 @@ func (s *Store) ttl() time.Duration {
 
 // Load đọc CSDL ngay; gọi lúc khởi động để thao tác đầu tiên đã dùng giá trị đã sửa.
 func (s *Store) Load(ctx context.Context) error {
+	s.mu.Lock()
+	gen := s.gen
+	s.mu.Unlock()
 	set, err := s.load(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -71,7 +79,9 @@ func (s *Store) Load(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.set = set
+	if s.gen == gen {
+		s.set = set
+	}
 	return nil
 }
 
@@ -81,15 +91,19 @@ func (s *Store) Get(context.Context) Values {
 	defer s.mu.Unlock()
 	if (s.loaded.IsZero() || s.now().Sub(s.loaded) >= s.ttl()) && !s.refreshing {
 		s.refreshing = true
-		s.wg.Go(s.refresh)
+		gen := s.gen
+		s.wg.Go(func() { s.refresh(gen) })
 	}
 	return valuesFrom(s.set)
 }
 
-func (s *Store) refresh() {
+func (s *Store) refresh(gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	set, err := s.load(ctx)
+	if s.afterLoad != nil {
+		s.afterLoad()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshing = false
@@ -99,6 +113,9 @@ func (s *Store) refresh() {
 			s.Log.Warn("đọc tham số hệ thống, dùng giá trị đã đọc gần nhất", "err", err)
 		}
 		return
+	}
+	if s.gen != gen {
+		return // có lần sửa trong lúc đọc: giữ giá trị apply đã ghi, lần làm mới sau sẽ đọc lại
 	}
 	s.set = set
 }
@@ -116,6 +133,7 @@ func (s *Store) apply(key string, v float64) {
 	}
 	next[key] = v
 	s.set = next
+	s.gen++
 }
 
 func (s *Store) load(ctx context.Context) (map[string]float64, error) {
