@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-11 |
-| Phiên bản | 1.3 |
+| Phiên bản | 1.4 |
 | Ngày ban hành | 17/12/2026 |
 | Tài liệu liên quan | CR-DOC-01, CR-DOC-10 (use case), CR-DOC-03 mục 6 (giao thức terminal), AGENTS.md mục 4 |
 
@@ -109,7 +109,7 @@ flowchart LR
 | SCR-29 | Tín hiệu gian lận, đề xuất và biên bản | Giảng viên, trợ giảng | M3 | UC16 |
 | SCR-30 | Bảng điểm, xuất CSV, công bố điểm, xử lý phúc khảo | Giảng viên (trợ giảng xem, góp ý) | M3 | UC17, UC18 |
 | SCR-40 | Sức chứa của máy phiên theo mức tài nguyên, trạng thái kết nối máy phiên, hàng đợi, đặt trước, phiên đang chạy, lần phát hiện dùng CPU bất thường; phòng thử để quản trị viên tự tạo phiên, dùng terminal, xem lại bản ghi (spec 015) | Quản trị | M1 | UC20 |
-| SCR-41 | Tài khoản, vai trò, trần hạn mức của từng giảng viên (giờ máy, phiên đồng thời, chỗ × giờ đặt trước) và mức đã dùng; lịch sử phát hiện dùng CPU bất thường của người dùng | Quản trị | Nền tảng, M1 | UC19 |
+| SCR-41 | Tài khoản, vai trò, trần hạn mức của từng giảng viên (giờ máy, phiên đồng thời, chỗ × giờ đặt trước) và mức đã dùng; lịch sử phát hiện dùng CPU bất thường của người dùng. Phần hạn mức ở `/admin/quotas` (M1, spec 017); tài khoản, vai trò trên Keycloak; lịch sử CPU bất thường ở SCR-40 | Quản trị | Nền tảng, M1 | UC19 |
 | SCR-42 | Tham số hệ thống theo nhóm: giá trị, mặc định, khoảng hợp lệ, phạm vi hiệu lực, lịch sử sửa | Quản trị | Nền tảng (gọi API của M1, M2, M3) | UC22 |
 
 ## 7. Bố cục các màn hình chính
@@ -320,3 +320,4 @@ mỗi lần đăng nhập và gửi theo ngôn ngữ đó (mặc định tiếng
 | 1.1 | 17/12/2026 | SCR-12: ẩn dải cảnh báo khi nhận khung `warning-cleared` (CR-DOC-03 mục 6) |
 | 1.2 | 17/12/2026 | SCR-40: thêm phòng thử của quản trị viên (spec 015) |
 | 1.3 | 17/12/2026 | Mục 7.6: nhóm "Bản ghi phiên", nhóm của module chưa có API tham số (spec 016, #5) |
+| 1.4 | 17/12/2026 | SCR-41: phần hạn mức ở /admin/quotas do M1 làm (spec 017) |
