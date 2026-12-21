@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Mã | 012-m3-thong-bao |
+| Mã | 020-m3-thong-bao |
 | Module | M3 (Học tập và kỳ thi) |
 | Mốc | MB |
 | Trạng thái | Đã duyệt |

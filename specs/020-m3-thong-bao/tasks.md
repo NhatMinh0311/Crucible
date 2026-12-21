@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/012-m3-thong-bao/spec.md` |
-| Kế hoạch | `specs/012-m3-thong-bao/plan.md` |
+| Đặc tả | `specs/020-m3-thong-bao/spec.md` |
+| Kế hoạch | `specs/020-m3-thong-bao/plan.md` |
 | Issue | #43, #44 |
 
 ## Giai đoạn 1: Chuẩn bị — Mail starter, Migration và OpenAPI

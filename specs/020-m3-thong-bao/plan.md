@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/012-m3-thong-bao/spec.md` |
+| Đặc tả | `specs/020-m3-thong-bao/spec.md` |
 | Module | M3 (Học tập và kỳ thi) |
 | Ngày lập | 09/12/2026 |
 
