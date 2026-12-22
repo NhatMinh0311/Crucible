@@ -3,8 +3,8 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | CR-DOC-07 |
-| Phiên bản | 1.2 |
-| Ngày ban hành | 14/12/2026 |
+| Phiên bản | 1.3 |
+| Ngày ban hành | 22/12/2026 |
 | Tài liệu liên quan | CR-DOC-03 mục 2 (quản lý hợp đồng), CR-DOC-04 mục 5 (triển khai), `CONTRIBUTING.md`, `.github/` |
 
 ## 1. Phạm vi
@@ -50,7 +50,7 @@ Issue có đặc tả theo Spec Kit (mục 7) ghi đường dẫn `specs/<số>-
 1. Tạo nhánh, thực hiện thay đổi, mở pull request vào `main` theo mẫu; ghi mã yêu cầu liên quan (`US-C2`, `AC-C2.4`, `BR-M1.3`) và
    issue được giải quyết (`Closes #<số>`) để issue tự đóng khi merge.
 2. CI chạy tự động; pull request chỉ merge được khi mọi kiểm tra bắt buộc thành công.
-3. Người review theo CODEOWNERS (mục 4) duyệt. Mọi trao đổi phải được giải quyết trước khi merge.
+3. Pull request thay đổi đường dẫn có chủ sở hữu được một chủ sở hữu duyệt (mục 4). Mọi trao đổi phải được giải quyết trước khi merge.
 4. Commit mới sau khi được duyệt làm mất lượt duyệt cũ.
 5. Thay đổi hợp đồng được thực hiện trong pull request riêng, merge trước pull request hiện thực (CR-DOC-03 mục 2.1).
 
@@ -58,21 +58,23 @@ Lệnh và thao tác chi tiết tại `CONTRIBUTING.md`.
 
 ## 4. Quyền sở hữu và review
 
-Mỗi đường dẫn trong `.github/CODEOWNERS` có chủ module và người review chéo. Lượt duyệt của một chủ sở hữu bất kỳ thỏa
-điều kiện "Require review from Code Owners"; vì GitHub không cho tự duyệt, pull request của chủ module luôn được người
-review chéo duyệt. Mã M1 và phần chung có hai người review chéo, để pull request của trưởng nhóm không phụ thuộc một
-thành viên duy nhất.
+Chủ module chịu trách nhiệm về mã của module mình và tự merge pull request chỉ thay đổi mã đó khi CI thành công. Lượt
+duyệt chỉ bắt buộc với đường dẫn có chủ sở hữu trong `.github/CODEOWNERS`; vì GitHub không cho tự duyệt, người duyệt luôn
+khác người mở pull request.
 
-| Đường dẫn | Chủ sở hữu | Người review chéo |
-|---|---|---|
-| `services/runtime/`, `web/src/modules/runtime/`, `infra/`, `deploy/`, `tests/` | Phụ trách M1 | Phụ trách M2 hoặc phụ trách M3 |
-| `services/content/`, `web/src/modules/content/`, `labs/`, `docs/modules/m2-*` | Phụ trách M2 | Phụ trách M3 |
-| `services/learning/`, `web/src/modules/learning/`, `docs/modules/m3-*` | Phụ trách M3 | Phụ trách M1 |
-| `contracts/` | Cả ba | Theo quy ước: pull request sửa hợp đồng cần lượt duyệt của chủ mọi module sử dụng hợp đồng đó, ghi trong mô tả pull request |
-| Còn lại (`docs/`, `.github/`, `images/`, `web/src/shell/`) | Trưởng nhóm | Phụ trách M2 hoặc phụ trách M3 |
+| Đường dẫn | Điều kiện merge ngoài CI |
+|---|---|
+| `services/content/`, `web/src/modules/content/`, `web/src/locales/*/content.json`, `labs/`, `docs/modules/m2-*` | Không cần lượt duyệt; phụ trách M2 tự merge |
+| `services/learning/`, `web/src/modules/learning/`, `web/src/locales/*/learning.json`, `docs/modules/m3-*` | Không cần lượt duyệt; phụ trách M3 tự merge |
+| `specs/`, `docs/08-nhat-ky-su-dung-ai.md` | Không cần lượt duyệt |
+| `services/runtime/`, `web/src/modules/runtime/`, `web/src/locales/*/runtime.json`, `docs/modules/m1-*`, `contracts/runtime-api.yaml`, `images/`, `infra/`, `deploy/`, `tests/`, `.github/` | Trưởng nhóm duyệt; pull request của trưởng nhóm được merge bằng quyền bypass (mục 5) |
+| Còn lại (`contracts/`, `web/src/shell/`, thư viện của `web/`, `docs/`) | Một thành viên khác duyệt. Theo quy ước, pull request sửa hợp đồng cần lượt duyệt của chủ mọi module sử dụng hợp đồng đó, ghi trong mô tả pull request |
 
-So với cách để trưởng nhóm duyệt mọi pull request, cách phân công này giảm điểm nghẽn tại trưởng nhóm
-và buộc mỗi thành viên đọc mã của một module khác.
+Pull request thay đổi nhiều nhóm đường dẫn phải thỏa điều kiện của mọi nhóm. Chủ module không sửa mã của module khác.
+
+Cách phân công này cho phép mỗi module tiến triển độc lập. Đổi lại, lỗi mà CI không phát hiện có thể vào `main` mà chưa có
+người thứ hai đọc; chủ module yêu cầu review khi thay đổi có rủi ro cao. Môi trường chuẩn không bị ảnh hưởng ngay, vì phiên
+bản triển khai được chọn theo tag (CR-DOC-04 mục 5).
 
 ## 5. Cấu hình bảo vệ nhánh `main`
 
@@ -81,9 +83,9 @@ Ruleset "main branch protection" áp dụng cho nhánh mặc định, ở trạn
 | Mục | Giá trị |
 |---|---|
 | Restrict deletions, Require linear history, Block force pushes | Bật |
-| Require a pull request before merging | Bật; 1 lượt duyệt; bỏ lượt duyệt cũ khi có commit mới; yêu cầu Code Owners; yêu cầu duyệt lần push cuối; yêu cầu giải quyết trao đổi; chỉ squash |
+| Require a pull request before merging | Bật; số lượt duyệt chung là 0; yêu cầu Code Owners; bỏ lượt duyệt cũ khi có commit mới; yêu cầu giải quyết trao đổi; chỉ squash |
 | Require status checks to pass | `contracts`, `runtime`, `content`, `learning`, `web`, nguồn GitHub Actions; nhánh phải cập nhật theo `main` trước khi merge; bổ sung `e2e`, `security` khi mã tương ứng có mặt. Job bị bỏ qua do không đổi đường dẫn của module (điều kiện `if` cấp job) được tính là đạt |
-| Bypass list | Repository admin, chế độ For pull requests only: không push trực tiếp; chỉ dùng khi sự cố cần merge gấp |
+| Bypass list | Repository admin, chế độ For pull requests only: không push trực tiếp; dùng cho pull request của trưởng nhóm ở đường dẫn không có chủ sở hữu khác và khi sự cố cần merge gấp |
 
 Cấu hình được xuất ra `.github/rulesets/main-branch-protection.json` mỗi khi thay đổi, bằng lệnh
 `gh api repos/NhatMinh0311/Crucible/rulesets/<id>` rồi bỏ các trường do máy chủ sinh (`id`, `source`, `node_id`,

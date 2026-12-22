@@ -191,7 +191,8 @@ Pull request chưa sẵn sàng để review được mở ở trạng thái **Dr
 ### 2.6. Theo dõi CI và review
 
 - CI chạy tự động. Kiểm tra thất bại: bấm **Details**, đọc log, sửa, commit, push lại.
-- GitHub tự yêu cầu review từ chủ sở hữu theo `.github/CODEOWNERS` (CR-DOC-07 mục 4).
+- GitHub tự yêu cầu review khi pull request thay đổi đường dẫn có chủ sở hữu trong `.github/CODEOWNERS`; thay đổi chỉ nằm
+  trong mã của M2 hoặc M3 không cần lượt duyệt (CR-DOC-07 mục 4).
 - Mỗi góp ý được sửa bằng commit mới hoặc trả lời, sau đó bấm **Resolve conversation**.
 - Commit mới sau khi đã được duyệt làm mất lượt duyệt; pull request cần được duyệt lại.
 - Sau khi rebase, push lại bằng lệnh sau; lệnh từ chối ghi đè nếu trên GitHub có commit chưa tải về:
@@ -204,7 +205,7 @@ Nhánh `main` không nhận push trực tiếp và không nhận force push.
 
 ### 2.7. Merge và dọn dẹp
 
-Người mở pull request bấm **Squash and merge** khi đủ điều kiện: lượt duyệt của chủ sở hữu, CI thành công, mọi trao đổi
+Người mở pull request bấm **Squash and merge** khi đủ điều kiện: lượt duyệt của chủ sở hữu (nếu có), CI thành công, mọi trao đổi
 đã được giải quyết. Nhánh trên GitHub được xóa khi merge.
 
 ```bash

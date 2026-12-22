@@ -142,7 +142,7 @@ tương thích.
 
 Quy trình tại CR-DOC-07; lệnh và thao tác chi tiết tại [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-- Mọi thay đổi vào `main` đi qua pull request, được review theo CODEOWNERS và qua CI.
+- Mọi thay đổi vào `main` đi qua pull request, qua CI và được review ở các đường dẫn có chủ sở hữu trong CODEOWNERS.
 - Thay đổi hợp đồng được thực hiện trong pull request riêng, merge trước pull request hiện thực.
 - Thay đổi lược đồ CSDL bằng migration mới; migration đã merge không được sửa.
 
