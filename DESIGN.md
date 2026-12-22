@@ -249,3 +249,4 @@ nối. Đường kẻ 1 px; mục đang chọn trong thanh bên có vạch trái
 - Tương phản 4,5:1 cho chữ; trạng thái không chỉ biểu đạt bằng màu.
 - Mọi thao tác dùng được bằng bàn phím; tiêu điểm hiển thị bằng vòng 2 px màu `ring`.
 - Nút chỉ có biểu tượng phải có `aria-label` qua khóa dịch.
+
