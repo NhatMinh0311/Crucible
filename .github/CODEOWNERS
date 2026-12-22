@@ -1,28 +1,37 @@
 # Quyền sở hữu mã theo module (CR-DOC-07 mục 4).
-# Có hiệu lực khi ruleset của main bật "Require review from Code Owners".
+# Có hiệu lực nhờ ruleset của main bật "Require review from Code Owners" với số lượt duyệt chung bằng 0: đường dẫn có
+# chủ sở hữu cần một chủ sở hữu duyệt, đường dẫn không có chủ sở hữu chỉ cần CI thành công.
 # M1: NhatMinh0311 (trưởng nhóm), M2: MinhBuiAnh, M3: quanpva62.
-# Mã M1 và phần chung có hai người review chéo (M2, M3); lượt duyệt của một người là đủ.
-# Các thư mục chưa tồn tại không gây lỗi; quy tắc có hiệu lực khi thư mục được tạo.
+# Quy tắc khớp sau cùng được áp dụng; giữ thứ tự từ chung đến riêng.
 
-*                             @NhatMinh0311 @MinhBuiAnh @quanpva62
+# Phần chung: một thành viên khác người mở pull request
+*                                  @NhatMinh0311 @MinhBuiAnh @quanpva62
 
-# M1 và nền tảng: chủ sở hữu M1, review chéo bởi M2 hoặc M3
-/services/runtime/           @NhatMinh0311 @MinhBuiAnh @quanpva62
-/web/src/modules/runtime/    @NhatMinh0311 @MinhBuiAnh @quanpva62
-/infra/                      @NhatMinh0311 @MinhBuiAnh @quanpva62
-/deploy/                     @NhatMinh0311 @MinhBuiAnh @quanpva62
-/tests/                      @NhatMinh0311 @MinhBuiAnh @quanpva62
+# M1 và nền tảng: trưởng nhóm
+/services/runtime/                 @NhatMinh0311
+/web/src/modules/runtime/          @NhatMinh0311
+/web/src/locales/*/runtime.json    @NhatMinh0311
+/docs/modules/m1-*                 @NhatMinh0311
+/contracts/runtime-api.yaml        @NhatMinh0311
+/images/                           @NhatMinh0311
+/infra/                            @NhatMinh0311
+/deploy/                           @NhatMinh0311
+/tests/                            @NhatMinh0311
+/.github/                          @NhatMinh0311
 
-# M2: chủ sở hữu M2, review chéo bởi M3
-/services/content/           @MinhBuiAnh @quanpva62
-/web/src/modules/content/    @MinhBuiAnh @quanpva62
-/labs/                       @MinhBuiAnh @quanpva62
-/docs/modules/m2-*           @MinhBuiAnh @quanpva62
+# M2: phụ trách M2 tự merge (đường dẫn không ghi chủ sở hữu)
+/services/content/
+/web/src/modules/content/
+/web/src/locales/*/content.json
+/labs/
+/docs/modules/m2-*
 
-# M3: chủ sở hữu M3, review chéo bởi M1
-/services/learning/          @quanpva62 @NhatMinh0311
-/web/src/modules/learning/   @quanpva62 @NhatMinh0311
-/docs/modules/m3-*           @quanpva62 @NhatMinh0311
+# M3: phụ trách M3 tự merge (đường dẫn không ghi chủ sở hữu)
+/services/learning/
+/web/src/modules/learning/
+/web/src/locales/*/learning.json
+/docs/modules/m3-*
 
-# Hợp đồng: cả ba thành viên
-/contracts/                  @NhatMinh0311 @MinhBuiAnh @quanpva62
+# Đặc tả tính năng và nhật ký do từng thành viên tự ghi
+/specs/
+/docs/08-nhat-ky-su-dung-ai.md
