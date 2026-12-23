@@ -519,7 +519,10 @@ public class ExamSchedulingService {
             ResponseEntity<LabSummary> resp = labsApi.getLabSummary(labId);
             if (resp != null && resp.getBody() != null) {
                 LabSummary summary = resp.getBody();
-                UUID versionId = summary.getVersionId() != null ? summary.getVersionId() : UUID.randomUUID();
+                UUID versionId = summary.getVersionId();
+                if (versionId == null) {
+                    throw ProblemException.validationFailed("Bài lab chưa có phiên bản xuất bản hợp lệ (thiếu versionId)");
+                }
                 String profile = summary.getProfile() != null ? summary.getProfile().getValue() : "small";
                 String image = (summary.getImage() != null && !summary.getImage().isBlank())
                         ? summary.getImage()

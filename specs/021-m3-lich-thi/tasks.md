@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/007-m3-lich-thi/spec.md` |
-| Kế hoạch | `specs/007-m3-lich-thi/plan.md` |
+| Đặc tả | `specs/021-m3-lich-thi/spec.md` |
+| Kế hoạch | `specs/021-m3-lich-thi/plan.md` |
 | Issue | #45 |
 
 ## Giai đoạn 1: Migration V6, Cấu hình và Hợp đồng OpenAPI

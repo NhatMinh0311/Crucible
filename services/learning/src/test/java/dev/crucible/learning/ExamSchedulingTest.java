@@ -21,7 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -102,7 +102,7 @@ class ExamSchedulingTest {
     @MockitoBean
     private LabsApi labsApi;
     @MockitoBean
-    private JavaMailSender mailSender;
+    private JavaMailSenderImpl mailSender;
 
     private MockMvc mockMvc;
 

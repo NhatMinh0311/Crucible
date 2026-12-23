@@ -21,7 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
@@ -94,7 +94,7 @@ class ExamLifecycleAndSubmissionTest {
     @MockitoBean
     private LabsApi labsApi;
     @MockitoBean
-    private JavaMailSender mailSender;
+    private JavaMailSenderImpl mailSender;
 
     private MockMvc mockMvc;
 

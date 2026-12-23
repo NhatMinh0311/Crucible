@@ -89,12 +89,13 @@ public class ExamParticipationService {
         ClassEntity clazz = classRepository.findById(exam.getClassId())
                 .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
 
-        if (!isAdmin) {
-            ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserId(exam.getClassId(), userId)
-                    .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
-            if (member.getRole() != ClassRole.STUDENT) {
-                throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể kiểm tra kết nối tại phòng chờ");
-            }
+        if (isAdmin) {
+            throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể kiểm tra kết nối tại phòng chờ");
+        }
+        ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserId(exam.getClassId(), userId)
+                .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
+        if (member.getRole() != ClassRole.STUDENT) {
+            throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể kiểm tra kết nối tại phòng chờ");
         }
 
         if (exam.getStatus() == ExamStatus.CANCELLED
@@ -127,7 +128,11 @@ public class ExamParticipationService {
                 .checkFeedback(AttemptCreate.CheckFeedbackEnum.FULL);
 
         Attempt created = callCreateAttemptOnM2(createReq);
-        UUID attemptId = created.getId() != null ? created.getId() : UUID.randomUUID();
+        if (created.getId() == null) {
+            throw new ProblemException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL",
+                    "Phản hồi tạo lượt từ dịch vụ nội dung thiếu mã lượt (attemptId)");
+        }
+        UUID attemptId = created.getId();
 
         ExamConnectionCheckResponse response = new ExamConnectionCheckResponse(
                 attemptId,
@@ -149,13 +154,14 @@ public class ExamParticipationService {
         ClassEntity clazz = classRepository.findById(exam.getClassId())
                 .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
 
-        if (!isAdmin) {
-            ClassMemberEntity member = classMemberRepository
-                    .findByClazzIdAndUserIdForUpdate(exam.getClassId(), userId)
-                    .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
-            if (member.getRole() != ClassRole.STUDENT) {
-                throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể vào thi");
-            }
+        if (isAdmin) {
+            throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể vào thi");
+        }
+        ClassMemberEntity member = classMemberRepository
+                .findByClazzIdAndUserIdForUpdate(exam.getClassId(), userId)
+                .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
+        if (member.getRole() != ClassRole.STUDENT) {
+            throw ProblemException.forbidden("Chỉ sinh viên của lớp mới có thể vào thi");
         }
 
         if (exam.getStatus() == ExamStatus.CANCELLED
@@ -221,7 +227,11 @@ public class ExamParticipationService {
                 .checkFeedback(AttemptCreate.CheckFeedbackEnum.fromValue(exam.getFeedbackMode().name()));
 
         Attempt created = callCreateAttemptOnM2(createReq);
-        UUID attemptId = created.getId() != null ? created.getId() : UUID.randomUUID();
+        if (created.getId() == null) {
+            throw new ProblemException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL",
+                    "Phản hồi tạo lượt từ dịch vụ nội dung thiếu mã lượt (attemptId)");
+        }
+        UUID attemptId = created.getId();
 
         LearningAttemptEntity entity = new LearningAttemptEntity(
                 attemptId,
@@ -259,12 +269,13 @@ public class ExamParticipationService {
         ExamEntity exam = examRepository.findById(examId)
                 .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
 
-        if (!isAdmin) {
-            ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserId(exam.getClassId(), userId)
-                    .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
-            if (member.getRole() != ClassRole.STUDENT) {
-                throw ProblemException.forbidden("Chỉ sinh viên dự thi mới có thể nộp bài");
-            }
+        if (isAdmin) {
+            throw ProblemException.forbidden("Chỉ sinh viên dự thi mới có thể nộp bài");
+        }
+        ClassMemberEntity member = classMemberRepository.findByClazzIdAndUserId(exam.getClassId(), userId)
+                .orElseThrow(() -> ProblemException.notFound(EXAM_NOT_FOUND_MESSAGE));
+        if (member.getRole() != ClassRole.STUDENT) {
+            throw ProblemException.forbidden("Chỉ sinh viên dự thi mới có thể nộp bài");
         }
 
         LearningAttemptEntity attempt = learningAttemptRepository

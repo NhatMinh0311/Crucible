@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Đặc tả | `specs/007-m3-lich-thi/spec.md` |
+| Đặc tả | `specs/021-m3-lich-thi/spec.md` |
 | Issue | #45 |
 | Phạm vi | `services/learning/`, `web/src/modules/learning/`, `web/src/locales/{vi,en}/learning.json`, `docs/08-nhat-ky-su-dung-ai.md` |
 
