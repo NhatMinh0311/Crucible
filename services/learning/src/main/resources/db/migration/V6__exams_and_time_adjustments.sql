@@ -65,8 +65,13 @@ CREATE TABLE exam_time_adjustments (
 CREATE INDEX idx_exam_time_adjustments_exam_user ON exam_time_adjustments(exam_id, user_id, status);
 CREATE INDEX idx_exam_time_adjustments_exam_created ON exam_time_adjustments(exam_id, created_at DESC);
 
+UPDATE learning_attempts
+    SET variant_values = '{}'::jsonb
+    WHERE variant_values IS NULL;
+
 ALTER TABLE learning_attempts
-    ADD COLUMN variant_values JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ALTER COLUMN variant_values SET DEFAULT '{}'::jsonb,
+    ALTER COLUMN variant_values SET NOT NULL;
 
 ALTER TABLE published_labs
-    ADD COLUMN capabilities JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ADD COLUMN IF NOT EXISTS capabilities JSONB NOT NULL DEFAULT '[]'::jsonb;
