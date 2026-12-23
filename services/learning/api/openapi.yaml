@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -20,6 +20,8 @@ tags:
     description: Lộ trình luyện tập, điều kiện tiên quyết và tạo lượt làm bài luyện tập
   - name: assignments
     description: Bài tập có thời hạn, chính sách nộp muộn, gia hạn riêng và cảnh báo tải cao điểm
+  - name: notifications
+    description: Thông báo trong ứng dụng và trạng thái đã đọc (SCR-02, L15)
 
 paths:
   /v1/classes:
@@ -536,6 +538,80 @@ paths:
         '422':
           $ref: '#/components/responses/Problem'
 
+  /v1/notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: Danh sách thông báo trong ứng dụng của người dùng hiện tại (SCR-02)
+      parameters:
+        - name: unreadOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Trang danh sách thông báo và số lượng chưa đọc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+
+  /v1/notifications/read-all:
+    post:
+      tags: [notifications]
+      operationId: markAllNotificationsRead
+      summary: Đánh dấu toàn bộ thông báo của người dùng hiện tại là đã đọc
+      responses:
+        '200':
+          description: Số thông báo vừa được đánh dấu đã đọc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkAllNotificationsReadResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+
+  /v1/notifications/{notificationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    patch:
+      tags: [notifications]
+      operationId: markNotificationRead
+      summary: Đánh dấu một thông báo là đã đọc
+      description: Chỉ chủ sở hữu thông báo mới đánh dấu được; thông báo của người khác trả 404 NOT_FOUND (CR-DOC-03 mục 3.2).
+      responses:
+        '200':
+          description: Thông báo sau khi đánh dấu đã đọc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
 components:
   securitySchemes:
     oidc:
@@ -574,6 +650,13 @@ components:
         format: uuid
     AssignmentId:
       name: assignmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    NotificationId:
+      name: notificationId
       in: path
       required: true
       schema:
@@ -1310,6 +1393,64 @@ components:
         effectiveDeadline:
           type: string
           format: date-time
+
+    NotificationItem:
+      type: object
+      required: [id, type, titleKey, bodyKey, title, body, params, isRead, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        titleKey:
+          type: string
+        bodyKey:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        params:
+          type: object
+          additionalProperties:
+            type: string
+        linkPath:
+          type: string
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    NotificationListResponse:
+      type: object
+      required: [items, unreadCount, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationItem'
+        unreadCount:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+
+    MarkAllNotificationsReadResponse:
+      type: object
+      required: [updatedCount]
+      properties:
+        updatedCount:
+          type: integer
+          minimum: 0
 
     Problem:
       type: object

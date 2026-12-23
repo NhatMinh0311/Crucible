@@ -1,6 +1,7 @@
 package dev.crucible.learning.api;
 
 import dev.crucible.learning.application.AssignmentService;
+import dev.crucible.learning.application.NotificationService;
 import dev.crucible.learning.domain.*;
 import dev.crucible.learning.infrastructure.content.generated.AttemptsApi;
 import dev.crucible.learning.infrastructure.content.generated.LabsApi;
@@ -65,6 +66,8 @@ class AssignmentControllerTest {
     @Mock
     private LabsApi labsApi;
     @Mock
+    private NotificationService notificationService;
+    @Mock
     private UserContext userContext;
 
     private final UUID userId = UUID.randomUUID();
@@ -83,6 +86,7 @@ class AssignmentControllerTest {
                 capacityApi,
                 attemptsApi,
                 labsApi,
+                notificationService,
                 3,
                 0.5
         );

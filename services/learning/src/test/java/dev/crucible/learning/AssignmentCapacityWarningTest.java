@@ -55,7 +55,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = {
         "crucible.events.relay-interval=1h",
-        "crucible.assignments.auto-submit-interval=1h"
+        "crucible.assignments.auto-submit-interval=1h",
+        "crucible.notifications.email-send-interval=1h",
+        "crucible.notifications.deadline-reminder-interval=1h"
 })
 @Import(TestcontainersConfiguration.class)
 class AssignmentCapacityWarningTest {
@@ -101,6 +103,8 @@ class AssignmentCapacityWarningTest {
         publishedLabRepository.deleteAll();
         classMemberRepository.deleteAll();
         classRepository.deleteAll();
+        jdbcTemplate.execute("DELETE FROM email_outbox");
+        jdbcTemplate.execute("DELETE FROM notifications");
         jdbcTemplate.execute("DELETE FROM crucible_inbox");
         jdbcTemplate.execute("DELETE FROM crucible_inbox_sequence");
         reset(quotaApi, capacityApi, attemptsApi, labsApi);
