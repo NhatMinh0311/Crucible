@@ -216,10 +216,10 @@ class SettingsIntegrationTest {
         clazz.setMaxConcurrentSessions(30);
         classRepository.save(clazz);
 
-        ClassMemberEntity inst = new ClassMemberEntity(clazz, instructorId, ClassRole.INSTRUCTOR, "gv@hust.edu.vn", "Giảng viên", null);
+        ClassMemberEntity inst = new ClassMemberEntity(clazz, instructorId, ClassRole.INSTRUCTOR, null, "Giảng viên", "gv@hust.edu.vn");
         classMemberRepository.save(inst);
 
-        ClassMemberEntity stu = new ClassMemberEntity(clazz, studentId, ClassRole.STUDENT, "sv1@hust.edu.vn", "Sinh viên 1", "20220001");
+        ClassMemberEntity stu = new ClassMemberEntity(clazz, studentId, ClassRole.STUDENT, "20220001", "Sinh viên 1", "sv1@hust.edu.vn");
         classMemberRepository.save(stu);
 
         LabSummary summary = new LabSummary();
