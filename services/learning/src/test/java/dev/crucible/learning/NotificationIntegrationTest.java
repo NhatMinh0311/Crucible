@@ -56,7 +56,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "crucible.assignments.auto-submit-interval=1h",
         "crucible.notifications.email-send-interval=1h",
         "crucible.notifications.deadline-reminder-interval=1h",
-        "crucible.notifications.max-email-retries=3"
+        "crucible.notifications.max-email-retries=3",
+        "crucible.exams.lifecycle-interval=1h",
+        "crucible.exams.auto-submit-interval=1h"
 })
 @Import(TestcontainersConfiguration.class)
 class NotificationIntegrationTest {

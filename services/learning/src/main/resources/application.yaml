@@ -67,6 +67,10 @@ crucible:
     peak-window-hours: ${ASSIGNMENT_PEAK_WINDOW_HOURS:3}
     peak-student-ratio: ${ASSIGNMENT_PEAK_STUDENT_RATIO:0.5}
     auto-submit-interval: ${ASSIGNMENT_AUTO_SUBMIT_INTERVAL:1m}
+  exams:
+    lifecycle-interval: ${EXAM_LIFECYCLE_INTERVAL:15s}
+    auto-submit-interval: ${EXAM_AUTO_SUBMIT_INTERVAL:15s}
+    waiting-room-check-lab-id: ${WAITING_ROOM_CHECK_LAB_ID:}
   notifications:
     mail-from: ${MAIL_FROM:noreply@crucible.local}
     email-send-interval: ${EMAIL_OUTBOX_SEND_INTERVAL:5s}

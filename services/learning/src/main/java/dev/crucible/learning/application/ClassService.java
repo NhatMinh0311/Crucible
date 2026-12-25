@@ -13,6 +13,7 @@ import dev.crucible.learning.infrastructure.runtime.generated.model.PutQuotaAcco
 import dev.crucible.learning.infrastructure.runtime.generated.model.QuotaAccount;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,13 +46,23 @@ public class ClassService {
     private final ClassRepository classRepository;
     private final ClassMemberRepository classMemberRepository;
     private final QuotaApi quotaApi;
+    private final ExamReservationSyncService examReservationSyncService;
 
     public ClassService(ClassRepository classRepository,
             ClassMemberRepository classMemberRepository,
             QuotaApi quotaApi) {
+        this(classRepository, classMemberRepository, quotaApi, null);
+    }
+
+    @Autowired
+    public ClassService(ClassRepository classRepository,
+            ClassMemberRepository classMemberRepository,
+            QuotaApi quotaApi,
+            ExamReservationSyncService examReservationSyncService) {
         this.classRepository = classRepository;
         this.classMemberRepository = classMemberRepository;
         this.quotaApi = quotaApi;
+        this.examReservationSyncService = examReservationSyncService;
     }
 
     @Transactional
@@ -313,7 +324,12 @@ public class ClassService {
             throw ProblemException.validationFailed("Không thể xóa giảng viên phụ trách chính của lớp");
         }
 
+        ClassRole removedRole = member.getRole();
         classMemberRepository.delete(member);
+        if (removedRole == ClassRole.STUDENT && examReservationSyncService != null) {
+            classMemberRepository.flush();
+            examReservationSyncService.syncClassActiveExamsQuietly(classId);
+        }
     }
 
     private ClassMemberEntity requireInstructorPermission(UUID classId, UUID requestingUserId, boolean isAdmin) {

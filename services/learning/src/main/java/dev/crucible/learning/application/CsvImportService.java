@@ -11,6 +11,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.commons.io.input.BOMInputStream;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,11 +32,20 @@ public class CsvImportService {
 
     private final ClassRepository classRepository;
     private final ClassMemberRepository classMemberRepository;
+    private final ExamReservationSyncService examReservationSyncService;
 
     public CsvImportService(ClassRepository classRepository,
                             ClassMemberRepository classMemberRepository) {
+        this(classRepository, classMemberRepository, null);
+    }
+
+    @Autowired
+    public CsvImportService(ClassRepository classRepository,
+                            ClassMemberRepository classMemberRepository,
+                            ExamReservationSyncService examReservationSyncService) {
         this.classRepository = classRepository;
         this.classMemberRepository = classMemberRepository;
+        this.examReservationSyncService = examReservationSyncService;
     }
 
     @Transactional(readOnly = true)
@@ -256,6 +266,10 @@ public class CsvImportService {
         }
 
         classMemberRepository.saveAll(toSave);
+        if (createdCount > 0 && examReservationSyncService != null) {
+            classMemberRepository.flush();
+            examReservationSyncService.syncClassActiveExamsQuietly(classId);
+        }
         return new CsvImportCommitResponse(toSave.size())
                 .createdCount(createdCount)
                 .updatedCount(updatedCount);

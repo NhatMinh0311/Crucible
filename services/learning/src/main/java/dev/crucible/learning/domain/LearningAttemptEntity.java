@@ -108,6 +108,10 @@ public class LearningAttemptEntity {
     @Column(name = "idempotency_key")
     private UUID idempotencyKey;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "variant_values", nullable = false, columnDefinition = "jsonb")
+    private Map<String, String> variantValues = new LinkedHashMap<>();
+
     public LearningAttemptEntity() {
     }
 
@@ -373,5 +377,13 @@ public class LearningAttemptEntity {
 
     public void setIdempotencyKey(UUID idempotencyKey) {
         this.idempotencyKey = idempotencyKey;
+    }
+
+    public Map<String, String> getVariantValues() {
+        return variantValues;
+    }
+
+    public void setVariantValues(Map<String, String> variantValues) {
+        this.variantValues = variantValues != null ? new LinkedHashMap<>(variantValues) : new LinkedHashMap<>();
     }
 }

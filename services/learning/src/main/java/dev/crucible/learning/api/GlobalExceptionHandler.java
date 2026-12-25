@@ -33,7 +33,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ProblemException.class)
     public ResponseEntity<Object> handleProblem(ProblemException ex, WebRequest request) {
-        return buildProblemResponse(ex.getStatus(), ex.getCode(), ex.getDetail(), resolveTraceId(request));
+        return buildProblemResponse(
+                ex.getStatus(), ex.getCode(), ex.getDetail(), resolveTraceId(request), ex.getExtensions()
+        );
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -119,6 +121,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     private ResponseEntity<Object> buildProblemResponse(HttpStatus status, String code, String detail, String traceId) {
+        return buildProblemResponse(status, code, detail, traceId, Map.of());
+    }
+
+    private ResponseEntity<Object> buildProblemResponse(HttpStatus status,
+                                                        String code,
+                                                        String detail,
+                                                        String traceId,
+                                                        Map<String, Object> extensions) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", "about:blank");
         body.put("title", status.getReasonPhrase());
@@ -126,6 +136,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         body.put("code", code);
         body.put("detail", detail);
         body.put("traceId", traceId);
+        if (extensions != null && !extensions.isEmpty()) {
+            extensions.forEach((k, v) -> {
+                if (v != null && !body.containsKey(k)) {
+                    body.put(k, v);
+                }
+            });
+        }
         return ResponseEntity.status(status)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE)
                 .body(body);
