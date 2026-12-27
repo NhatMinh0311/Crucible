@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.6.0
+  version: 0.7.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -915,6 +915,77 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
 
+  /v1/exams/{examId}/monitor:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [exams]
+      operationId: getExamMonitor
+      summary: Bảng giám sát kỳ thi thời gian thực (L07, AC-L2.6, AC-L2.10, BR-M3.14, BR-M3.15, SCR-27)
+      description: Chỉ giảng viên phụ trách, trợ giảng của lớp hoặc `ADMIN`. Người ngoài lớp nhận 404, sinh viên nhận 403.
+      responses:
+        '200':
+          description: Dữ liệu giám sát kỳ thi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamMonitorResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/participants/{userId}/view-ticket:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [exams]
+      operationId: createExamParticipantViewTicket
+      summary: Lấy vé xem trực tiếp terminal chỉ đọc của thí sinh từ M1 (L07, AC-L2.5, BR-M3.11, SCR-28)
+      description: Chỉ giảng viên phụ trách, trợ giảng của lớp hoặc `ADMIN`.
+      responses:
+        '201':
+          description: Vé xem terminal chỉ đọc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamViewTicketResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/attempts/{attemptId}/recording:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    get:
+      tags: [exams]
+      operationId: getAttemptRecording
+      summary: Lấy đường dẫn tải bản ghi phiên (asciicast) từ M1 theo quy tắc phân quyền (L08, AC-L2.5, AC-L2.9, BR-M3.11, SCR-28)
+      description: >-
+        Giảng viên, trợ giảng của lớp hoặc `ADMIN` xem được mọi bản ghi của lớp. Sinh viên chỉ xem được bản ghi của chính
+        mình và với kỳ thi chỉ sau khi kỳ thi chuyển sang trạng thái `PUBLISHED` (trước đó trả 403). Người ngoài lớp nhận 404.
+      responses:
+        '200':
+          description: Đường dẫn có chữ ký tải bản ghi asciicast
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttemptRecordingResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
   /v1/settings:
     get:
       tags: [settings]
@@ -1053,6 +1124,20 @@ components:
         format: uuid
     AssignmentId:
       name: assignmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AttemptId:
+      name: attemptId
       in: path
       required: true
       schema:
@@ -2260,6 +2345,201 @@ components:
         decidedAt:
           type: string
           format: date-time
+
+    ExamMonitorSummary:
+      type: object
+      required:
+        - totalStudents
+        - notStartedCount
+        - activeCount
+        - lostCount
+        - submittedCount
+        - gradedCount
+        - cpuAlertCount
+        - pendingExtraTimeProposals
+      properties:
+        totalStudents:
+          type: integer
+        notStartedCount:
+          type: integer
+        activeCount:
+          type: integer
+        lostCount:
+          type: integer
+        submittedCount:
+          type: integer
+        gradedCount:
+          type: integer
+        cpuAlertCount:
+          type: integer
+        pendingExtraTimeProposals:
+          type: integer
+
+    ExamMonitorParticipant:
+      type: object
+      required:
+        - memberId
+        - fullName
+        - email
+        - state
+        - stepsPassed
+        - stepsTotal
+        - autoCompensatedSeconds
+        - extraTimeMinutes
+        - recordingAvailable
+        - cheatingSignalCount
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentIdNumber:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        attemptId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [NOT_STARTED, ACTIVE, LOST, SUBMITTED, GRADED]
+        stepsPassed:
+          type: integer
+        stepsTotal:
+          type: integer
+        rawScore:
+          type: number
+        maxScore:
+          type: number
+        finalScore:
+          type: number
+        startedAt:
+          type: string
+          format: date-time
+        lastStepCheckedAt:
+          type: string
+          format: date-time
+        submittedAt:
+          type: string
+          format: date-time
+        effectiveDeadline:
+          type: string
+          format: date-time
+        autoCompensatedSeconds:
+          type: integer
+        extraTimeMinutes:
+          type: integer
+        cpuAlertAt:
+          type: string
+          format: date-time
+        cpuRatio:
+          type: number
+        recordingAvailable:
+          type: boolean
+        cheatingSignalCount:
+          type: integer
+
+    ExamMonitorResponse:
+      type: object
+      required:
+        - examId
+        - classId
+        - title
+        - status
+        - startTime
+        - endTime
+        - entryDeadline
+        - feedbackMode
+        - autoCompensationMaxMinutes
+        - extraTimeMaxMinutes
+        - canManageExtraTime
+        - summary
+        - participants
+        - pendingTimeAdjustments
+      properties:
+        examId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        status:
+          type: string
+          enum: [SCHEDULED, WAITING_ROOM, IN_PROGRESS, ENDED, PUBLISHED, CANCELLED]
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        entryDeadline:
+          type: string
+          format: date-time
+        feedbackMode:
+          type: string
+          enum: [FULL, RECORDED_ONLY, DISABLED]
+        autoCompensationMaxMinutes:
+          type: integer
+        extraTimeMaxMinutes:
+          type: integer
+        canManageExtraTime:
+          type: boolean
+        summary:
+          $ref: '#/components/schemas/ExamMonitorSummary'
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExamMonitorParticipant'
+        pendingTimeAdjustments:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExamTimeAdjustmentItem'
+
+    ExamViewTicketResponse:
+      type: object
+      required: [ticket, wsUrl, expiresAt, sessionId, attemptId]
+      properties:
+        ticket:
+          type: string
+        wsUrl:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        sessionId:
+          type: string
+          format: uuid
+        attemptId:
+          type: string
+          format: uuid
+
+    AttemptRecordingResponse:
+      type: object
+      required: [url, expiresAt, durationSeconds, sessionId, attemptId]
+      properties:
+        url:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+        durationSeconds:
+          type: integer
+        sessionId:
+          type: string
+          format: uuid
+        attemptId:
+          type: string
+          format: uuid
 
     SettingListResponse:
       type: object

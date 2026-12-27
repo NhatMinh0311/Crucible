@@ -1,5 +1,6 @@
 package dev.crucible.learning.api;
 
+import dev.crucible.learning.application.ExamMonitoringService;
 import dev.crucible.learning.application.ExamParticipationService;
 import dev.crucible.learning.application.ExamReservationSyncService;
 import dev.crucible.learning.application.ExamSchedulingService;
@@ -11,6 +12,8 @@ import dev.crucible.learning.infrastructure.content.generated.model.LabSummary;
 import dev.crucible.learning.infrastructure.persistence.*;
 import dev.crucible.learning.infrastructure.runtime.generated.CapacityApi;
 import dev.crucible.learning.infrastructure.runtime.generated.ReservationsApi;
+import dev.crucible.learning.infrastructure.runtime.generated.SessionsApi;
+import dev.crucible.learning.infrastructure.runtime.generated.TerminalApi;
 import dev.crucible.learning.infrastructure.runtime.generated.model.FindCapacityWindows200Response;
 import dev.crucible.learning.infrastructure.runtime.generated.model.FindCapacityWindows200ResponseWindowsInner;
 import dev.crucible.learning.infrastructure.security.UserContext;
@@ -71,6 +74,10 @@ class ExamControllerTest {
     @Mock
     private AttemptsApi attemptsApi;
     @Mock
+    private TerminalApi terminalApi;
+    @Mock
+    private SessionsApi sessionsApi;
+    @Mock
     private NotificationService notificationService;
     @Mock
     private OutboxPublisher outboxPublisher;
@@ -95,7 +102,11 @@ class ExamControllerTest {
                 classRepository, classMemberRepository, examRepository, learningAttemptRepository,
                 examTimeAdjustmentRepository, attemptsApi, notificationService, UUID.randomUUID().toString()
         );
-        ExamController controller = new ExamController(schedulingService, participationService, userContext);
+        ExamMonitoringService monitoringService = new ExamMonitoringService(
+                examRepository, classMemberRepository, learningAttemptRepository,
+                examTimeAdjustmentRepository, terminalApi, sessionsApi
+        );
+        ExamController controller = new ExamController(schedulingService, participationService, monitoringService, userContext);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
