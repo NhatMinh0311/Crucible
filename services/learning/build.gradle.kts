@@ -9,6 +9,9 @@ plugins {
 group = "dev.crucible"
 version = "0.1.0-SNAPSHOT"
 
+// Vá lỗ hổng CRITICAL CVE-2026-118028 trong tomcat-embed-core 11.0.27 đi kèm Spring Boot 4.1.3.
+extra["tomcat.version"] = "11.0.29"
+
 java {
     toolchain {
         // Mặc định Java 25 (LTS); -PjavaVersion=21 cho máy chưa có JDK 25.

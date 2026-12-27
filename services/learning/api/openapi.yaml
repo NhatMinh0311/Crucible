@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -24,6 +24,8 @@ tags:
     description: Thông báo trong ứng dụng và trạng thái đã đọc (SCR-02, L15)
   - name: exams
     description: Kỳ thi đồng loạt, đặt trước tài nguyên, phòng chờ, vào thi, nộp bài, bù giờ và cộng giờ (L04–L06, L16)
+  - name: settings
+    description: Quản trị tham số hệ thống của module M3 (P04, AC-P1.1–AC-P1.4, BR-M3.23, SCR-42)
 
 paths:
   /v1/classes:
@@ -913,6 +915,99 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
 
+  /v1/settings:
+    get:
+      tags: [settings]
+      operationId: listSettings
+      summary: Danh sách tham số hệ thống của module M3
+      description: Chỉ vai trò `ADMIN`. Quy ước chung về tham số hệ thống tại CR-DOC-03 mục 3.6 (BR-M3.23).
+      responses:
+        '200':
+          description: Danh sách 5 tham số hệ thống của M3
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingListResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /v1/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/SettingKeyPath'
+    put:
+      tags: [settings]
+      operationId: updateSetting
+      summary: Cập nhật giá trị tham số hệ thống của M3
+      description: >-
+        Chỉ vai trò `ADMIN`. Giá trị ngoài khoảng [`minimum`, `maximum`] hoặc không phải số nguyên với tham số khác
+        `RATIO` bị từ chối với 422 `SETTING_OUT_OF_RANGE`; khóa không thuộc M3 trả 404; giá trị không đổi không ghi lịch
+        sử (CR-DOC-03 mục 3.6, BR-M3.23).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingUpdate'
+      responses:
+        '200':
+          description: Tham số sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Setting'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /v1/settings/{key}/history:
+    parameters:
+      - $ref: '#/components/parameters/SettingKeyPath'
+    get:
+      tags: [settings]
+      operationId: listSettingChanges
+      summary: Lịch sử thay đổi của một tham số hệ thống M3
+      description: Chỉ vai trò `ADMIN`. Mới nhất trước (CR-DOC-03 mục 3.6, AC-P1.3).
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Danh sách lịch sử thay đổi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingChangeListResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
 components:
   securitySchemes:
     oidc:
@@ -927,6 +1022,13 @@ components:
       schema:
         type: string
         format: uuid
+    SettingKeyPath:
+      name: key
+      in: path
+      required: true
+      description: Khóa tham số hệ thống của module M3
+      schema:
+        type: string
     MemberId:
       name: memberId
       in: path
@@ -2158,6 +2260,89 @@ components:
         decidedAt:
           type: string
           format: date-time
+
+    SettingListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Setting'
+
+    Setting:
+      type: object
+      required: [key, value, defaultValue, minimum, maximum, unit, description]
+      properties:
+        key:
+          type: string
+          enum:
+            - exam.maxDurationMinutes
+            - exam.autoCompensationMaxMinutes
+            - exam.extraTimeMaxMinutes
+            - exam.waitingRoomMinutes
+            - regrade.defaultWindowDays
+        value:
+          type: number
+        defaultValue:
+          type: number
+        minimum:
+          type: number
+        maximum:
+          type: number
+        unit:
+          type: string
+          enum: [MINUTES, DAYS, RATIO, COUNT, SLOT_HOURS]
+        description:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+          description: Lần sửa gần nhất; không có khi tham số chưa từng được sửa.
+        updatedBy:
+          type: string
+          format: uuid
+          description: Người sửa gần nhất; không có khi tham số chưa từng được sửa.
+
+    SettingUpdate:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          type: number
+
+    SettingChangeListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingChange'
+
+    SettingChange:
+      type: object
+      required: [key, oldValue, newValue, changedAt, changedBy]
+      properties:
+        key:
+          type: string
+          enum:
+            - exam.maxDurationMinutes
+            - exam.autoCompensationMaxMinutes
+            - exam.extraTimeMaxMinutes
+            - exam.waitingRoomMinutes
+            - regrade.defaultWindowDays
+        oldValue:
+          type: number
+        newValue:
+          type: number
+        changedAt:
+          type: string
+          format: date-time
+        changedBy:
+          type: string
+          format: uuid
 
     Problem:
       type: object
