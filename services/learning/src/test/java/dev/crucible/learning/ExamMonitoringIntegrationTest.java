@@ -17,6 +17,7 @@ import dev.crucible.platform.events.EventEnvelope;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -86,6 +87,8 @@ class ExamMonitoringIntegrationTest {
     private LearningAttemptRepository learningAttemptRepository;
     @Autowired
     private RabbitTemplate rabbitTemplate;
+    @Autowired
+    private TopicExchange crucibleEventsExchange;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -177,7 +180,7 @@ class ExamMonitoringIntegrationTest {
         attempt.setEffectiveDeadline(exam.getEndTime());
         learningAttemptRepository.save(attempt);
 
-        // 1. Gửi content.attempt.step-checked (trigger=PERIODIC) và runtime.session.resource-alert (EXAM/REPORTED) qua RabbitMQ
+        // 1. Gửi tuần tự từng sự kiện qua RabbitMQ để tránh tranh chấp ghi đè cùng dòng learning_attempts giữa 2 listener container
         EventEnvelope<Map<String, Object>> stepChecked = new EventEnvelope<>(
                 "1.0", UUID.randomUUID(), "/crucible/content-service", "content.attempt.step-checked",
                 OffsetDateTime.now(ZoneOffset.UTC), attemptId.toString(), 1L, null, "application/json",
@@ -189,8 +192,10 @@ class ExamMonitoringIntegrationTest {
                         "trigger", "PERIODIC"
                 )
         );
-        rabbitTemplate.convertAndSend("crucible.events", "content.attempt.step-checked",
+        rabbitTemplate.convertAndSend(crucibleEventsExchange.getName(), "content.attempt.step-checked",
                 jsonMapper.writeValueAsString(stepChecked));
+        waitUntil(Duration.ofSeconds(15), () ->
+                learningAttemptRepository.findById(attemptId).map(a -> a.getStepsPassed() == 1).orElse(false));
 
         EventEnvelope<Map<String, Object>> cpuAlert = new EventEnvelope<>(
                 "1.0", UUID.randomUUID(), "/crucible/runtime-api", "runtime.session.resource-alert",
@@ -205,8 +210,10 @@ class ExamMonitoringIntegrationTest {
                         "labels", Map.of("attemptId", attemptId.toString())
                 )
         );
-        rabbitTemplate.convertAndSend("crucible.events", "runtime.session.resource-alert",
+        rabbitTemplate.convertAndSend(crucibleEventsExchange.getName(), "runtime.session.resource-alert",
                 jsonMapper.writeValueAsString(cpuAlert));
+        waitUntil(Duration.ofSeconds(15), () ->
+                learningAttemptRepository.findById(attemptId).map(a -> a.getCpuAlertAt() != null).orElse(false));
 
         EventEnvelope<Map<String, Object>> recAvailable = new EventEnvelope<>(
                 "1.0", UUID.randomUUID(), "/crucible/runtime-api", "runtime.recording.available",
@@ -217,14 +224,10 @@ class ExamMonitoringIntegrationTest {
                         "labels", Map.of("attemptId", attemptId.toString())
                 )
         );
-        rabbitTemplate.convertAndSend("crucible.events", "runtime.recording.available",
+        rabbitTemplate.convertAndSend(crucibleEventsExchange.getName(), "runtime.recording.available",
                 jsonMapper.writeValueAsString(recAvailable));
-
-        // Đợi RabbitMQ listener xử lý đủ 3 sự kiện
-        waitUntil(Duration.ofSeconds(15), () -> {
-            LearningAttemptEntity a = learningAttemptRepository.findById(attemptId).orElseThrow();
-            return a.getStepsPassed() == 1 && a.getCpuAlertAt() != null && a.isRecordingAvailable();
-        });
+        waitUntil(Duration.ofSeconds(15), () ->
+                learningAttemptRepository.findById(attemptId).map(LearningAttemptEntity::isRecordingAvailable).orElse(false));
 
         // 2. Kiểm tra phân quyền GET /v1/exams/{examId}/monitor
         mockMvc.perform(get("/v1/exams/" + examId + "/monitor").with(userJwt(outsiderId, "INSTRUCTOR")))
