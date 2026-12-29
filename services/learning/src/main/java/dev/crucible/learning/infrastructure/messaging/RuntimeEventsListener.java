@@ -43,7 +43,9 @@ public class RuntimeEventsListener {
     Declarables learningRuntimeEventBindings(Queue learningRuntimeEventsQueue, TopicExchange crucibleEventsExchange) {
         return new Declarables(
                 BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.lost"),
-                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.terminated")
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.terminated"),
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.resource-alert"),
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.recording.available")
         );
     }
 

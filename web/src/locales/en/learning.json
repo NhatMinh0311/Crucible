@@ -383,6 +383,58 @@
       "description": "No communication allowed; all terminal activity is recorded.",
       "reason": "Student experienced local network disruption confirmed by proctor",
       "labUuid": "00000000-0000-0000-0000-000000000000"
+    },
+    "openMonitor": "Monitor exam",
+    "monitor": {
+      "screenCode": "SCR-27",
+      "title": "Exam monitoring",
+      "refresh": "Refresh",
+      "autoRefreshHint": "Auto-refreshes every 10 seconds",
+      "summaryTotal": "Total students",
+      "summaryActive": "Active",
+      "summaryLost": "Lost session",
+      "summarySubmitted": "Submitted / graded",
+      "summaryCpuAlerts": "CPU alerts",
+      "summaryPendingProposals": "Pending extra-time",
+      "pendingBarTitle": "Pending extra-time proposals from TAs ({{count}})",
+      "colStudentId": "Student ID",
+      "colName": "Full name",
+      "colState": "State",
+      "colProgress": "Background grading",
+      "colTime": "Comp / Extra time",
+      "colAlerts": "Alerts",
+      "colActions": "Actions",
+      "stepsProgress": "{{passed}}/{{total}} steps",
+      "lastChecked": "Checked {{time}}",
+      "noCheckYet": "No check yet",
+      "autoCompLabel": "Auto: {{sec}}s",
+      "extraTimeLabel": "Extra: +{{min}}m",
+      "cpuAlertBadge": "High CPU ({{pct}}%)",
+      "viewLive": "Live view",
+      "viewRecording": "Replay",
+      "emptyParticipants": "No students enrolled in this class yet.",
+      "participantState": {
+        "NOT_STARTED": "Not started",
+        "ACTIVE": "Active",
+        "LOST": "Lost session",
+        "SUBMITTED": "Submitted",
+        "GRADED": "Graded"
+      }
+    },
+    "viewer": {
+      "screenCode": "SCR-28",
+      "liveTitle": "Live terminal view (Read-only)",
+      "recordingTitle": "Session recording playback",
+      "studentLabel": "Student: {{name}}",
+      "readOnlyBanner": "Read-only mode — keyboard input is disabled; this view access is audit-logged.",
+      "connecting": "Connecting to read-only terminal stream...",
+      "connected": "Live stream connected",
+      "disconnected": "Live terminal stream closed.",
+      "loadingRecording": "Fetching signed recording link...",
+      "recordingNotAvailable": "Session recording is not available yet, has no terminal output, or has expired.",
+      "durationLabel": "Recording duration: {{seconds}}s",
+      "retry": "Retry",
+      "close": "Close"
     }
   }
 }

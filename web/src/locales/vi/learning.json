@@ -383,6 +383,58 @@
       "description": "Không trao đổi trong phòng thi; mọi thao tác terminal được ghi lại.",
       "reason": "Thí sinh gặp sự cố mạng cục bộ được giám thị xác nhận",
       "labUuid": "00000000-0000-0000-0000-000000000000"
+    },
+    "openMonitor": "Giám sát kỳ thi",
+    "monitor": {
+      "screenCode": "SCR-27",
+      "title": "Giám sát kỳ thi",
+      "refresh": "Làm mới",
+      "autoRefreshHint": "Tự động cập nhật mỗi 10 giây",
+      "summaryTotal": "Tổng thí sinh",
+      "summaryActive": "Đang làm bài",
+      "summaryLost": "Mất kết nối",
+      "summarySubmitted": "Đã nộp / chấm",
+      "summaryCpuAlerts": "Cảnh báo CPU",
+      "summaryPendingProposals": "Đề xuất cộng giờ",
+      "pendingBarTitle": "Đề xuất cộng giờ từ trợ giảng đang chờ duyệt ({{count}})",
+      "colStudentId": "MSSV",
+      "colName": "Họ tên",
+      "colState": "Trạng thái",
+      "colProgress": "Tiến độ chấm ngầm",
+      "colTime": "Bù / Cộng giờ",
+      "colAlerts": "Cảnh báo",
+      "colActions": "Thao tác",
+      "stepsProgress": "{{passed}}/{{total}} bước",
+      "lastChecked": "Chấm lúc {{time}}",
+      "noCheckYet": "Chưa có lần chấm",
+      "autoCompLabel": "Bù: {{sec}}s",
+      "extraTimeLabel": "Cộng: +{{min}}p",
+      "cpuAlertBadge": "CPU cao ({{pct}}%)",
+      "viewLive": "Xem trực tiếp",
+      "viewRecording": "Xem bản ghi",
+      "emptyParticipants": "Lớp chưa có sinh viên nào.",
+      "participantState": {
+        "NOT_STARTED": "Chưa vào thi",
+        "ACTIVE": "Đang làm bài",
+        "LOST": "Mất phiên (LOST)",
+        "SUBMITTED": "Đã nộp",
+        "GRADED": "Đã chấm"
+      }
+    },
+    "viewer": {
+      "screenCode": "SCR-28",
+      "liveTitle": "Xem trực tiếp terminal (Chỉ đọc)",
+      "recordingTitle": "Phát lại bản ghi phiên thi",
+      "studentLabel": "Thí sinh: {{name}}",
+      "readOnlyBanner": "Chế độ chỉ đọc — mọi thao tác nhập phím đều bị tắt; lượt xem được ghi nhật ký truy cập.",
+      "connecting": "Đang kết nối luồng terminal chỉ đọc...",
+      "connected": "Đã kết nối trực tiếp",
+      "disconnected": "Kết nối trực tiếp đã đóng.",
+      "loadingRecording": "Đang tải đường dẫn bản ghi...",
+      "recordingNotAvailable": "Bản ghi phiên chưa sẵn sàng, không có đầu ra terminal hoặc đã quá hạn lưu giữ.",
+      "durationLabel": "Thời lượng bản ghi: {{seconds}} giây",
+      "retry": "Thử lại",
+      "close": "Đóng"
     }
   }
 }

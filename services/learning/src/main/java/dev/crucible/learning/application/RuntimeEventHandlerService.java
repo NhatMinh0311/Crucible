@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -55,6 +57,8 @@ public class RuntimeEventHandlerService {
         return switch (event.type()) {
             case "runtime.session.lost" -> handleSessionLost(data, fallbackTime);
             case "runtime.session.terminated" -> handleSessionTerminated(data);
+            case "runtime.session.resource-alert" -> handleResourceAlert(data, fallbackTime);
+            case "runtime.recording.available" -> handleRecordingAvailable(data);
             default -> false;
         };
     }
@@ -110,6 +114,69 @@ public class RuntimeEventHandlerService {
             return true;
         }
         return false;
+    }
+
+    /**
+     * BR-M3.15, AC-L2.10: Khi nhận {@code runtime.session.resource-alert} với {@code priority = EXAM}
+     * và {@code action = REPORTED}, cập nhật {@code cpu_alert_at} và {@code cpu_ratio} trên {@code learning_attempts}
+     * để hiển thị cảnh báo trên SCR-27; không tạo tín hiệu gian lận và không ảnh hưởng điểm.
+     */
+    private boolean handleResourceAlert(Map<String, Object> data, Instant fallbackTime) {
+        String priority = data.get("priority") instanceof String s ? s.trim() : "";
+        String action = data.get("action") instanceof String s ? s.trim() : "";
+        if (!"EXAM".equals(priority) || !"REPORTED".equals(action)) {
+            return false;
+        }
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        if (attempt.getContextType() != AttemptContextType.EXAM) {
+            return false;
+        }
+        Instant detectedAt = parseInstant(data.get("detectedAt"), fallbackTime);
+        BigDecimal cpuRatio = toBigDecimal(data.get("cpuRatio"));
+        attempt.setCpuAlertAt(detectedAt);
+        if (cpuRatio != null) {
+            attempt.setCpuRatio(cpuRatio.setScale(4, RoundingMode.HALF_UP));
+        }
+        learningAttemptRepository.save(attempt);
+        log.info("Recorded CPU resource alert for exam attempt={} cpuRatio={}", attempt.getAttemptId(), attempt.getCpuRatio());
+        return true;
+    }
+
+    /**
+     * L08: Đánh dấu bản ghi asciicast đã sẵn sàng sau khi phiên kết thúc ({@code runtime.recording.available}).
+     */
+    private boolean handleRecordingAvailable(Map<String, Object> data) {
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        LearningAttemptEntity attempt = attemptOpt.get();
+        attempt.setRecordingAvailable(true);
+        learningAttemptRepository.save(attempt);
+        return true;
+    }
+
+    private static BigDecimal toBigDecimal(Object val) {
+        if (val instanceof BigDecimal bd) return bd;
+        if (val instanceof Number n) {
+            try {
+                return new BigDecimal(n.toString());
+            } catch (NumberFormatException ignored) {
+                return BigDecimal.valueOf(n.doubleValue());
+            }
+        }
+        if (val instanceof String s && !s.isBlank()) {
+            try {
+                return new BigDecimal(s.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private Optional<LearningAttemptEntity> findAttempt(Map<String, Object> data) {

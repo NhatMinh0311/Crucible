@@ -8,6 +8,7 @@ import {
   Clock,
   Edit3,
   ExternalLink,
+  Monitor,
   Plus,
   RefreshCw,
   Trash2,
@@ -371,6 +372,16 @@ export function ExamsTab({ classId, myRole, isAdmin, members }: Props) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {isStaff && exam.status !== 'CANCELLED' && (
+                    <Link
+                      to={`/exams/${exam.id}/monitor`}
+                      className="inline-flex items-center gap-1.5 border border-rule px-3 py-1.5 font-mono text-xs font-semibold hover:bg-muted"
+                    >
+                      <Monitor className="size-3.5" />
+                      {t('learning:exams.openMonitor')}
+                    </Link>
+                  )}
+
                   {exam.status !== 'CANCELLED' && (
                     <Link
                       to={`/exams/${exam.id}/lobby`}

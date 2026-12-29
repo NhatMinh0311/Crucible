@@ -2,6 +2,7 @@ package dev.crucible.learning.api;
 
 import dev.crucible.learning.api.generated.ExamsApi;
 import dev.crucible.learning.api.generated.model.*;
+import dev.crucible.learning.application.ExamMonitoringService;
 import dev.crucible.learning.application.ExamParticipationService;
 import dev.crucible.learning.application.ExamSchedulingService;
 import dev.crucible.learning.infrastructure.security.UserContext;
@@ -21,13 +22,16 @@ public class ExamController implements ExamsApi {
 
     private final ExamSchedulingService schedulingService;
     private final ExamParticipationService participationService;
+    private final ExamMonitoringService monitoringService;
     private final UserContext userContext;
 
     public ExamController(ExamSchedulingService schedulingService,
                           ExamParticipationService participationService,
+                          ExamMonitoringService monitoringService,
                           UserContext userContext) {
         this.schedulingService = schedulingService;
         this.participationService = participationService;
+        this.monitoringService = monitoringService;
         this.userContext = userContext;
     }
 
@@ -124,5 +128,27 @@ public class ExamController implements ExamsApi {
         return ResponseEntity.ok(participationService.decideExamTimeAdjustment(
                 adjustmentId, decideExamTimeAdjustmentRequest, userId, isAdmin
         ));
+    }
+
+    @Override
+    public ResponseEntity<ExamMonitorResponse> getExamMonitor(UUID examId) {
+        UUID userId = userContext.requireUserId();
+        boolean isAdmin = userContext.hasRole("ADMIN");
+        return ResponseEntity.ok(monitoringService.getExamMonitor(examId, userId, isAdmin));
+    }
+
+    @Override
+    public ResponseEntity<ExamViewTicketResponse> createExamParticipantViewTicket(UUID examId, UUID userId) {
+        UUID viewerId = userContext.requireUserId();
+        boolean isAdmin = userContext.hasRole("ADMIN");
+        ExamViewTicketResponse resp = monitoringService.createViewTicket(examId, userId, viewerId, isAdmin);
+        return ResponseEntity.status(HttpStatus.CREATED).body(resp);
+    }
+
+    @Override
+    public ResponseEntity<AttemptRecordingResponse> getAttemptRecording(UUID attemptId) {
+        UUID userId = userContext.requireUserId();
+        boolean isAdmin = userContext.hasRole("ADMIN");
+        return ResponseEntity.ok(monitoringService.getAttemptRecording(attemptId, userId, isAdmin));
     }
 }

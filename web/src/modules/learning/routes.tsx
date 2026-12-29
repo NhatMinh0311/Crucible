@@ -7,6 +7,7 @@ import { ClassListPage } from './pages/ClassListPage'
 import { ClassDetailPage } from './pages/ClassDetailPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { ExamLobbyPage } from './pages/ExamLobbyPage'
+import { ExamMonitorPage } from './pages/ExamMonitorPage'
 
 export const learningNav: NavItem[] = [{ to: '/classes', labelKey: 'learning:nav.classes', icon: GraduationCap, roles: ['STUDENT', 'INSTRUCTOR'] }]
 
@@ -15,4 +16,5 @@ export const learningRoutes: RouteObject[] = [
   { path: 'classes', handle: { roles: ['STUDENT', 'INSTRUCTOR'] } satisfies RouteHandle, element: <ClassListPage /> },
   { path: 'classes/:classId', handle: { roles: ['STUDENT', 'INSTRUCTOR'] } satisfies RouteHandle, element: <ClassDetailPage /> },
   { path: 'exams/:examId/lobby', handle: { roles: ['STUDENT', 'INSTRUCTOR'] } satisfies RouteHandle, element: <ExamLobbyPage /> },
+  { path: 'exams/:examId/monitor', handle: { roles: ['STUDENT', 'INSTRUCTOR'] } satisfies RouteHandle, element: <ExamMonitorPage /> },
 ]

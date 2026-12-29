@@ -13,6 +13,11 @@ export type CreateExamTimeAdjustmentRequest = components['schemas']['CreateExamT
 export type DecideExamTimeAdjustmentRequest = components['schemas']['DecideExamTimeAdjustmentRequest']
 export type CapacityShortage = components['schemas']['CapacityShortage']
 export type CapacityWindowSuggestion = components['schemas']['CapacityWindowSuggestion']
+export type ExamMonitorResponse = components['schemas']['ExamMonitorResponse']
+export type ExamMonitorSummary = components['schemas']['ExamMonitorSummary']
+export type ExamMonitorParticipant = components['schemas']['ExamMonitorParticipant']
+export type ExamViewTicketResponse = components['schemas']['ExamViewTicketResponse']
+export type AttemptRecordingResponse = components['schemas']['AttemptRecordingResponse']
 
 export interface ExamProblemWithCapacity {
   status?: number
@@ -123,6 +128,33 @@ export async function decideExamTimeAdjustment(
   const { data, error } = await learningApi.PATCH('/v1/exam-time-adjustments/{adjustmentId}', {
     params: { path: { adjustmentId } },
     body,
+  })
+  if (error || !data) throw error
+  return data
+}
+
+export async function fetchExamMonitor(examId: string): Promise<ExamMonitorResponse> {
+  const { data, error } = await learningApi.GET('/v1/exams/{examId}/monitor', {
+    params: { path: { examId } },
+  })
+  if (error || !data) throw error
+  return data
+}
+
+export async function createExamParticipantViewTicket(
+  examId: string,
+  userId: string,
+): Promise<ExamViewTicketResponse> {
+  const { data, error } = await learningApi.POST('/v1/exams/{examId}/participants/{userId}/view-ticket', {
+    params: { path: { examId, userId } },
+  })
+  if (error || !data) throw error
+  return data
+}
+
+export async function fetchAttemptRecording(attemptId: string): Promise<AttemptRecordingResponse> {
+  const { data, error } = await learningApi.GET('/v1/attempts/{attemptId}/recording', {
+    params: { path: { attemptId } },
   })
   if (error || !data) throw error
   return data
