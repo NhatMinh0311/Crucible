@@ -55,6 +55,7 @@
     "roadmap": "Learning path",
     "assignments": "Assignments",
     "exams": "Exams",
+    "gradebook": "Gradebook",
     "roadmapPlaceholder": "No labs have been configured in this class learning path yet.",
     "importCsv": "Import CSV",
     "addInstructor": "Add instructor / assistant",
@@ -435,6 +436,74 @@
       "durationLabel": "Recording duration: {{seconds}}s",
       "retry": "Retry",
       "close": "Close"
+    },
+    "openIntegrity": "Cheating signals",
+    "openResult": "Result & regrade"
+  },
+  "integrity": {
+    "screenCode": "SCR-29",
+    "title": "Cheating signals & Incident reports",
+    "signalsHeading": "Suspected signals ({{count}})",
+    "incidentsHeading": "Incident reports ({{count}})",
+    "noSignals": "No cheating signals detected yet.",
+    "noIncidents": "No incident reports recorded yet.",
+    "createReport": "Create report",
+    "proposeReport": "Propose report",
+    "decideReport": "Decide",
+    "conclusionLabel": "Conclusion",
+    "reasonLabel": "Reason (required)",
+    "reasonPlaceholder": "Document evidence, timestamps, and rationale...",
+    "previousScore": "Score before decision: {{score}}",
+    "signalType": {
+      "VARIANT_LEAK": "Variant value leak",
+      "COMMAND_SIMILARITY": "Command similarity",
+      "DUAL_IP": "Dual IP connection",
+      "LARGE_PASTE": "Large paste"
+    },
+    "incidentStatus": {
+      "PROPOSED": "TA proposed",
+      "DECIDED": "Decided"
+    },
+    "conclusion": {
+      "DISMISSED": "Dismissed (DISMISSED)",
+      "WARNED": "Warned (WARNED)",
+      "VOIDED": "Voided — 0 score (VOIDED)"
     }
+  },
+  "gradebook": {
+    "screenCode": "SCR-30",
+    "title": "Class gradebook & Regrade requests",
+    "exportCsv": "Export CSV",
+    "publishExam": "Publish grades",
+    "publishConfirm": "Publish grades for \"{{title}}\"? Students will be able to view scores, recordings, and submit regrade requests.",
+    "publishedSuccess": "Exam grades published and students notified.",
+    "emptyRows": "No students enrolled in this class yet.",
+    "regradesHeading": "Exam regrade requests",
+    "selectExamForRegrade": "Select exam to review regrades",
+    "noRegrades": "No regrade requests for this exam yet.",
+    "taCommentLabel": "TA comment",
+    "saveTaComment": "Save comment",
+    "approveRegrade": "Approve & adjust score",
+    "rejectRegrade": "Reject (keep score)",
+    "newScoreLabel": "New score",
+    "decisionReasonLabel": "Decision reason",
+    "regradeStatus": {
+      "PENDING": "Pending",
+      "TA_COMMENTED": "TA commented",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected"
+    }
+  },
+  "result": {
+    "screenCode": "SCR-14",
+    "title": "Exam result & Regrade",
+    "notPublished": "Exam grades are not published yet. Please check back after your instructor publishes them.",
+    "scoreLabel": "Final score: {{score}} / {{max}}",
+    "watchRecording": "Replay my exam recording",
+    "regradeHeading": "Regrade request",
+    "stepIdLabel": "Step ID (optional, leave blank for whole exam)",
+    "reasonLabel": "Regrade reason",
+    "submitRegrade": "Submit regrade request",
+    "regradeSubmitted": "Regrade request submitted."
   }
 }

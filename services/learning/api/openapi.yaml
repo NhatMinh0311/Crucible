@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crucible Learning API (M3)
-  version: 0.7.0
+  version: 0.8.0
   description: |
     API nội bộ của module M3 (lớp học, lộ trình, bài tập, kỳ thi và thông báo) phục vụ giao diện người dùng.
     Thiết kế chi tiết tại docs/modules/m3-learning.md; quy ước chung tại CR-DOC-03.
@@ -26,6 +26,10 @@ tags:
     description: Kỳ thi đồng loạt, đặt trước tài nguyên, phòng chờ, vào thi, nộp bài, bù giờ và cộng giờ (L04–L06, L16)
   - name: settings
     description: Quản trị tham số hệ thống của module M3 (P04, AC-P1.1–AC-P1.4, BR-M3.23, SCR-42)
+  - name: integrity
+    description: Công bố điểm kỳ thi, tín hiệu gian lận, biên bản xử lý vi phạm và phúc khảo (L09, L11, L13, L14, SCR-14, SCR-29, SCR-30)
+  - name: gradebook
+    description: Bảng điểm tổng hợp lớp và xuất CSV (L10, SCR-30)
 
 paths:
   /v1/classes:
@@ -986,6 +990,237 @@ paths:
         '404':
           $ref: '#/components/responses/Problem'
 
+  /v1/exams/{examId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [integrity]
+      operationId: publishExam
+      summary: Công bố điểm kỳ thi và mở cửa sổ phúc khảo (L14, BR-M3.11, SCR-30)
+      description: Chỉ giảng viên phụ trách của lớp hoặc `ADMIN`. Kỳ thi phải ở trạng thái `ENDED`.
+      responses:
+        '200':
+          description: Kỳ thi sau khi công bố điểm
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/cheating-signals:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [integrity]
+      operationId: getExamCheatingOverview
+      summary: Danh sách tín hiệu nghi vấn gian lận và biên bản xử lý của kỳ thi (L09, L13, SCR-29)
+      description: Chỉ giảng viên phụ trách, trợ giảng của lớp hoặc `ADMIN`.
+      responses:
+        '200':
+          description: Danh sách tín hiệu và biên bản
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExamCheatingOverviewResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/incident-reports:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [integrity]
+      operationId: createIncidentReport
+      summary: Trợ giảng đề xuất hoặc giảng viên phụ trách lập biên bản xử lý gian lận (BR-M3.20, AC-L3.2, AC-L3.4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIncidentReportRequest'
+      responses:
+        '201':
+          description: Biên bản vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReportItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/incident-reports/{reportId}:
+    parameters:
+      - $ref: '#/components/parameters/ReportId'
+    patch:
+      tags: [integrity]
+      operationId: decideIncidentReport
+      summary: Giảng viên phụ trách ra kết luận cuối cho đề xuất biên bản (BR-M3.20, AC-L3.2, AC-L3.4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideIncidentReportRequest'
+      responses:
+        '200':
+          description: Biên bản sau khi quyết định
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReportItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/exams/{examId}/regrade-requests:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [integrity]
+      operationId: listExamRegradeRequests
+      summary: Danh sách yêu cầu phúc khảo của kỳ thi (BR-M3.22, SCR-14, SCR-30)
+      responses:
+        '200':
+          description: Danh sách yêu cầu phúc khảo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RegradeRequestItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [integrity]
+      operationId: createRegradeRequest
+      summary: Sinh viên gửi yêu cầu phúc khảo trong thời hạn quy định (BR-M3.22, AC-L3.5, SCR-14)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegradeRequest'
+      responses:
+        '201':
+          description: Yêu cầu phúc khảo vừa tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegradeRequestItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/regrade-requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    patch:
+      tags: [integrity]
+      operationId: updateRegradeRequest
+      summary: Trợ giảng góp ý hoặc giảng viên phụ trách quyết định phúc khảo (BR-M3.21, BR-M3.22, AC-L3.3)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRegradeRequest'
+      responses:
+        '200':
+          description: Yêu cầu phúc khảo sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegradeRequestItem'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /v1/classes/{classId}/gradebook:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [gradebook]
+      operationId: getClassGradebook
+      summary: Bảng điểm tổng hợp bài tập và kỳ thi của lớp (L10, SCR-30)
+      description: Chỉ giảng viên phụ trách, trợ giảng của lớp hoặc `ADMIN`.
+      responses:
+        '200':
+          description: Bảng điểm lớp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassGradebookResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /v1/classes/{classId}/gradebook/csv:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [gradebook]
+      operationId: exportClassGradebookCsv
+      summary: Xuất bảng điểm tổng hợp của lớp ra tệp CSV UTF-8 BOM (L10, SCR-30)
+      description: Chỉ giảng viên phụ trách, trợ giảng của lớp hoặc `ADMIN`.
+      responses:
+        '200':
+          description: Tệp CSV bảng điểm
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
   /v1/settings:
     get:
       tags: [settings]
@@ -1138,6 +1373,20 @@ components:
         format: uuid
     AttemptId:
       name: attemptId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RequestId:
+      name: requestId
       in: path
       required: true
       schema:
@@ -2092,6 +2341,12 @@ components:
         lostAt:
           type: string
           format: date-time
+        rawScore:
+          type: number
+        finalScore:
+          type: number
+        maxScore:
+          type: number
 
     ExamItem:
       type: object
@@ -2540,6 +2795,308 @@ components:
         attemptId:
           type: string
           format: uuid
+
+    CheatingSignalType:
+      type: string
+      enum: [VARIANT_LEAK, COMMAND_SIMILARITY, DUAL_IP, LARGE_PASTE]
+
+    IncidentStatus:
+      type: string
+      enum: [PROPOSED, DECIDED]
+
+    IncidentConclusion:
+      type: string
+      enum: [DISMISSED, WARNED, VOIDED]
+
+    RegradeStatus:
+      type: string
+      enum: [PENDING, TA_COMMENTED, APPROVED, REJECTED]
+
+    CheatingSignalItem:
+      type: object
+      required: [id, examId, userId, attemptId, signalType, evidence, detectedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentIdNumber:
+          type: string
+        fullName:
+          type: string
+        attemptId:
+          type: string
+          format: uuid
+        signalType:
+          $ref: '#/components/schemas/CheatingSignalType'
+        evidence:
+          type: object
+          additionalProperties: true
+        detectedAt:
+          type: string
+          format: date-time
+
+    IncidentReportItem:
+      type: object
+      required: [id, examId, userId, attemptId, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentIdNumber:
+          type: string
+        fullName:
+          type: string
+        attemptId:
+          type: string
+          format: uuid
+        cheatingSignalId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/IncidentStatus'
+        proposedConclusion:
+          $ref: '#/components/schemas/IncidentConclusion'
+        proposedReason:
+          type: string
+        proposedBy:
+          type: string
+          format: uuid
+        conclusion:
+          $ref: '#/components/schemas/IncidentConclusion'
+        reason:
+          type: string
+        previousScore:
+          type: number
+        decidedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: string
+          format: date-time
+
+    ExamCheatingOverviewResponse:
+      type: object
+      required: [examId, classId, title, canDecide, signals, incidents]
+      properties:
+        examId:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        canDecide:
+          type: boolean
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheatingSignalItem'
+        incidents:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidentReportItem'
+
+    CreateIncidentReportRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, conclusion, reason]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        cheatingSignalId:
+          type: string
+          format: uuid
+        conclusion:
+          $ref: '#/components/schemas/IncidentConclusion'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    DecideIncidentReportRequest:
+      type: object
+      additionalProperties: false
+      required: [conclusion, reason]
+      properties:
+        conclusion:
+          $ref: '#/components/schemas/IncidentConclusion'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    RegradeRequestItem:
+      type: object
+      required: [id, examId, attemptId, userId, studentReason, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        examId:
+          type: string
+          format: uuid
+        attemptId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentIdNumber:
+          type: string
+        fullName:
+          type: string
+        stepId:
+          type: string
+        studentReason:
+          type: string
+        status:
+          $ref: '#/components/schemas/RegradeStatus'
+        taComment:
+          type: string
+        taUserId:
+          type: string
+          format: uuid
+        oldScore:
+          type: number
+        newScore:
+          type: number
+        decisionReason:
+          type: string
+        resolvedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+
+    CreateRegradeRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        stepId:
+          type: string
+          maxLength: 128
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    UpdateRegradeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        taComment:
+          type: string
+          maxLength: 2000
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        newScore:
+          type: number
+          minimum: 0
+        decisionReason:
+          type: string
+          maxLength: 2000
+
+    GradebookColumn:
+      type: object
+      required: [id, type, title, maxScore]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [ASSIGNMENT, EXAM]
+        title:
+          type: string
+        maxScore:
+          type: number
+        status:
+          type: string
+
+    GradebookCell:
+      type: object
+      required: [columnId]
+      properties:
+        columnId:
+          type: string
+          format: uuid
+        attemptId:
+          type: string
+          format: uuid
+        score:
+          type: number
+        maxScore:
+          type: number
+        state:
+          type: string
+        incidentConclusion:
+          $ref: '#/components/schemas/IncidentConclusion'
+
+    GradebookRow:
+      type: object
+      required: [memberId, fullName, email, cells]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        studentIdNumber:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/GradebookCell'
+
+    ClassGradebookResponse:
+      type: object
+      required: [classId, classCode, className, canPublish, columns, rows]
+      properties:
+        classId:
+          type: string
+          format: uuid
+        classCode:
+          type: string
+        className:
+          type: string
+        canPublish:
+          type: boolean
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/GradebookColumn'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/GradebookRow'
 
     SettingListResponse:
       type: object

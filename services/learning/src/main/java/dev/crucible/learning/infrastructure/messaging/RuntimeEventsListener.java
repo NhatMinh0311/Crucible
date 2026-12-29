@@ -45,7 +45,9 @@ public class RuntimeEventsListener {
                 BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.lost"),
                 BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.terminated"),
                 BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.session.resource-alert"),
-                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.recording.available")
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.recording.available"),
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.terminal.connected"),
+                BindingBuilder.bind(learningRuntimeEventsQueue).to(crucibleEventsExchange).with("runtime.terminal.input-line")
         );
     }
 

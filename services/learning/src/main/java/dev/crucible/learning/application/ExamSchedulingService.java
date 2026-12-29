@@ -678,6 +678,11 @@ public class ExamSchedulingService {
                 if (myAttempt.getLostAt() != null) {
                     summary.setLostAt(myAttempt.getLostAt().atOffset(ZoneOffset.UTC));
                 }
+                if (exam.getStatus() == ExamStatus.PUBLISHED) {
+                    summary.setRawScore(myAttempt.getRawScore());
+                    summary.setFinalScore(myAttempt.getFinalScore());
+                    summary.setMaxScore(myAttempt.getMaxScore());
+                }
                 item.setMyAttempt(summary);
             }
             items.add(item);

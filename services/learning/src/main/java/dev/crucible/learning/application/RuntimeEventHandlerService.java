@@ -8,6 +8,7 @@ import dev.crucible.platform.events.EventEnvelope;
 import dev.crucible.platform.events.InboxGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,11 +32,20 @@ public class RuntimeEventHandlerService {
 
     private final InboxGuard inboxGuard;
     private final LearningAttemptRepository learningAttemptRepository;
+    private final CheatingDetectionService cheatingDetectionService;
 
     public RuntimeEventHandlerService(InboxGuard inboxGuard,
                                       LearningAttemptRepository learningAttemptRepository) {
+        this(inboxGuard, learningAttemptRepository, null);
+    }
+
+    @Autowired
+    public RuntimeEventHandlerService(InboxGuard inboxGuard,
+                                      LearningAttemptRepository learningAttemptRepository,
+                                      CheatingDetectionService cheatingDetectionService) {
         this.inboxGuard = inboxGuard;
         this.learningAttemptRepository = learningAttemptRepository;
+        this.cheatingDetectionService = cheatingDetectionService;
     }
 
     @Transactional
@@ -59,6 +69,8 @@ public class RuntimeEventHandlerService {
             case "runtime.session.terminated" -> handleSessionTerminated(data);
             case "runtime.session.resource-alert" -> handleResourceAlert(data, fallbackTime);
             case "runtime.recording.available" -> handleRecordingAvailable(data);
+            case "runtime.terminal.connected" -> handleTerminalConnected(data, fallbackTime);
+            case "runtime.terminal.input-line" -> handleTerminalInputLine(data, fallbackTime);
             default -> false;
         };
     }
@@ -158,6 +170,34 @@ public class RuntimeEventHandlerService {
         attempt.setRecordingAvailable(true);
         learningAttemptRepository.save(attempt);
         return true;
+    }
+
+    private boolean handleTerminalConnected(Map<String, Object> data, Instant fallbackTime) {
+        if (cheatingDetectionService == null) {
+            return false;
+        }
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        String mode = data.get("mode") instanceof String s ? s : "";
+        String clientIp = data.get("clientIp") instanceof String s ? s : "";
+        Instant connectedAt = parseInstant(data.get("connectedAt"), fallbackTime);
+        return cheatingDetectionService.onTerminalConnected(attemptOpt.get(), mode, clientIp, connectedAt);
+    }
+
+    private boolean handleTerminalInputLine(Map<String, Object> data, Instant fallbackTime) {
+        if (cheatingDetectionService == null) {
+            return false;
+        }
+        Optional<LearningAttemptEntity> attemptOpt = findAttempt(data);
+        if (attemptOpt.isEmpty()) {
+            return false;
+        }
+        String line = data.get("line") instanceof String s ? s : "";
+        boolean pasted = Boolean.TRUE.equals(data.get("pasted"));
+        Instant enteredAt = parseInstant(data.get("enteredAt"), fallbackTime);
+        return cheatingDetectionService.onTerminalInputLine(attemptOpt.get(), line, pasted, enteredAt);
     }
 
     private static BigDecimal toBigDecimal(Object val) {

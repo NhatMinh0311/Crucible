@@ -25,6 +25,7 @@ import dev.crucible.learning.infrastructure.runtime.generated.model.MachineName;
 import dev.crucible.learning.infrastructure.runtime.generated.model.TerminalTicket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -53,6 +54,7 @@ public class ExamMonitoringService {
     private final ClassMemberRepository classMemberRepository;
     private final LearningAttemptRepository learningAttemptRepository;
     private final ExamTimeAdjustmentRepository examTimeAdjustmentRepository;
+    private final CheatingSignalRepository cheatingSignalRepository;
     private final TerminalApi terminalApi;
     private final SessionsApi sessionsApi;
 
@@ -62,10 +64,23 @@ public class ExamMonitoringService {
                                  ExamTimeAdjustmentRepository examTimeAdjustmentRepository,
                                  TerminalApi terminalApi,
                                  SessionsApi sessionsApi) {
+        this(examRepository, classMemberRepository, learningAttemptRepository,
+                examTimeAdjustmentRepository, null, terminalApi, sessionsApi);
+    }
+
+    @Autowired
+    public ExamMonitoringService(ExamRepository examRepository,
+                                 ClassMemberRepository classMemberRepository,
+                                 LearningAttemptRepository learningAttemptRepository,
+                                 ExamTimeAdjustmentRepository examTimeAdjustmentRepository,
+                                 CheatingSignalRepository cheatingSignalRepository,
+                                 TerminalApi terminalApi,
+                                 SessionsApi sessionsApi) {
         this.examRepository = examRepository;
         this.classMemberRepository = classMemberRepository;
         this.learningAttemptRepository = learningAttemptRepository;
         this.examTimeAdjustmentRepository = examTimeAdjustmentRepository;
+        this.cheatingSignalRepository = cheatingSignalRepository;
         this.terminalApi = terminalApi;
         this.sessionsApi = sessionsApi;
     }
@@ -109,6 +124,11 @@ public class ExamMonitoringService {
                 .map(this::toTimeAdjustmentItem)
                 .toList();
 
+        Map<UUID, Long> signalCountByUser = cheatingSignalRepository != null
+                ? cheatingSignalRepository.findByExamIdOrderByDetectedAtDesc(examId).stream()
+                .collect(Collectors.groupingBy(dev.crucible.learning.domain.CheatingSignalEntity::getUserId, Collectors.counting()))
+                : Map.of();
+
         int notStarted = 0;
         int active = 0;
         int lost = 0;
@@ -147,6 +167,7 @@ public class ExamMonitoringService {
                 cpuAlerts++;
             }
 
+            int signalCount = stu.getUserId() != null ? signalCountByUser.getOrDefault(stu.getUserId(), 0L).intValue() : 0;
             ExamMonitorParticipant p = new ExamMonitorParticipant(
                     stu.getId(),
                     stu.getFullName(),
@@ -157,7 +178,7 @@ public class ExamMonitoringService {
                     attempt != null ? attempt.getAutoCompensatedSeconds() : 0,
                     attempt != null ? attempt.getExtraTimeMinutes() : 0,
                     attempt != null && attempt.isRecordingAvailable(),
-                    0
+                    signalCount
             );
             p.setUserId(stu.getUserId());
             p.setStudentIdNumber(stu.getStudentIdNumber());

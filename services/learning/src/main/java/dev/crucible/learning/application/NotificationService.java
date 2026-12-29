@@ -234,6 +234,129 @@ public class NotificationService {
         }
     }
 
+    /**
+     * L14: Thông báo + email cho toàn bộ sinh viên trong lớp khi điểm kỳ thi được công bố.
+     */
+    @Transactional
+    public void notifyExamGradesPublished(ClassEntity clazz, ExamEntity exam) {
+        List<ClassMemberEntity> students = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.STUDENT);
+        java.time.Instant regradeDeadline = exam.getPublishedAt() != null
+                ? exam.getPublishedAt().plus(java.time.Duration.ofDays(exam.getRegradeWindowDays()))
+                : java.time.Instant.now().plus(java.time.Duration.ofDays(exam.getRegradeWindowDays()));
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("className", clazz.getName());
+        params.put("examTitle", exam.getTitle());
+        params.put("regradeDeadline", NotificationTemplateRenderer.formatVietnamDateTime(regradeDeadline));
+        String linkPath = "/exams/" + exam.getId() + "/result";
+
+        for (ClassMemberEntity stu : students) {
+            dispatch(
+                    stu.getUserId(),
+                    stu.getEmail(),
+                    stu.getLocale(),
+                    NotificationType.EXAM_GRADES_PUBLISHED,
+                    params,
+                    linkPath,
+                    "exam-published:" + exam.getId()
+            );
+        }
+    }
+
+    /**
+     * BR-M3.20: Thông báo cho giảng viên phụ trách khi trợ giảng đề xuất biên bản xử lý gian lận.
+     */
+    @Transactional
+    public void notifyIncidentProposed(ClassEntity clazz, ExamEntity exam, ClassMemberEntity student, String conclusion) {
+        List<ClassMemberEntity> instructors = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.INSTRUCTOR);
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("examTitle", exam.getTitle());
+        params.put("studentName", student.getFullName());
+        params.put("conclusion", conclusion);
+        String linkPath = "/exams/" + exam.getId() + "/integrity";
+
+        for (ClassMemberEntity instructor : instructors) {
+            dispatch(
+                    instructor.getUserId(),
+                    instructor.getEmail(),
+                    instructor.getLocale(),
+                    NotificationType.INCIDENT_PROPOSED,
+                    params,
+                    linkPath,
+                    null
+            );
+        }
+    }
+
+    /**
+     * BR-M3.20, AC-L3.2: Thông báo + email cho sinh viên khi giảng viên ra kết luận biên bản.
+     */
+    @Transactional
+    public void notifyIncidentReportDecided(ExamEntity exam, ClassMemberEntity student, String conclusion, String reason) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("examTitle", exam.getTitle());
+        params.put("conclusion", conclusion);
+        params.put("reason", reason != null ? reason : "");
+        String linkPath = "/exams/" + exam.getId() + "/result";
+
+        dispatch(
+                student.getUserId(),
+                student.getEmail(),
+                student.getLocale(),
+                NotificationType.INCIDENT_REPORT_DECIDED,
+                params,
+                linkPath,
+                null
+        );
+    }
+
+    /**
+     * BR-M3.22: Thông báo cho giảng viên khi sinh viên gửi yêu cầu phúc khảo.
+     */
+    @Transactional
+    public void notifyRegradeSubmitted(ClassEntity clazz, ExamEntity exam, ClassMemberEntity student) {
+        List<ClassMemberEntity> instructors = classMemberRepository.findByClazzIdAndRole(clazz.getId(), ClassRole.INSTRUCTOR);
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("className", clazz.getName());
+        params.put("examTitle", exam.getTitle());
+        params.put("studentName", student.getFullName());
+        String linkPath = "/classes/" + clazz.getId();
+
+        for (ClassMemberEntity instructor : instructors) {
+            dispatch(
+                    instructor.getUserId(),
+                    instructor.getEmail(),
+                    instructor.getLocale(),
+                    NotificationType.REGRADE_SUBMITTED,
+                    params,
+                    linkPath,
+                    null
+            );
+        }
+    }
+
+    /**
+     * BR-M3.22: Thông báo + email cho sinh viên khi phúc khảo được giải quyết.
+     */
+    @Transactional
+    public void notifyRegradeDecided(ExamEntity exam, ClassMemberEntity student, String status, String newScore, String reason) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("examTitle", exam.getTitle());
+        params.put("status", status);
+        params.put("newScore", newScore != null ? newScore : "");
+        params.put("reason", reason != null ? reason : "");
+        String linkPath = "/exams/" + exam.getId() + "/result";
+
+        dispatch(
+                student.getUserId(),
+                student.getEmail(),
+                student.getLocale(),
+                NotificationType.REGRADE_DECIDED,
+                params,
+                linkPath,
+                null
+        );
+    }
+
     @Transactional(readOnly = true)
     public NotificationListResponse listNotifications(UUID userId,
                                                       String userLocale,

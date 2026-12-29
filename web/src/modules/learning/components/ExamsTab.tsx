@@ -373,12 +373,31 @@ export function ExamsTab({ classId, myRole, isAdmin, members }: Props) {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {isStaff && exam.status !== 'CANCELLED' && (
+                    <>
+                      <Link
+                        to={`/exams/${exam.id}/monitor`}
+                        className="inline-flex items-center gap-1.5 border border-rule px-3 py-1.5 font-mono text-xs font-semibold hover:bg-muted"
+                      >
+                        <Monitor className="size-3.5" />
+                        {t('learning:exams.openMonitor')}
+                      </Link>
+                      <Link
+                        to={`/exams/${exam.id}/integrity`}
+                        className="inline-flex items-center gap-1.5 border border-rule px-3 py-1.5 font-mono text-xs font-semibold hover:bg-muted"
+                      >
+                        <AlertTriangle className="size-3.5" />
+                        {t('learning:exams.openIntegrity')}
+                      </Link>
+                    </>
+                  )}
+
+                  {!isStaff && exam.status === 'PUBLISHED' && (
                     <Link
-                      to={`/exams/${exam.id}/monitor`}
-                      className="inline-flex items-center gap-1.5 border border-rule px-3 py-1.5 font-mono text-xs font-semibold hover:bg-muted"
+                      to={`/exams/${exam.id}/result`}
+                      className="inline-flex items-center gap-1.5 border border-primary bg-primary px-3 py-1.5 font-mono text-xs font-semibold text-primary-foreground hover:opacity-90"
                     >
-                      <Monitor className="size-3.5" />
-                      {t('learning:exams.openMonitor')}
+                      <ExternalLink className="size-3.5" />
+                      {t('learning:exams.openResult')}
                     </Link>
                   )}
 

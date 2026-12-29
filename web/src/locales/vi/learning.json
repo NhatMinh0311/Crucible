@@ -55,6 +55,7 @@
     "roadmap": "Lộ trình",
     "assignments": "Bài tập",
     "exams": "Kỳ thi",
+    "gradebook": "Bảng điểm",
     "roadmapPlaceholder": "Chưa có bài lab nào trong lộ trình luyện tập của lớp.",
     "importCsv": "Nhập danh sách CSV",
     "addInstructor": "Thêm giảng viên / Trợ giảng",
@@ -435,6 +436,74 @@
       "durationLabel": "Thời lượng bản ghi: {{seconds}} giây",
       "retry": "Thử lại",
       "close": "Đóng"
+    },
+    "openIntegrity": "Tín hiệu gian lận",
+    "openResult": "Xem kết quả & phúc khảo"
+  },
+  "integrity": {
+    "screenCode": "SCR-29",
+    "title": "Tín hiệu gian lận & Biên bản xử lý",
+    "signalsHeading": "Tín hiệu nghi vấn ({{count}})",
+    "incidentsHeading": "Biên bản xử lý ({{count}})",
+    "noSignals": "Chưa ghi nhận tín hiệu nghi vấn gian lận nào.",
+    "noIncidents": "Chưa có biên bản xử lý nào.",
+    "createReport": "Lập biên bản",
+    "proposeReport": "Đề xuất biên bản",
+    "decideReport": "Ra kết luận",
+    "conclusionLabel": "Kết luận",
+    "reasonLabel": "Lý do bắt buộc",
+    "reasonPlaceholder": "Ghi rõ bằng chứng, mốc thời gian và căn cứ xử lý...",
+    "previousScore": "Điểm trước khi xử lý: {{score}}",
+    "signalType": {
+      "VARIANT_LEAK": "Lộ giá trị biến thể",
+      "COMMAND_SIMILARITY": "Chuỗi lệnh tương đồng",
+      "DUAL_IP": "Kết nối từ 2 địa chỉ IP",
+      "LARGE_PASTE": "Dán khối lệnh lớn"
+    },
+    "incidentStatus": {
+      "PROPOSED": "Trợ giảng đề xuất",
+      "DECIDED": "Đã kết luận"
+    },
+    "conclusion": {
+      "DISMISSED": "Bác bỏ (DISMISSED)",
+      "WARNED": "Nhắc nhở (WARNED)",
+      "VOIDED": "Hủy kết quả — 0 điểm (VOIDED)"
     }
+  },
+  "gradebook": {
+    "screenCode": "SCR-30",
+    "title": "Bảng điểm lớp & Phúc khảo",
+    "exportCsv": "Xuất CSV",
+    "publishExam": "Công bố điểm",
+    "publishConfirm": "Công bố điểm kỳ thi \"{{title}}\"? Sinh viên sẽ xem được điểm, bản ghi phiên và bắt đầu thời hạn phúc khảo.",
+    "publishedSuccess": "Đã công bố điểm kỳ thi và gửi thông báo cho sinh viên.",
+    "emptyRows": "Lớp chưa có sinh viên nào.",
+    "regradesHeading": "Yêu cầu phúc khảo kỳ thi",
+    "selectExamForRegrade": "Chọn kỳ thi để xem phúc khảo",
+    "noRegrades": "Chưa có yêu cầu phúc khảo nào cho kỳ thi này.",
+    "taCommentLabel": "Ý kiến trợ giảng",
+    "saveTaComment": "Lưu góp ý",
+    "approveRegrade": "Sửa điểm (Chấp nhận)",
+    "rejectRegrade": "Giữ nguyên điểm (Từ chối)",
+    "newScoreLabel": "Điểm mới",
+    "decisionReasonLabel": "Lý do quyết định",
+    "regradeStatus": {
+      "PENDING": "Chờ xử lý",
+      "TA_COMMENTED": "Trợ giảng đã góp ý",
+      "APPROVED": "Đã chấp nhận",
+      "REJECTED": "Đã từ chối"
+    }
+  },
+  "result": {
+    "screenCode": "SCR-14",
+    "title": "Kết quả kỳ thi & Phúc khảo",
+    "notPublished": "Điểm kỳ thi chưa được công bố. Vui lòng quay lại sau khi giảng viên công bố.",
+    "scoreLabel": "Điểm cuối: {{score}} / {{max}}",
+    "watchRecording": "Xem lại bản ghi phiên thi",
+    "regradeHeading": "Yêu cầu phúc khảo",
+    "stepIdLabel": "Mã bước khiếu nại (tùy chọn, để trống nếu toàn bài)",
+    "reasonLabel": "Lý do phúc khảo",
+    "submitRegrade": "Gửi yêu cầu phúc khảo",
+    "regradeSubmitted": "Đã gửi yêu cầu phúc khảo thành công."
   }
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle, ClipboardList, CalendarClock } from 'lucide-react'
+import { ArrowLeft, Upload, UserPlus, Users, GraduationCap, ShieldCheck, Settings, Trash2, CheckCircle, ClipboardList, CalendarClock, Table } from 'lucide-react'
 import { useRoles } from '@/shell/auth/roles'
 import type { ApiProblem } from '@/shell/i18n/problem'
 import { Button } from '@/shell/ui/button'
@@ -20,6 +20,7 @@ import { CsvImportModal } from '../components/CsvImportModal'
 import { LearningPathTab } from '../components/LearningPathTab'
 import { AssignmentsTab } from '../components/AssignmentsTab'
 import { ExamsTab } from '../components/ExamsTab'
+import { GradebookTab } from '../components/GradebookTab'
 
 export function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>()
@@ -27,7 +28,7 @@ export function ClassDetailPage() {
   const roles = useRoles()
   const [clazz, setClazz] = useState<ClassItem | null>(null)
   const [members, setMembers] = useState<ClassMember[]>([])
-  const [activeTab, setActiveTab] = useState<'members' | 'roadmap' | 'assignments' | 'exams'>('members')
+  const [activeTab, setActiveTab] = useState<'members' | 'roadmap' | 'assignments' | 'exams' | 'gradebook'>('members')
   const [showCsvModal, setShowCsvModal] = useState(false)
   const [showAddInstructorModal, setShowAddInstructorModal] = useState(false)
   const [showEditQuotaModal, setShowEditQuotaModal] = useState(false)
@@ -230,6 +231,17 @@ export function ClassDetailPage() {
           <CalendarClock className="size-4" />
           {t('learning:classes.exams')}
         </button>
+        {(canManage || clazz?.myRole === 'TEACHING_ASSISTANT') && (
+          <button
+            onClick={() => setActiveTab('gradebook')}
+            className={`pb-2.5 font-bold border-b-2 -mb-px flex items-center gap-2 transition-colors ${
+              activeTab === 'gradebook' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Table className="size-4" />
+            {t('learning:classes.gradebook')}
+          </button>
+        )}
       </div>
 
       {activeTab === 'members' && (
@@ -358,6 +370,10 @@ export function ClassDetailPage() {
           isAdmin={roles.includes('ADMIN')}
           members={members}
         />
+      )}
+
+      {activeTab === 'gradebook' && classId && (canManage || clazz?.myRole === 'TEACHING_ASSISTANT') && (
+        <GradebookTab classId={classId} />
       )}
 
       {classId && (
